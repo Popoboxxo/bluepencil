@@ -2253,6 +2253,7 @@ export function parseHubArgs(argv: string[]): HubOptions | string {
     "--oidc-issuer",
     "--oidc-audience",
     "--oidc-jwks-url",
+    "--oidc-redirect-uri",
     "--oidc-roles-claim",
     "--oidc-admin-role",
     "--oidc-reviewer-role",
@@ -2644,6 +2645,10 @@ export function parseHubArgs(argv: string[]): HubOptions | string {
     if (oidcJwksUrl !== undefined && !/^https?:\/\//i.test(oidcJwksUrl)) {
       return "--oidc-jwks-url must be an absolute http(s) URL";
     }
+    const oidcRedirectUri = get("--oidc-redirect-uri") ?? process.env.BLUEPENCIL_OIDC_REDIRECT_URI;
+    if (oidcRedirectUri !== undefined && !/^https?:\/\//i.test(oidcRedirectUri)) {
+      return "--oidc-redirect-uri must be an absolute http(s) URL";
+    }
     const roleFlags: Array<[string, keyof OidcOptions]> = [
       ["--oidc-roles-claim", "rolesClaim"],
       ["--oidc-admin-role", "adminRole"],
@@ -2662,6 +2667,7 @@ export function parseHubArgs(argv: string[]): HubOptions | string {
       issuer: oidcIssuerRaw.replace(/\/+$/, ""),
       audience: oidcAudienceRaw,
       ...(oidcJwksUrl === undefined ? {} : { jwksUrl: oidcJwksUrl }),
+      ...(oidcRedirectUri === undefined ? {} : { redirectUri: oidcRedirectUri }),
       ...(roles.rolesClaim === undefined ? {} : { rolesClaim: roles.rolesClaim }),
       ...(roles.adminRole === undefined ? {} : { adminRole: roles.adminRole }),
       ...(roles.reviewerRole === undefined ? {} : { reviewerRole: roles.reviewerRole }),
@@ -2819,6 +2825,13 @@ Authentication:
   note writes, so they stay available under --read-only while note writes remain 403. The surface
   speaks plain HTTP like the rest of the hub: bind it to loopback or put it behind TLS, because the
   admin secret travels in a header on every request.
+
+  With --oidc-issuer and --oidc-audience the hub accepts RS256 bearer tokens from an external
+  identity provider on the notes routes (bp-viewer reads, bp-reviewer/bp-admin write). Adding
+  --oidc-redirect-uri (or BLUEPENCIL_OIDC_REDIRECT_URI) also serves a minimal browser login page at
+  {base}/admin/login: it runs Authorization Code + PKCE, keeps the access token in sessionStorage
+  and then opens the admin page. An OIDC user with the admin role may open /admin and the viewer
+  launcher; the operator secret stays valid as the fallback. /mcp remains on HMAC device tokens.
 
 Endpoints (base defaults to /api/v1/bluepencil — the default of the built-in http adapter):
   GET    {base}/config              name, app, federates, version, base, which credential, and the

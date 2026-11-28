@@ -47,7 +47,12 @@ function scriptJson(value: unknown): string {
  * Renders the complete admin page in the given language. One template, no runtime dependencies:
  * `server/admin.ts` calls this per request with `ADMIN_STRINGS[adminLanguage(header)]`.
  */
-export function renderAdminHtml(strings: AdminStrings): string {
+export interface AdminPageOptions {
+  /** When set, the login card offers a link to the hub's OIDC login page. */
+  readonly oidcLoginHref?: string;
+}
+
+export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions = {}): string {
   const s = strings;
   return `<!doctype html>
 <html lang="${escapeHtml(s.lang)}">
@@ -76,6 +81,9 @@ export function renderAdminHtml(strings: AdminStrings): string {
   button { cursor: pointer; }
   button.bp-primary { background: var(--bp-accent); border-color: var(--bp-accent); color: #fff; }
   @media (prefers-color-scheme: dark) { button.bp-primary { color: #10101a; } }
+  a.bp-primary { display:inline-block; text-decoration:none; padding:.45rem .6rem; border-radius:8px;
+                 background:var(--bp-accent); border:1px solid var(--bp-accent); color:#fff; font-weight:600; }
+  @media (prefers-color-scheme: dark) { a.bp-primary { color:#10101a; } }
   button.bp-danger { color: var(--bp-danger); border-color: var(--bp-danger); background: transparent; }
   .bp-tabs { display:flex; gap:.5rem; flex-wrap:wrap; margin:1rem 0; }
   .bp-tabs button[aria-selected="true"] { border-color: var(--bp-accent); color: var(--bp-accent); font-weight:600; }
@@ -111,6 +119,12 @@ export function renderAdminHtml(strings: AdminStrings): string {
   <section id="login" class="bp-card">
     <h2>${escapeHtml(s.connectHeading)}</h2>
     <p class="bp-muted">${escapeHtml(s.connectHelp)}</p>
+    ${
+      options.oidcLoginHref === undefined
+        ? ""
+        : `<div class="bp-row"><a class="bp-primary" id="oidc-login" href="${escapeHtml(options.oidcLoginHref)}">${escapeHtml(s.oidcLogin)}</a></div>
+    <p class="bp-muted">${escapeHtml(s.oidcLoginHelp)}</p>`
+    }
     <div class="bp-secret-wrap">
       <input type="password" id="secret" placeholder="${escapeHtml(s.secretPlaceholder)}" aria-label="${escapeHtml(s.secretLabel)}" autocomplete="off" size="28">
       <button type="button" class="bp-primary" id="connect">${escapeHtml(s.connectButton)}</button>
@@ -295,6 +309,29 @@ export function renderAdminHtml(strings: AdminStrings): string {
   // The secret the page sends: the closure, never a DOM value read on every call.
   function secret() { return memorySecret; }
 
+  // OIDC login state. The login page writes these two keys; the admin page only reads/clears them.
+  var OIDC_KEY = 'bluepencil-oidc-token';
+  var OIDC_EXP = 'bluepencil-oidc-expires';
+  function oidcToken() {
+    try {
+      var value = sessionStorage.getItem(OIDC_KEY) || '';
+      var expires = Number(sessionStorage.getItem(OIDC_EXP) || 0);
+      if (!value) return '';
+      if (expires > 0 && Date.now() > expires - 30000) {
+        sessionStorage.removeItem(OIDC_KEY);
+        sessionStorage.removeItem(OIDC_EXP);
+        return '';
+      }
+      return value;
+    } catch (e) { return ''; }
+  }
+  function clearOidc() {
+    try {
+      sessionStorage.removeItem(OIDC_KEY);
+      sessionStorage.removeItem(OIDC_EXP);
+    } catch (e) { /* storage unavailable */ }
+  }
+
   function say(id, message, kind) {
     var node = el(id);
     if (!node) return;
@@ -320,26 +357,35 @@ export function renderAdminHtml(strings: AdminStrings): string {
   }
 
   async function call(path, init, accept) {
-    // A reload drops the in-memory secret. Fail before the fetch with the same typed 401 the hub
-    // would send, so the status line can say "sign in again" instead of "could not save".
-    if (!secret()) {
+    // A reload drops the in-memory secret and may leave an expired OIDC token. Fail before the
+    // fetch with the same typed 401 the hub would send, so the status line can say "sign in again"
+    // instead of "could not save".
+    var token = oidcToken();
+    if (!secret() && !token) {
       var gone = new Error(T.sessionExpired);
       gone.status = 401;
       throw gone;
     }
-    var headers = { 'x-bluepencil-admin': secret(), 'Content-Type': 'application/json' };
+    var headers = { 'Content-Type': 'application/json' };
     if (accept === 'json') { headers['accept'] = 'application/json'; }
-    // The notes and journal are the ordinary API routes; the admin secret doubles as their
-    // credential, so this page never needs the hub's own secret. The launcher is not an admin
-    // route and needs only the admin header: exactly one credential per request.
-    if (path.indexOf('/admin') === -1 && path.indexOf('/viewer/start') === -1) {
-      headers['x-bluepencil-auth'] = secret();
+    if (token) {
+      headers['Authorization'] = 'Bearer ' + token;
+    } else {
+      headers['x-bluepencil-admin'] = secret();
+      // The notes and journal are the ordinary API routes; the admin secret doubles as their
+      // credential, so this page never needs the hub's own secret. The launcher is not an admin
+      // route and needs only the admin header: exactly one credential per request.
+      if (path.indexOf('/admin') === -1 && path.indexOf('/viewer/start') === -1) {
+        headers['x-bluepencil-auth'] = secret();
+      }
     }
     var response = await fetch(BASE + path, Object.assign({ headers: headers }, init || {}));
     var text = await response.text();
     var body = null;
     try { body = text ? JSON.parse(text) : null; } catch (e) { body = text; }
     if (!response.ok) {
+      // An expired or revoked OIDC token must not be retried as if it were a secret.
+      if (response.status === 401 && token) { clearOidc(); }
       var message = body && body.error && body.error.message ? body.error.message : 'HTTP ' + response.status;
       var failure = new Error(message);
       // The status is the only reliable way to distinguish "sign in again" from a validation
@@ -350,46 +396,68 @@ export function renderAdminHtml(strings: AdminStrings): string {
     return body;
   }
 
+  function showConnected(status) {
+    say('login-status', T.connected, 'ok');
+    el('secret').value = '';
+    el('login').hidden = true;
+    el('app').hidden = false;
+    var warning = el('app-warning');
+    if (status.devicesError) {
+      warning.textContent = fmt(T.devicesErrorBanner, { message: String(status.devicesError) });
+      warning.hidden = false;
+    } else {
+      warning.textContent = '';
+      warning.hidden = true;
+    }
+    // status.devices is the issued-credential registry size (the JSON key keeps its old name for
+    // compatibility); the label says so and the presence card says what is *not* tracked.
+    el('conn-line').textContent = fmt(T.connectionLine, {
+      name: status.name,
+      version: status.version,
+      environment: status.environment,
+      notes: status.notes,
+      issued: status.devices
+    });
+    renderOverview(status);
+    presenceSnapshot = status.presence || presenceSnapshot;
+    renderPresence(status);
+    loadNotes();
+    loadDevices();
+    loadActivity();
+  }
+
   async function connect(value) {
     var presented = String(value === undefined || value === null ? '' : value).trim();
     if (!presented) { say('login-status', T.typeSecretFirst, 'error'); return; }
     memorySecret = presented;
+    clearOidc();
     say('login-status', T.checking, 'busy');
     try {
       var status = await call('/admin/status');
       if (el('remember').checked) { writeStored(presented); } else { clearStored(); }
-      say('login-status', T.connected, 'ok');
-      el('secret').value = '';
-      el('login').hidden = true;
-      el('app').hidden = false;
-      var warning = el('app-warning');
-      if (status.devicesError) {
-        warning.textContent = fmt(T.devicesErrorBanner, { message: String(status.devicesError) });
-        warning.hidden = false;
-      } else {
-        warning.textContent = '';
-        warning.hidden = true;
-      }
-      // status.devices is the issued-credential registry size (the JSON key keeps its old name for
-      // compatibility); the label says so and the presence card says what is *not* tracked.
-      el('conn-line').textContent = fmt(T.connectionLine, {
-        name: status.name,
-        version: status.version,
-        environment: status.environment,
-        notes: status.notes,
-        issued: status.devices
-      });
-      renderOverview(status);
-      presenceSnapshot = status.presence || presenceSnapshot;
-      renderPresence(status);
-      loadNotes();
-      loadDevices();
-      loadActivity();
+      showConnected(status);
     } catch (error) {
       memorySecret = '';
       clearStored();
       el('remember').checked = false;
       say('login-status', error.message, 'error');
+    }
+  }
+
+  async function connectOidc() {
+    if (!oidcToken()) return false;
+    memorySecret = '';
+    clearStored();
+    say('login-status', T.checking, 'busy');
+    try {
+      var status = await call('/admin/status');
+      showConnected(status);
+      return true;
+    } catch (error) {
+      if (error && error.status === 401) { clearOidc(); }
+      el('login').hidden = false;
+      say('login-status', error.message || T.sessionExpired, 'error');
+      return false;
     }
   }
 
@@ -932,12 +1000,16 @@ export function renderAdminHtml(strings: AdminStrings): string {
   el('note-route').addEventListener('input', persistDraft);
   el('session-filter').addEventListener('input', function () { void loadSessions(); });
 
-  // Auto-connect only when a value was explicitly remembered in this tab; otherwise a reload
-  // starts at the login box again.
-  var remembered = readStored();
-  if (remembered) {
-    el('remember').checked = true;
-    connect(remembered);
+  // Auto-connect: a token from the OIDC login page wins; otherwise only a secret explicitly
+  // remembered in this tab is restored. A reload without either starts at the login box again.
+  if (oidcToken()) {
+    connectOidc();
+  } else {
+    var remembered = readStored();
+    if (remembered) {
+      el('remember').checked = true;
+      connect(remembered);
+    }
   }
 })();
 </script>

@@ -30,6 +30,11 @@ export interface OidcOptions {
   readonly adminRole?: string;
   readonly reviewerRole?: string;
   readonly viewerRole?: string;
+  /**
+   * The exact redirect URI the browser login page must use. Optional: a hub that only accepts OIDC
+   * API tokens needs no browser flow, and its login page stays absent when this is unset.
+   */
+  readonly redirectUri?: string;
   /** How often cached keys are refreshed (ms). Default 10 minutes. */
   readonly refreshIntervalMs?: number;
   /** Injectable clock (ms), so tests are deterministic. */
@@ -61,6 +66,13 @@ export interface OidcVerifier {
   close(): void;
   /** The resolved JWKS URL (after discovery), useful for `/config`-style diagnostics. */
   readonly jwksUrl: string | undefined;
+  /** Public provider identity, used by the browser login page. */
+  readonly issuer?: string;
+  readonly audience?: string;
+  /** The role that may open the operator surface; defaults to `bp-admin`. */
+  readonly adminRole?: string;
+  /** The exact redirect URI the browser login page uses, when one is configured. */
+  readonly redirectUri?: string;
 }
 
 interface FetchDeps {
@@ -176,6 +188,10 @@ export async function createOidcVerifier(
     get jwksUrl() {
       return resolvedJwksUrl;
     },
+    issuer,
+    audience: options.audience,
+    adminRole,
+    ...(options.redirectUri === undefined ? {} : { redirectUri: options.redirectUri }),
     refresh,
     close() {
       if (timer !== undefined) clearInterval(timer);

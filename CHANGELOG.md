@@ -1,3 +1,49 @@
+## [0.17.0] - 2026-11-28
+
+### Added
+
+- **Minimal OIDC browser login at `{base}/admin/login`.** With `--oidc-redirect-uri` (or
+  `BLUEPENCIL_OIDC_REDIRECT_URI`) the hub serves a dependency-free login page that runs
+  Authorization Code + PKCE (S256), keeps the access token in the tab's `sessionStorage`, and then
+  opens the existing admin page. No server cookie, no session table.
+- **OIDC admin access.** A bearer token carrying the configured admin role (`bp-admin` by default)
+  may open `/admin/*` and `POST {base}/viewer/start`. The operator secret remains a fallback.
+  `bp-reviewer` can write notes but cannot mint credentials or open the viewer launcher.
+- **Admin-page affordance.** The login card links to the OIDC login page when the hub has a complete
+  browser configuration; the page auto-connects when a token is present.
+
+### Changed
+
+- `/admin` is no longer secret-only when OIDC is configured. The secret still works and still owns
+  the brute-force budget; failed OIDC signatures do not spend it.
+- The admin page's notes, sessions, devices, activity and viewer controls all use the same bearer
+  token, so one login reaches the whole human-facing surface.
+
+### Security
+
+- The login page is served only with issuer, audience and redirect URI; otherwise `404`.
+- `state` and PKCE verifier are checked before the code exchange; the token is not put in a URL,
+  cookie or server log.
+- `/mcp` remains on HMAC device tokens. OIDC is the human credential, not the agent credential.
+
+### Verified
+
+- `npm run typecheck`, `npm run typecheck:ext`, `npm run build`, `npm run build:ext`,
+  `npm run verify:sync` and `npm run size` green.
+- Targeted unit suites on the AVX2 test host: **52/52 passed** — login-page rendering and PKCE
+  parameters, admin gate (`bp-admin` allowed, `bp-reviewer` denied, login page `404` without
+  redirect URI), viewer launcher OIDC ticket, and the existing admin-page suite.
+- `npm run smoke:oidc`: **9/9 passed** (OIDC token read/write, wrong audience, journal actor,
+  store persistence).
+- End-to-end browser login against the local IdP is verified during deployment; it is not part of
+  the repository test suite because it needs an external IdP.
+
+### Known gaps
+
+- No user management, password reset or self-service in the hub; the IdP owns those.
+- The login page is a static PKCE client; there is no refresh-token rotation. An expired token sends
+  the user through the login page again.
+
 ## [0.16.1] - 2026-11-28
 
 ### Fixed

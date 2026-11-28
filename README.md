@@ -32,7 +32,11 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.16.1`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+**`0.17.0`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.17.0 adds a minimal OIDC browser login at `{base}/admin/login` (Authorization Code + PKCE), so a
+user signs in through the local IdP and reaches the admin page, notes, sessions, devices and the
+viewer launcher with one credential. An OIDC token with the admin role may open `/admin`; the
+operator secret stays as the fallback. `/mcp` remains on HMAC device tokens.
 0.16.1 fixes the viewer launcher's native browser form (#163): launcher HTML now carries
 `Referrer-Policy: origin`, so the POST sends the real hub origin instead of `Origin: null`; the CSP
 allows only that hub plus the exact configured viewer origin for the `303` redirect. Foreign origins

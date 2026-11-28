@@ -30,6 +30,13 @@ export interface AdminStrings {
   secretPlaceholder: string;
   secretLabel: string;
   connectButton: string;
+  /** The browser login button on the admin page and the heading of the login page. */
+  oidcLogin: string;
+  oidcLoginHelp: string;
+  oidcLoginError: string;
+  oidcLoginRedirect: string;
+  oidcLoginExchanging: string;
+  oidcLoginSuccess: string;
   rememberLabel: string;
   rememberWarning: string;
   typeSecretFirst: string;
@@ -203,6 +210,13 @@ const en: AdminStrings = {
   secretPlaceholder: "admin secret",
   secretLabel: "Admin secret",
   connectButton: "Connect",
+  oidcLogin: "Sign in with Zitadel",
+  oidcLoginHelp:
+    "Sign in through the local identity provider. The access token stays in this tab's session storage and is sent as a Bearer token; no admin secret is needed.",
+  oidcLoginError: "Login failed",
+  oidcLoginRedirect: "Redirecting to the identity provider…",
+  oidcLoginExchanging: "Exchanging the authorization code…",
+  oidcLoginSuccess: "Signed in — opening Bluepencil…",
   rememberLabel: "Remember in this tab",
   rememberWarning:
     "Remembering stores the secret in this tab's session storage. Any script from this origin can read it — only do this on a machine you trust.",
@@ -371,6 +385,13 @@ const de: AdminStrings = {
   secretPlaceholder: "Admin-Secret",
   secretLabel: "Admin-Secret",
   connectButton: "Verbinden",
+  oidcLogin: "Mit Zitadel anmelden",
+  oidcLoginHelp:
+    "Über den lokalen Identity Provider anmelden. Das Access-Token bleibt im Session-Speicher dieses Tabs und wird als Bearer-Token gesendet; ein Admin-Secret ist nicht nötig.",
+  oidcLoginError: "Anmeldung fehlgeschlagen",
+  oidcLoginRedirect: "Weiterleitung zum Identity Provider…",
+  oidcLoginExchanging: "Authorization-Code wird eingetauscht…",
+  oidcLoginSuccess: "Angemeldet — Bluepencil wird geöffnet…",
   rememberLabel: "In diesem Tab merken",
   rememberWarning:
     "Beim Merken liegt das Secret im Session-Speicher dieses Tabs. Jedes Skript dieser Origin kann es lesen — nur auf einem vertrauenswürdigen Rechner aktivieren.",
