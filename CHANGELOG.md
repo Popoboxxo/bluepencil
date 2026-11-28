@@ -1,3 +1,24 @@
+## [0.17.1] - 2026-11-28
+
+### Changed
+
+- **Dev-dependency refresh.** `@vitest/coverage-v8` `5.1.1` and `jsdom` `31.0.1` (Dependabot #162).
+  No runtime dependency, API, wire-format or storage-format change; the shipped bundle is unchanged
+  except for the version string.
+- Patch release on top of 0.17.0; the OIDC browser login from 0.17.0 is included and unchanged.
+
+### Verified
+
+- `npm ci`, `npm run typecheck`, `npm run typecheck:ext`, `npm run build`, `npm run build:ext`,
+  `npm run verify:sync`, `npm run size` green.
+- Unit suite: **2819/2819 passed** across 127 files; `smoke:oidc` **9/9 passed**.
+- Release tag only after the PR's CI is green.
+
+### Known gaps
+
+- No functional change in this patch; the 0.17.0 gaps still apply (IdP owns user management; no
+  refresh-token rotation in the static PKCE login page).
+
 ## [0.17.0] - 2026-11-28
 
 ### Added
