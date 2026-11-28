@@ -22,6 +22,7 @@ import {
   viewerStartPath,
 } from "../../server/viewer";
 import { BOOKMARKLET_TOKEN_MARKER } from "../../server/viewer-bookmarklet";
+import type { OidcVerifier } from "../../server/oidc";
 import {
   BASE,
   HUB_ORIGIN,
@@ -56,6 +57,42 @@ function mintTicket(hub: ViewerFixture, headers: Record<string, string> = { "x-b
   expect(ticket).toMatch(/^[0-9a-f]{48}$/);
   return String(ticket);
 }
+
+function oidcWith(roles: string[]): OidcVerifier {
+  return {
+    verify(token) {
+      if (token !== "oidc-admin-token") return { ok: false, reason: "bad-signature", roles: [] };
+      return { ok: true, subject: "user-1", roles };
+    },
+    refresh: async () => undefined,
+    close: () => undefined,
+    jwksUrl: "https://idp.example/jwks",
+    issuer: "https://idp.example",
+    audience: "bluepencil-client",
+    adminRole: "bp-admin",
+    redirectUri: "https://hub.example/bluepencil/api/admin/login",
+  };
+}
+
+describe("handleViewerStart — OIDC admin bearer", () => {
+  it("mints a ticket for bp-admin and refuses bp-reviewer", () => {
+    const tickets = createViewerTickets();
+    const hub = viewerContext({ surface: "hub", tickets });
+
+    const admin = handleViewerStart(
+      request(`${BASE}/viewer/start`, { authorization: "Bearer oidc-admin-token" }),
+      { ...hub, oidc: oidcWith(["bp-admin"]) },
+    );
+    expect(admin?.status).toBe(302);
+    expect(admin?.headers.location).toContain("/viewer?ticket=");
+
+    const reviewer = handleViewerStart(
+      request(`${BASE}/viewer/start`, { authorization: "Bearer oidc-admin-token" }),
+      { ...hub, oidc: oidcWith(["bp-reviewer"]) },
+    );
+    expect(reviewer?.status).toBe(403);
+  });
+});
 
 describe("isViewerStartRequest (UT-20)", () => {
   it("matches only {base}/viewer/start on the path, regardless of query and trailing slash", () => {

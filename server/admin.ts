@@ -48,6 +48,7 @@ import type { HandlerContext, ServerErrorCode, ServerRequest, ServerResponse } f
 import { corsHeaders, preflightResponse } from "./cors";
 import { writeAtomic } from "./atomic-write";
 import { renderAdminHtml } from "./admin-html";
+import { renderLoginHtml } from "./login-html";
 import { ADMIN_STRINGS, adminLanguage } from "./admin-i18n";
 import { presenceOf } from "./presence";
 import { acceptedCredentials, credentialMode } from "./credentials";
@@ -120,6 +121,8 @@ function json(
 /** The page: no store, no framing, no referrer — and no `default-src` CSP (the inline script runs). */
 function page(context: HandlerContext, request: ServerRequest): ServerResponse {
   const strings = ADMIN_STRINGS[adminLanguage(headerOf(request, "accept-language"))];
+  const oidcLoginHref =
+    context.oidc?.redirectUri === undefined ? undefined : `${context.base.replace(/\/+$/, "")}/admin/login`;
   return {
     status: 200,
     headers: {
@@ -130,7 +133,40 @@ function page(context: HandlerContext, request: ServerRequest): ServerResponse {
       "referrer-policy": "no-referrer",
       ...adminCors(context),
     },
-    body: renderAdminHtml(strings),
+    body: renderAdminHtml(strings, oidcLoginHref === undefined ? {} : { oidcLoginHref }),
+  };
+}
+
+/**
+ * The browser login page. Public like the admin page itself: it carries no note and no secret; the
+ * user authenticates at the identity provider. It exists only when the hub has a complete browser
+ * OIDC configuration (issuer, audience and redirect URI); `adminGate` answers 404 otherwise.
+ */
+function loginPage(context: HandlerContext, request: ServerRequest): ServerResponse {
+  const oidc = context.oidc;
+  if (oidc?.issuer === undefined || oidc.audience === undefined || oidc.redirectUri === undefined) {
+    return refusal(context, 404, "not_found", "browser login is not configured");
+  }
+  const strings = ADMIN_STRINGS[adminLanguage(headerOf(request, "accept-language"))];
+  const issuer = oidc.issuer.replace(/\/+$/, "");
+  return {
+    status: 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-frame-options": "DENY",
+      "content-security-policy":
+        `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; ` +
+        `connect-src ${issuer}; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      "referrer-policy": "no-referrer",
+      ...adminCors(context),
+    },
+    body: renderLoginHtml(strings, {
+      issuer,
+      clientId: oidc.audience,
+      redirectUri: oidc.redirectUri,
+      returnTo: `${context.base.replace(/\/+$/, "")}/admin`,
+    }),
   };
 }
 
@@ -155,6 +191,51 @@ function headerOf(request: ServerRequest, name: string): string | undefined {
     return Array.isArray(value) ? value[0] : value;
   }
   return undefined;
+}
+
+/** The bearer credential, if the request carries one. Admin routes otherwise speak `x-bluepencil-admin`. */
+function bearerOf(request: ServerRequest): string | undefined {
+  const raw = headerOf(request, "authorization");
+  if (raw === undefined) return undefined;
+  const match = /^Bearer\s+(.+)$/i.exec(raw.trim());
+  return match?.[1]?.trim() || undefined;
+}
+
+export type OidcAdminVerdict =
+  | { kind: "ok" }
+  | { kind: "invalid"; status: 401 | 403; message: string; missing: boolean };
+
+/**
+ * Checks a Bearer token for the **operator** surface. Only the configured admin role may pass;
+ * `bp-reviewer` can write notes but cannot mint or revoke credentials. A failed OIDC check never
+ * spends the admin secret's brute-force budget: a signature failure is not a guess at a secret.
+ */
+export function verifyOidcAdmin(
+  request: ServerRequest,
+  context: HandlerContext,
+): OidcAdminVerdict {
+  const oidc = context.oidc;
+  const token = bearerOf(request);
+  if (oidc === undefined || token === undefined) {
+    return { kind: "invalid", status: 401, message: "missing OIDC bearer token", missing: true };
+  }
+  const verdict = oidc.verify(token, "write");
+  if (!verdict.ok) {
+    if (verdict.reason === "insufficient-role") {
+      return { kind: "invalid", status: 403, message: "OIDC role does not allow the admin surface", missing: false };
+    }
+    return {
+      kind: "invalid",
+      status: 401,
+      message: `invalid OIDC bearer token (${verdict.reason ?? "unknown"})`,
+      missing: false,
+    };
+  }
+  const adminRole = oidc.adminRole ?? "bp-admin";
+  if (!verdict.roles.includes(adminRole)) {
+    return { kind: "invalid", status: 403, message: "OIDC role does not allow the admin surface", missing: false };
+  }
+  return { kind: "ok" };
 }
 
 /**
@@ -410,13 +491,15 @@ export function adminGate(request: ServerRequest, context: HandlerContext): Admi
   const documented =
     path === prefix
       ? ["GET"]
-      : path === `${prefix}/status`
+      : path === `${prefix}/login`
         ? ["GET"]
-        : path === `${prefix}/devices`
-          ? ["GET", "POST"]
-          : path === `${prefix}/devices/revoke`
-            ? ["POST"]
-            : null;
+        : path === `${prefix}/status`
+          ? ["GET"]
+          : path === `${prefix}/devices`
+            ? ["GET", "POST"]
+            : path === `${prefix}/devices/revoke`
+              ? ["POST"]
+              : null;
   if (documented === null) {
     return { kind: "response", response: refusal(context, 404, "not_found", `unknown admin endpoint ${path.replace(base, "")}`) };
   }
@@ -471,10 +554,31 @@ export function adminGate(request: ServerRequest, context: HandlerContext): Admi
     return { kind: "response", response: page(context, request) };
   }
 
+  // The browser login page is public for the same reason: it carries no note and no secret. It is
+  // only reachable when a complete browser OIDC configuration exists; otherwise the gate answers 404.
+  if (path === `${prefix}/login` && method === "GET") {
+    return { kind: "response", response: loginPage(context, request) };
+  }
+
+  // Two credentials open the operator surface: the operator secret and, when OIDC is configured, a
+  // bearer token carrying the admin role. Only the secret path spends the brute-force budget; a
+  // failed signature is not a guess at a shared secret. The secret header wins when both are sent.
+  const adminHeader = headerOf(request, ADMIN_HEADER);
+  if (adminHeader === undefined && context.oidc !== undefined && bearerOf(request) !== undefined) {
+    const oidcVerdict = verifyOidcAdmin(request, context);
+    if (oidcVerdict.kind === "invalid") {
+      return {
+        kind: "response",
+        response: refusal(context, oidcVerdict.status, "unauthorized", oidcVerdict.message),
+      };
+    }
+    return { kind: "route", route: { path, method } };
+  }
+
   // One check, one budget: `verifyOperatorSecret()` owns the constant-time comparison and the
   // `admin` brake (shared with the launcher and with the admin secret's second use on `/notes*`,
   // SEC-03). `adminGate` only translates its verdict back into the answers it always gave.
-  const verdict = verifyOperatorSecret(request, context, headerOf(request, ADMIN_HEADER));
+  const verdict = verifyOperatorSecret(request, context, adminHeader);
 
   if (verdict.kind === "throttled") {
     return {

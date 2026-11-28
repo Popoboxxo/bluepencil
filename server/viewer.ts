@@ -50,7 +50,7 @@ import {
   isIpLiteral,
   METADATA_HOSTNAMES,
 } from "../src/federation/net-policy";
-import { verifyOperatorSecret } from "./admin";
+import { verifyOperatorSecret, verifyOidcAdmin } from "./admin";
 import { bookmarkletSnippet, bookmarkletTextArtifact } from "./viewer-bookmarklet";
 import { renderViewerHtml } from "./viewer-html";
 
@@ -1073,7 +1073,14 @@ export function handleViewerStart(
         : (url.searchParams.get("k") ?? undefined);
 
   // A browser without a secret gets the page — and spends no budget, because nothing was guessed.
+  // A bearer token is a credential, not a page request: an OIDC-configured hub verifies it below.
+  const bearer = firstHeaderValue(request, "authorization");
+  const oidcAttempt =
+    (presented === undefined || presented === "") &&
+    context.oidc !== undefined &&
+    bearer !== undefined;
   if (
+    !oidcAttempt &&
     (presented === undefined || presented === "") &&
     format === "html" &&
     method === "GET"
@@ -1081,40 +1088,54 @@ export function handleViewerStart(
     return launcherPageAnswer(request, context, 200);
   }
 
-  const verdict = verifyOperatorSecret(request, context, presented);
-
-  if (verdict.kind === "throttled") {
-    const seconds = verdict.retryAfterSeconds;
-    if (format === "html") {
-      return launcherPageAnswer(
-        request,
-        context,
-        429,
-        fillTemplate(launcherStrings(request).launcherThrottled, { seconds }),
-        { "retry-after": String(seconds) },
-      );
+  let oidcAllowed = false;
+  if (oidcAttempt) {
+    const oidcVerdict = verifyOidcAdmin(request, context);
+    if (oidcVerdict.kind === "invalid") {
+      if (format === "html") {
+        return launcherPageAnswer(request, context, oidcVerdict.status, oidcVerdict.message);
+      }
+      return refusal(oidcVerdict.status, "unauthorized", oidcVerdict.message);
     }
-    return {
-      status: 429,
-      headers: {
-        "content-type": "application/json; charset=utf-8",
-        "cache-control": "no-store",
-        "retry-after": String(seconds),
-      },
-      body: JSON.stringify({
-        error: {
-          code: "too_many_attempts",
-          message: "too many wrong operator-secret attempts from this address — wait before trying again",
-        },
-      }),
-    };
+    oidcAllowed = true;
   }
 
-  if (verdict.kind === "invalid") {
-    if (format === "html") {
-      return launcherPageAnswer(request, context, 401, launcherStrings(request).launcherInvalidSecret);
+  if (!oidcAllowed) {
+    const verdict = verifyOperatorSecret(request, context, presented);
+
+    if (verdict.kind === "throttled") {
+      const seconds = verdict.retryAfterSeconds;
+      if (format === "html") {
+        return launcherPageAnswer(
+          request,
+          context,
+          429,
+          fillTemplate(launcherStrings(request).launcherThrottled, { seconds }),
+          { "retry-after": String(seconds) },
+        );
+      }
+      return {
+        status: 429,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          "retry-after": String(seconds),
+        },
+        body: JSON.stringify({
+          error: {
+            code: "too_many_attempts",
+            message: "too many wrong operator-secret attempts from this address — wait before trying again",
+          },
+        }),
+      };
     }
-    return refusal(401, "unauthorized", LAUNCHER_INVALID_MESSAGE);
+
+    if (verdict.kind === "invalid") {
+      if (format === "html") {
+        return launcherPageAnswer(request, context, 401, launcherStrings(request).launcherInvalidSecret);
+      }
+      return refusal(401, "unauthorized", LAUNCHER_INVALID_MESSAGE);
+    }
   }
 
   if (viewer.tickets === undefined) return serviceNotReady();
