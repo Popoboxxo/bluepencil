@@ -1,3 +1,22 @@
+## [0.17.2] - 2026-11-29
+
+### Fixed
+
+- **Zitadel project roles are now read from the role-keyed claim.** Zitadel emits
+  `urn:zitadel:iam:org:project:roles` as `{ "bp-admin": { "<org>": "<domain>" } }`. The verifier
+  previously walked only the values, so it saw the org metadata but not the role name and rejected
+  every real Zitadel token for the admin surface. The role key is now collected as well; the
+  project-id-keyed form (`{ "<project>": ["bp-reviewer"] }`) keeps working.
+- Set `--oidc-roles-claim urn:zitadel:iam:org:project:roles` when using that Zitadel claim. The
+  default remains `urn:zitadel:iam:user:roles`.
+
+### Verified
+
+- `tests/unit/oidc.test.ts`: **7/7 passed**, including the new role-keyed claim case.
+- `npm run typecheck`, `npm run build`, `npm run build:ext`, `npm run verify:sync`, `npm run size`
+  green.
+- End-to-end login with the real Zitadel user is re-run against the rebuilt hub before the tag.
+
 ## [0.17.1] - 2026-11-28
 
 ### Changed

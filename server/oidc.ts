@@ -98,7 +98,12 @@ function collectRoles(value: unknown, into: Set<string>): void {
   } else if (Array.isArray(value)) {
     for (const entry of value) collectRoles(entry, into);
   } else if (value !== null && typeof value === "object") {
-    for (const entry of Object.values(value)) collectRoles(entry, into);
+    for (const [key, entry] of Object.entries(value)) {
+      // Zitadel's project-role claim is keyed by role: { "bp-admin": { "<org>": "<domain>" } }.
+      // The role name is the key; values are metadata, so collect both.
+      if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) into.add(key);
+      collectRoles(entry, into);
+    }
   }
 }
 
