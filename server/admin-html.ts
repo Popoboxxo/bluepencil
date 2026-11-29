@@ -310,8 +310,8 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
   function secret() { return memorySecret; }
 
   // OIDC login state. The login page writes these two keys; the admin page only reads/clears them.
-  var OIDC_KEY = 'bluepencil-oidc-token';
-  var OIDC_EXP = 'bluepencil-oidc-expires';
+  var OIDC_KEY = 'bp_oidc_token';
+  var OIDC_EXP = 'bp_oidc_expires';
   function oidcToken() {
     try {
       var value = sessionStorage.getItem(OIDC_KEY) || '';

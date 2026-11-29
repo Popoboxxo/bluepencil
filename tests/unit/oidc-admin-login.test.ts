@@ -73,6 +73,11 @@ describe("OIDC operator login", () => {
     expect(withLink).toContain("id=\"oidc-login\"");
     expect(withLink).toContain(`${BASE}/admin/login`);
     expect(renderAdminHtml(ADMIN_STRINGS.en)).not.toContain("id=\"oidc-login\"");
+    for (const html of [login, withLink]) {
+      expect(html).toContain("bp_oidc_token");
+      expect(html).toContain("bp_oidc_expires");
+      expect(html).not.toContain("bluepencil-oidc-token");
+    }
   });
 
   it("accepts an admin bearer, refuses a reviewer bearer and a missing credential", () => {

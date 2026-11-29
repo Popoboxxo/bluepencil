@@ -1,3 +1,20 @@
+## [0.17.3] - 2026-11-29
+
+### Fixed
+
+- **The admin page now reads the same `sessionStorage` keys the login page writes.**
+  `server/login-html.ts` stores `bp_oidc_token` / `bp_oidc_expires`; `server/admin-html.ts` looked
+  for `bluepencil-oidc-token` / `bluepencil-oidc-expires`. The token was valid, but the admin page
+  never found it and stayed on “not connected”. Both pages now use the `bp_oidc_*` keys.
+- Regression test asserts that both rendered pages use the same keys and that the old key is gone.
+
+### Verified
+
+- `tests/unit/oidc-admin-login.test.ts`: **3/3 passed**.
+- `npm run typecheck`, `npm run build`, `npm run build:ext`, `npm run verify:sync`, `npm run size`
+  green.
+- Real browser login against the rebuilt 0.17.3 hub is re-run before the tag.
+
 ## [0.17.2] - 2026-11-29
 
 ### Fixed
