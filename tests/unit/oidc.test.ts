@@ -91,6 +91,25 @@ describe("server/oidc", () => {
     verifier.close();
   });
 
+  it("reads Zitadel's role-keyed project roles claim", async () => {
+    const keys = keyPair();
+    const verifier = await createOidcVerifier(
+      {
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        refreshIntervalMs: 0,
+        rolesClaim: "urn:zitadel:iam:org:project:roles",
+      },
+      { fetch: makeFetch([keys.jwk]) },
+    );
+    const token = bearer(keys.privateKey, {
+      "urn:zitadel:iam:org:project:roles": { "bp-admin": { "org-id": "org.example" } },
+    });
+    expect(verifier.verify(token, "write")).toMatchObject({ ok: true });
+    expect(verifier.verify(token, "write").roles).toContain("bp-admin");
+    verifier.close();
+  });
+
   it("rejects wrong issuer, audience, expiry and signature", async () => {
     const keys = keyPair();
     const verifier = await createOidcVerifier(

@@ -82,7 +82,10 @@ Rollen:
 
 Der Rollen-Claim muss im **Access-Token** stehen. In Zitadel dafür die App-Einstellung
 „Access Token Role Assertion“ aktivieren und den Scope
-`urn:zitadel:iam:org:project:roles` anfordern (die Login-Seite tut das).
+`urn:zitadel:iam:org:project:roles` anfordern (die Login-Seite tut das). Zitadel legt die Rollen in
+diesem Claim als Objekt ab (`{ "bp-admin": { "<org>": "<domain>" } }`); deshalb
+`--oidc-roles-claim urn:zitadel:iam:org:project:roles` setzen. Ab 0.17.2 liest der Verifier die
+Rollennamen aus den Objekt-Keys; der Default bleibt `urn:zitadel:iam:user:roles`.
 
 ### Reverse Proxy und TLS
 

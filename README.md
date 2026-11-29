@@ -32,8 +32,9 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.17.1`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
-0.17.1 is a patch release on top of 0.17.0 (dev-dependency refresh; no runtime change).
+**`0.17.2`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.17.2 fixes Zitadel role-keyed project claims for the OIDC admin surface.
+0.17.1 was a patch release on top of 0.17.0 (dev-dependency refresh; no runtime change).
 0.17.0 adds a minimal OIDC browser login at `{base}/admin/login` (Authorization Code + PKCE), so a
 user signs in through the local IdP and reaches the admin page, notes, sessions, devices and the
 viewer launcher with one credential. An OIDC token with the admin role may open `/admin`; the
