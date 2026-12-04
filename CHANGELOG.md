@@ -1,3 +1,22 @@
+## [Unreleased]
+
+### Fixed
+
+- **The OIDC login page now reports a missing secure context instead of dying with a TypeError
+  (#172).** PKCE hashes with `crypto.subtle.digest`, and browsers only expose `crypto.subtle` in a
+  secure context (https or localhost). Opened over plain `http://<lan-ip>/…/admin/login`, the page
+  failed on click with `Cannot read properties of undefined (reading 'digest')` — a message that
+  names nothing the operator can act on. `requireSecureContext()` now asks the platform
+  (`window.isSecureContext && crypto.subtle`), runs **on load** (button disabled, reason shown) and
+  again in `start()`; the copy lives in the string table as `oidcInsecureContext` in **de and en**.
+- Regression test asserts the guard, both translations and the load-time order (guard before the
+  token shortcut that redirects).
+
+### Verified
+
+- `tests/unit/oidc-admin-login.test.ts`: **4/4 passed**.
+- `npm run typecheck` green.
+
 ## [0.17.3] - 2026-11-29
 
 ### Fixed
