@@ -559,11 +559,31 @@ export function isViewerRequest(url: string, context: HandlerContext): boolean {
 
 /** The viewer's own credential: the HttpOnly cookie, or the bookmarklet's header. */
 export function viewerAuthorized(request: ServerRequest, context: HandlerContext): boolean {
+  return viewerSessionToken(request, context) !== undefined;
+}
+
+/**
+ * The live viewer session token this request carries — the bookmarklet's header first, then the
+ * HttpOnly cookie — or `undefined` when the request holds no valid session.
+ *
+ * The page needs the *token* and not just the verdict (issue #170): the bookmarklet it renders has to
+ * travel to a foreign origin, where the `SameSite=Lax` cookie is not sent, so the href must carry a
+ * session token. Reading only the header left every browser session with the literal
+ * `BOOKMARKLET_TOKEN_MARKER` in its href, and the injected element then had a token the hub rejects.
+ * The page is served only to an authorized session, with `no-store`, and the token dies with the
+ * session — the documented trade-off of the bookmarklet path (see README, "Known gaps").
+ */
+export function viewerSessionToken(
+  request: ServerRequest,
+  context: HandlerContext,
+): string | undefined {
   const viewer = context.viewer;
-  if (viewer === undefined) return false;
+  if (viewer === undefined) return undefined;
   const header = headerValue(request, VIEWER_HEADER);
-  if (viewer.sessions.verify(header)) return true;
-  return viewer.sessions.verify(cookieValue(request, VIEWER_COOKIE));
+  if (viewer.sessions.verify(header)) return header;
+  const cookie = cookieValue(request, VIEWER_COOKIE);
+  if (viewer.sessions.verify(cookie)) return cookie;
+  return undefined;
 }
 
 function headerValue(request: ServerRequest, name: string): string | undefined {
@@ -1285,7 +1305,9 @@ export async function handleViewer(
           origin,
           base,
           environment: context.environment,
-          token: headerValue(request, VIEWER_HEADER),
+          // Issue #170: the cookie session must reach the bookmarklet too — a foreign page never
+          // sends the `SameSite=Lax` cookie, so the href is the only place the token can travel.
+          token: viewerSessionToken(request, context),
         }),
       }),
     };

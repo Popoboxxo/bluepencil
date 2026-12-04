@@ -106,7 +106,10 @@ What is in the tree:
   a sandbox. The session cookie is not port-isolated: a viewer that shares the hub's host name warns
   (`viewer_cookie_shared_host`), and true cookie isolation needs a separate host name. Viewer
   sessions live in memory and end on restart, and the bookmarklet's token is readable by the page
-  being annotated while the session lives. The launcher form keeps the secret out of the URL, but the
+  being annotated while the session lives. The viewer page itself carries the live session token in
+  the bookmarklet href — a foreign origin never sends the `SameSite=Lax` cookie, so that href is the
+  only place the token can travel; the page is served only to an authorized session and with
+  `no-store`. The launcher form keeps the secret out of the URL, but the
   page itself carries a password field, so it is only as private as the transport; `?k=` still writes
   the secret into browser history and proxy logs (it is the named exception for scripts). Behind a TLS
   proxy the `Origin` gate requires `Host: $http_host` and `X-Forwarded-Proto: $scheme` — without them

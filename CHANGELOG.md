@@ -1,3 +1,23 @@
+## [Unreleased]
+
+### Fixed
+
+- **The viewer page now renders the live session token into the bookmarklet (#170).** The href came
+  from `headerValue(request, VIEWER_HEADER)` alone, so every browser session — which arrives through
+  the launcher/ticket and carries the `bp_viewer` cookie, never the header — got the literal
+  `__BP_VIEWER_TOKEN__` placeholder. Clicking it on a foreign page injected a `<bluepencil-notes>`
+  element with a token the hub rejects: no layer UI, and a write would answer 401. The new
+  `viewerSessionToken()` resolves the token from the header **or** the cookie, and the page route
+  passes it to `bookmarkletSnippet()`; `viewerAuthorized()` is now defined in terms of the same
+  function, so the verdict and the token can no longer disagree.
+- Regression tests: a cookie session renders its own token and no placeholder, a header session does
+  the same, and the unauthenticated refusal carries neither a marker nor a `javascript:` href.
+
+### Verified
+
+- `tests/unit/viewer.test.ts`: **24/24 passed** (3 new assertions/tests for #170).
+- `npm run typecheck` green.
+
 ## [0.17.3] - 2026-11-29
 
 ### Fixed
