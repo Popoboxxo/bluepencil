@@ -14,12 +14,16 @@ shared by UI, CLI, hub and MCP.
 
 | Section | What you find |
 |---|---|
-| [Status](#status) | What `0.16.1` contains — and what it honestly does not |
+| [Status](#status) | What `0.17.4` contains — and what it honestly does not |
+| [Which way do I need?](#which-way-do-i-need) | **Start here:** one row per usage mode × what it requires |
 | [Why the name](#why-the-name) | Where the metaphor comes from |
 | [Quick start](#quick-start) | Build, artifact table, one `init()` call, the runtime handle |
 | [The pieces](#the-pieces) | Browser layer, five adapters, store, hub, two agent doors |
 | [Deployment shapes](#deployment-shapes) | Five ways to run it, from solo to hub of hubs |
 | [Ways to put it on a page](#ways-to-put-it-on-a-page) | Loader options and the adapter switch |
+| [Credentials](#credentials--which-door-does-which-key-open) | Which key opens which door, and what each one can do |
+| [The hub viewer](#the-hub-viewer) | Review a page you do not build, without the extension |
+| [The admin surface](#the-admin-surface) | Mint and revoke credentials, read status and devices |
 | [Connecting an agent](#connecting-an-agent) | MCP clients, 9-vs-10 tools, write locks |
 | [Capture modes](#capture-modes) | `c` / `d` / `i` / `n`, the host ceiling, Alt+click |
 | [The browser extension](#the-browser-extension) | MV3 on pages you do not build |
@@ -123,7 +127,7 @@ What is in the tree:
   silently reported as "no notes"; and `unverified` appears only when a peer's `/config` omits
   `app` — a missing `federates` is a start error, not a warning.
 - **Distribution.** No npm publish — install from the tag
-  (`npm i github:Popoboxxo/bluepencil#v0.15.0`; the `prepare` script builds `dist/` during
+  (`npm i github:Popoboxxo/bluepencil#v0.17.4`; the `prepare` script builds `dist/` during
   install) or use the release artifacts: loader, layer, package tarball, the MV3 browser
   extension, one `SHA256SUMS` over all of them, and the hub image on
   `ghcr.io/popoboxxo/bluepencil` ([docs/DOCKER.md](docs/DOCKER.md)).
@@ -139,6 +143,48 @@ tracked in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), the history in
 [CHANGELOG.md](CHANGELOG.md). This repository is the home of the library; the interaction model
 itself is already proven in a production-used prototype (see
 [docs/CONCEPT.md](docs/CONCEPT.md#7-proven-prior-art)).
+
+## Which way do I need?
+
+bluepencil is one library with several *usage modes*, and the mode decides what you have to install,
+where the notes live, and who can read them. Find your row first; the sections below then only fill
+in the detail for that row.
+
+| # | Usage mode | What you need | Where the notes live | An agent sees them | Credential |
+|---|---|---|---|---|---|
+| 1 | **Review your own page**, no server | `npm i` or `dist/bluepencil.js`, one `init()` call | `memory` (lost on reload) or `localStorage` | no — after an export | none |
+| 2 | **One tag, no build step** | `dist/attach.js` + `data-*` attributes | the adapter the tag names (default `memory`) | same as above | none |
+| 3 | **Review a page you do not own**, no deploy | bookmarklet → `dist/bluepencil.iife.js` (page's CSP must allow it) | `localStorage` of that site | no — after an export | none |
+| 4 | **Review a page you do not own**, no bookmarklet | MV3 extension, **Chrome 116+**, load `extension/dist` unpacked | `chromeStorage`, or one hub if you point it at one | only when it writes a hub | hub-side, see row 5 |
+| 5 | **Shared store + agent on the same notes** | `bluepencil-hub` or the container, `--store` | one JSON file on the hub | **yes**, `POST {base}/mcp` | `--auth-secret` or `--token-key` as soon as `--host` leaves loopback |
+| 6 | **Several environments, one agent session** | two leaf hubs + `--registry` (aggregating hub) or `bluepencil-federator` | one file per leaf hub | **yes**, 10 tools instead of 9 | one credential per leaf hub |
+| 7 | **A page reviewed without touching it or installing anything** | hub with `--viewer` **plus all four** of `--viewer-port`, `--viewer-assets`, `--viewer-allow`, `--admin-secret` | the hub's store | yes, as row 5 | operator secret → one-time ticket → viewer session |
+| 8 | **Operate the hub** (mint/revoke, see devices) | hub with `--admin-secret` (≥ 16 characters), `--revoked-tokens` for durable revocation | the hub's store | no (admin is notes-only, never `/mcp`) | `x-bluepencil-admin` |
+| 9 | **Agent over one store file**, no server | `bluepencil mcp --store …` (stdio) | that file | it *is* the agent surface | none; read-only until `--allow-write` |
+| 10 | **CI, scripts, offline exchange** | the `bluepencil` CLI (`export`, `merge`, `import`, `validate`, `inspect`) | a file or a portable bundle | after you hand the bundle over | none |
+
+Two things the table hides on purpose, because they bite:
+
+- **Row 7 is not "the hub with one more flag".** The viewer is a *second listener on its own origin*.
+  Content under `/viewer`, `/view` and the assets is **not** reachable on the hub port, and a viewer
+  session (an HttpOnly cookie) is accepted only there — never on `/mcp`, never on `/admin`. A page
+  proxied by the viewer also runs on the *viewer's* origin, so its own JavaScript has to get past
+  your browser's cross-origin rules; see [The hub viewer](#the-hub-viewer).
+- **Rows 4 and 5 use different keys.** The extension speaks `x-bluepencil-auth` (shared secret) or
+  `Authorization: Bearer` (signed device token). The viewer uses the operator secret and a session
+  cookie, the admin page uses `x-bluepencil-admin`. Picking the wrong one answers `401` and reads
+  like a dead server — the full matrix is in [Credentials](#credentials--which-door-does-which-key-open).
+
+### What each mode actually costs you
+
+| Mode | Install effort | Service to run | Works offline |
+|---|---|---|---|
+| 1, 2, 3 | a script tag | none | yes |
+| 4 | unpack once in the browser | none | yes (local store only) |
+| 5, 8 | one container | hub | no |
+| 6 | two leaf hubs + a registry file | hub(s) + federator or `--registry` | no |
+| 7 | row 5 **plus** a built `dist/` mounted into the hub and an allowlist | hub + viewer listener | no |
+| 9, 10 | nothing | none | yes |
 
 ## Why the name
 
@@ -319,6 +365,8 @@ flowchart LR
 | `bluepencil mcp` (stdio) | one store file | none | it *is* the agent surface |
 | `bluepencil` CLI | a store file or a bundle | none | writes the file or bundle an agent later reads |
 | `bluepencil-hub` | one store file (optionally a registry) | one HTTP port: `/notes`, `/mcp`, `/config` | yes, over `/mcp` |
+| hub **viewer** (`--viewer`) | the hub's store | a **second** port: `/viewer`, `/view`, the assets | yes, through the hub's `/mcp` |
+| hub **admin** (`--admin-secret`) | the hub's store | `/admin`, notes-only bridge | no — never on `/mcp` |
 | `bluepencil-federator` | none — reads its peers | HTTP to every registry peer | yes, over stdio |
 | your own backend | your database | your HTTP API | yes, if it serves the store contract or you export from it |
 
@@ -435,7 +483,7 @@ process: `/notes` for the page, `/mcp` for the agent, `/config` to describe it w
 ```yaml
 services:
   hub:
-    image: ghcr.io/popoboxxo/bluepencil:0.15.0
+    image: ghcr.io/popoboxxo/bluepencil:0.17.4
     ports: ["127.0.0.1:8787:8787"]
     volumes: ["bluepencil-notes:/data"]
     environment:
@@ -527,7 +575,7 @@ docker run -i --rm --network bluepencil-federation \
   --env-file .env \
   --no-healthcheck \
   -v "$PWD/instances.json:/etc/bluepencil/instances.json:ro" \
-  ghcr.io/popoboxxo/bluepencil:0.15.0 bluepencil-federator \
+  ghcr.io/popoboxxo/bluepencil:0.17.4 bluepencil-federator \
   --registry /etc/bluepencil/instances.json --read-only --allow-insecure
 ```
 
@@ -576,6 +624,7 @@ one is what makes a round local to one browser or shared with a server.
 | **The element alone** | `dist/bluepencil.element.min.js` and a `<bluepencil-notes …>` tag you place yourself | you want to control when and where it mounts, and to read its events |
 | **Bookmarklet** | a bookmark pointing at the IIFE build | the page is not yours and you cannot deploy it — see the CSP notes in [INTEGRATION §4](docs/INTEGRATION.md#4-bookmarklet-no-deploy) |
 | **Self-hosted hub** | `bluepencil-hub --store notes.json --root <dir>` | you want persistence and one shared store without writing a backend |
+| **Hub viewer** | `--viewer --viewer-port … --viewer-assets … --viewer-allow … --admin-secret …` on that hub | the page is not yours, you cannot deploy it, and you cannot install an extension either |
 | **Hub with a registry** | `bluepencil-hub --store … --registry ./instances.json` | one hub whose `/mcp` door also reads leaf hubs — see [Deployment shapes](#deployment-shapes) |
 | **Chromium extension** | load `extension/dist` unpacked — see [the next section](#the-browser-extension) | any page, without editing it |
 | **Headless** | the `bluepencil` CLI, `node dist/mcp.js`, `bluepencil/data` | CI, scripts and agents, against the same data and validators as the UI |
@@ -595,6 +644,106 @@ An HTTP store is also what makes a round visible to the MCP server, and the cont
 purpose — ten endpoints, listed in [docs/EMBED.md](docs/EMBED.md#4-the-store-contract), which is also
 where the attribute table, the loader API and the update manifest live.
 
+## Credentials — which door does which key open
+
+Four credentials with four headers, and they are **not** interchangeable. This is the single most
+expensive confusion in the product: every wrong pick answers `401`, which reads like a dead server.
+
+| Credential | Sent as | Where it opens | Cannot do | Lifetime |
+|---|---|---|---|---|
+| **Shared secret** | `x-bluepencil-auth: <secret>` | `/notes*`, `/sessions`, `/bundle`, `/mcp` | be revoked per client — rotating it hits every client at once | forever |
+| **Signed device token** | `Authorization: Bearer <token>` | the same routes | nothing beyond its scope; `--token-key` required on the hub | expires (`--ttl`), revocable by `jti` in `--revoked-tokens` |
+| **Operator/admin secret** | `x-bluepencil-admin: <secret>` | only `{base}/notes*` and `{base}/admin*` | never `/mcp`, never `/sessions`, never `/bundle`; it is **not** a client credential and does **not** turn authentication on | forever; the viewer session it mints is a separate random token, not derived from it |
+| **Viewer session** | `bp_viewer` cookie (HttpOnly), or `x-bluepencil-viewer` for the bookmarklet | only the viewer listener's note routes | nothing on the hub port, nothing on `/mcp`, nothing on `/admin` | in memory, in-process: default 8 h (`--viewer-ttl`), and a restart also revokes |
+
+`GET {base}/health` and `GET {base}/config` are deliberately credential-free — they carry no note and
+no secret, which is why they are the right first probe. `{base}/journal` is also unauthenticated but
+is an **audit read** (it names `noteId`, `actor` and a summary), so treat it as data, not as a probe.
+
+A hub on loopback needs no credential at all: it is exactly as protected as the file it writes. The
+moment `--host` leaves loopback, one client credential is mandatory, and the hub warns
+(`no_auth_configured`) if you skip it. Prefer the environment variable over the flag — an argument
+is visible in the process list to every other user on the machine.
+
+Pick like this: **one person, one browser** → shared secret. **More than one device, or you want to cut
+one off** → `--token-key` plus `bluepencil token --device … --scope … --ttl …` per device. **You want
+the admin page or the viewer** → `--admin-secret`, in addition to (not instead of) the client gate.
+
+## The hub viewer
+
+The viewer answers a different question than the extension: *"review this page without editing it and
+without installing anything."* It is a **second HTTP listener** next to the hub, serving the target
+page with the layer already injected.
+
+**What it needs — all four, or it refuses to start:**
+
+```sh
+bluepencil-hub --store /data/notes.json \
+  --port 8787 --host 0.0.0.0 \
+  --auth-secret "$BLUEPENCIL_AUTH_SECRET" \
+  --viewer \
+  --viewer-port 8788 \
+  --viewer-assets /viewer-assets \
+  --viewer-allow 172.20.5.64,app.internal,*.example.com \
+  --viewer-origin http://172.20.5.120:8788 \
+  --admin-secret "$BLUEPENCIL_ADMIN_SECRET"
+```
+
+| Flag | Why it is required | Typical mistake |
+|---|---|---|
+| `--viewer-port` | the viewer must not share the hub port | omitting it fails the start (`viewer_port_required`) |
+| `--viewer-assets` | a directory holding `bluepencil.element.min.js` — the layer the viewer injects | pointing it at `src/` instead of a built `dist/` |
+| `--viewer-allow` | comma list of hosts the hub may fetch. This is an **SSRF gate**, checked again on every redirect hop | expecting a wildcard; anything not listed answers `403 host … is not in --viewer-allow` |
+| `--admin-secret` | the viewer is an operator surface: entry goes through a one-time ticket minted from it | reusing the client secret (a `403`, not a `401`) |
+| `--viewer-origin` | the origin users type; needed whenever the bind address is a wildcard | leaving it unset behind a wildcard bind → derived from the bind and wrong |
+
+**How a browser gets in.** `{base}/viewer/start` on the hub serves a form; posting the operator secret
+trades it for a one-time ticket and a `303` to the viewer origin, where the ticket becomes an HttpOnly
+session cookie. The script paths are `{base}/viewer/start?k=<secret>` (writes the secret into shell
+history and proxy logs — scripts only) and the `x-bluepencil-admin` header. `{base}/admin` carries an
+"Open viewer" control that does the same.
+
+**What the viewer gives you.** `/view?url=<target>` fetches a page from an allowed host, strips its CSP
+`<meta>` policies, inserts `<base href>` so relative assets still resolve against the target, and
+injects `<bluepencil-notes endpoint=… environment=…>` with **absolute** URLs. The bookmarklet is a
+versioned artifact (`GET {base}/viewer/bookmarklet.txt`) and carries the live session token — that is
+what lets you annotate a page the proxy cannot carry.
+
+**Three limits to know before you build on it:**
+
+1. The proxied page runs on the **viewer's** origin, not its own. Its JavaScript can reach the store
+   same-origin, but only for pages that are happy under a different origin. A single-page app that
+   fetches its API with `credentials: "same-origin"` from a different host will not carry its session —
+   cross-origin cookies are never sent. Serving it *inside* the viewer then needs CORS on that app's
+   own API, not on bluepencil.
+2. The session cookie is **not port-isolated**: a viewer sharing the hub's host name warns
+   (`viewer_cookie_shared_host`). True isolation needs a separate host name.
+3. Sessions live **in memory** and expire after `--viewer-ttl` (default 8 h). Restart the hub and every
+   open viewer tab needs a new ticket.
+
+The normative detail — routes, the ticket lifecycle, the injection contract — is
+[docs/VIEWER.md](docs/VIEWER.md).
+
+## The admin surface
+
+`{base}/admin`, enabled only by `--admin-secret` (or `BLUEPENCIL_ADMIN_SECRET`); without it the route
+answers the ordinary 404. It is the operator's console, not a second client.
+
+| It can | It cannot |
+|---|---|
+| mint and revoke per-device tokens (`--token-key` required) | reach `/mcp`, `/sessions` or `/bundle` with the admin secret |
+| show status, devices and the last accepted credential per door | act as a client credential — its presence does not enable authentication |
+| edit notes through a notes-only bridge | see *which* browser wrote a note through a shared secret (indistinguishable) |
+| open the viewer with a one-time ticket | survive a hub restart with its state: presence is kept in memory, revoked ids only when `--revoked-tokens` names a file |
+
+The secret must be **at least 16 characters**. Failed attempts are rate-limited (10 per remote per 5
+minutes → `429` with `Retry-After: 300`). The page is served `no-store`, `x-frame-options: DENY`,
+`frame-ancestors 'none'` and `referrer-policy: no-referrer`; *Remember in this tab* is opt-in and warns
+about that tab's storage. With `--revoked-tokens <file>` a revocation survives a restart; without it,
+revocation is lost with the process.
+
+Deeper: [INTEGRATION §5](docs/INTEGRATION.md#authentication--and-when-it-is-needed).
+
 ## Connecting an agent
 
 Any MCP client works. Read the two paths as "one store" and "several hubs": `bluepencil mcp` serves
@@ -613,6 +762,20 @@ aggregate over HTTP. The full contract — tools, arguments, errors, strict flag
 A single-store stdio session exposes **9** tools. A federation surface exposes **10** — the same set
 plus `list_instances`; a federation exposes **no resources**. A hub without `--registry` exposes the
 same 9 tools; a hub with `--registry` aggregates only on `/mcp`, while `/notes` stays local.
+
+A single-store session also publishes two **prompts** — canned entry points an MCP client can offer its
+user — and three **resources**:
+
+| Kind | Name | What it is |
+|---|---|---|
+| prompt | `work-off-open-notes` | work list of implementable notes, exception sections first (PROTOCOL §7) |
+| prompt | `summarise-decisions` | every note waiting for a human decision, with the recommendation |
+| resource | `bluepencil://notes` | the whole set rendered as Markdown (`text/markdown`) |
+| resource | `bluepencil://notes.json` | the same set as JSON (`application/json`) |
+| resource | `bluepencil://bundle` | a portable bundle (`application/json`) |
+
+A federated session has no resources by design — it answers `bluepencil://` with an explicit refusal
+rather than inventing an aggregate.
 
 ```json
 {
@@ -636,6 +799,26 @@ Both are **read-only by default**. A write needs `--allow-write`, and only three
 `--allow-write 1`, `--allow-write 0`, `--allow-write=yes` — is a usage error (exit `1`). A federated
 write needs **two** locks: `mode: "write"` on the target instance **and** `--allow-write` on the
 session. `--read-only` wins over both.
+
+### The CLI at a glance
+
+Eleven verbs; the first five are the ones an integration actually uses.
+
+| Command | What it does |
+|---|---|
+| `bluepencil export <store> --out <bundle>` | write a store out as a portable bundle |
+| `bluepencil merge <store> <bundle>` | merge into a store; `--dry-run` reports conflicts and writes nothing |
+| `bluepencil import <store> <bundle>` | import a bundle, mode and environment rules applied |
+| `bluepencil validate <file…>` | schema-validate stores and bundles, no write |
+| `bluepencil inspect <file…>` | summarise what a file contains: counts, environments, routes, sessions |
+| `bluepencil token --device … --scope … --ttl …` | mint a signed per-device token (token on stdout, context on stderr) |
+| `bluepencil mcp --store …` | the stdio MCP server over one store |
+| `bluepencil instances …` | registry checks; `instances health` reports peer reachability |
+| `bluepencil health <base-url>` | probe a running hub's `/health` and `/config` |
+| `bluepencil version` / `bluepencil help` | what is installed, and the full flag list |
+
+Every failure is a single `bluepencil: …` line on stderr plus a documented exit code; a stack trace
+only appears with `--debug`.
 
 ### Exit codes
 
@@ -828,11 +1011,11 @@ flowchart LR
 
   subgraph beforeTag["before the tag"]
     scan["npm run secret-scan"] --> spec["npm run spec / spec:check"]
-    spec --> pre["release-preflight --tag v0.15.0"]
+    spec --> pre["release-preflight --tag vX.Y.Z"]
   end
 
   subgraph cut["release.yml"]
-    tag["tag v0.15.0"] --> rel["verify on the tagged commit"]
+    tag["tag vX.Y.Z"] --> rel["verify on the tagged commit"]
     rel --> assets["4 assets + one SHA256SUMS"]
     assets --> pub["publish + attest"]
     pub --> store["dispatch chrome-webstore.yml"]
@@ -896,7 +1079,7 @@ tagged commit, builds the assets and publishes them — no manual upload steps.
   release's own extension zip to the Chrome Web Store (a release published with `GITHUB_TOKEN` does
   not start workflow runs, so the dispatch is explicit).
 
-Install without npm: `npm i github:Popoboxxo/bluepencil#v0.15.0`. The full procedure, failure modes
+Install without npm: `npm i github:Popoboxxo/bluepencil#v0.17.4`. The full procedure, failure modes
 and the store workflow are in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Documentation
