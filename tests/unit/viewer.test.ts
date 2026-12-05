@@ -191,6 +191,27 @@ describe("viewer door", () => {
     expect(page?.body).toContain("bluepencil viewer");
     expect(page?.body).toContain("example.com");
     expect(page?.body).toContain("/viewer/bookmarklet.txt");
+    // Issue #170: a cookie session must reach the bookmarklet as well — the href is the only place a
+    // token can travel to a foreign origin (a `SameSite=Lax` cookie is not sent there), so the page
+    // must render the live token and never the placeholder.
+    expect(page?.body).toContain(token);
+    expect(page?.body).not.toContain(BOOKMARKLET_TOKEN_MARKER);
+  });
+
+  it("[#170] renders the header session into the bookmarklet and never the placeholder", async () => {
+    const token = context.viewer!.sessions.mint().token;
+    const page = await handleViewer(request(`${BASE}/viewer`, { [VIEWER_HEADER]: token }), context);
+    expect(page?.status).toBe(200);
+    expect(page?.body).toContain(token);
+    expect(page?.body).not.toContain(BOOKMARKLET_TOKEN_MARKER);
+  });
+
+  it("[#170] keeps the placeholder out of a page served without a session", async () => {
+    // No session, no page: the refusal must not leak a bookmarklet with a marker that looks usable.
+    const denied = await handleViewer(request(`${BASE}/viewer`), context);
+    expect(denied?.status).toBe(401);
+    expect(denied?.body ?? "").not.toContain(BOOKMARKLET_TOKEN_MARKER);
+    expect(denied?.body ?? "").not.toContain("javascript:(()=>{");
   });
 
   it("serves the bookmarklet as its own versioned artifact", async () => {

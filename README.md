@@ -32,8 +32,11 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.17.3`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
-0.17.3 fixes the OIDC admin page reading the login page's sessionStorage keys. 0.17.2 fixed Zitadel
+**`0.17.4`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.17.4 fixes two operator-facing defects: the viewer page now puts the live session token into the
+bookmarklet (#170), and the OIDC login page names a missing secure context instead of failing with
+`Cannot read properties of undefined (reading 'digest')` (#172). 0.17.3 fixed the OIDC admin page
+reading the login page's sessionStorage keys. 0.17.2 fixed Zitadel
 role-keyed project claims for the OIDC admin surface. 0.17.1 was a patch release on top of 0.17.0
 (dev-dependency refresh; no runtime change).
 0.17.0 adds a minimal OIDC browser login at `{base}/admin/login` (Authorization Code + PKCE), so a
@@ -106,7 +109,10 @@ What is in the tree:
   a sandbox. The session cookie is not port-isolated: a viewer that shares the hub's host name warns
   (`viewer_cookie_shared_host`), and true cookie isolation needs a separate host name. Viewer
   sessions live in memory and end on restart, and the bookmarklet's token is readable by the page
-  being annotated while the session lives. The launcher form keeps the secret out of the URL, but the
+  being annotated while the session lives. The viewer page itself carries the live session token in
+  the bookmarklet href — a foreign origin never sends the `SameSite=Lax` cookie, so that href is the
+  only place the token can travel; the page is served only to an authorized session and with
+  `no-store`. The launcher form keeps the secret out of the URL, but the
   page itself carries a password field, so it is only as private as the transport; `?k=` still writes
   the secret into browser history and proxy logs (it is the named exception for scripts). Behind a TLS
   proxy the `Origin` gate requires `Host: $http_host` and `X-Forwarded-Proto: $scheme` — without them
