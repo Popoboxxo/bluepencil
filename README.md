@@ -32,8 +32,11 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.17.3`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
-0.17.3 fixes the OIDC admin page reading the login page's sessionStorage keys. 0.17.2 fixed Zitadel
+**`0.17.4`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.17.4 fixes two operator-facing defects: the viewer page now puts the live session token into the
+bookmarklet (#170), and the OIDC login page names a missing secure context instead of failing with
+`Cannot read properties of undefined (reading 'digest')` (#172). 0.17.3 fixed the OIDC admin page
+reading the login page's sessionStorage keys. 0.17.2 fixed Zitadel
 role-keyed project claims for the OIDC admin surface. 0.17.1 was a patch release on top of 0.17.0
 (dev-dependency refresh; no runtime change).
 0.17.0 adds a minimal OIDC browser login at `{base}/admin/login` (Authorization Code + PKCE), so a
