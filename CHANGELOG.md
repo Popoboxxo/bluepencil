@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.17.4] - 2026-12-05
 
 ### Fixed
 
@@ -12,11 +12,31 @@
   function, so the verdict and the token can no longer disagree.
 - Regression tests: a cookie session renders its own token and no placeholder, a header session does
   the same, and the unauthenticated refusal carries neither a marker nor a `javascript:` href.
+- **The OIDC login page now reports a missing secure context instead of dying with a TypeError
+  (#172).** PKCE hashes with `crypto.subtle.digest`, and browsers only expose `crypto.subtle` in a
+  secure context (https or localhost). Opened over plain `http://<lan-ip>/…/admin/login`, the page
+  failed on click with `Cannot read properties of undefined (reading 'digest')` — a message that
+  names nothing the operator can act on. `requireSecureContext()` now asks the platform
+  (`window.isSecureContext && crypto.subtle`), runs **on load** (button disabled, reason shown) and
+  again in `start()`; the copy lives in the string table as `oidcInsecureContext` in **de and en**.
+- Regression test asserts the guard, both translations and the load-time order (guard before the
+  token shortcut that redirects).
 
 ### Verified
 
 - `tests/unit/viewer.test.ts`: **24/24 passed** (3 new assertions/tests for #170).
-- `npm run typecheck` green.
+- `tests/unit/oidc-admin-login.test.ts`: **4/4 passed**.
+- `npm run typecheck`, `npm run build` green.
+
+### Known gaps
+
+- The viewer still cannot carry a cookie session across origins (a proxied page's `/api/…` calls
+  become cross-origin and the foreign app's credentials stay behind), and the bookmarklet's token is
+  readable by the page being annotated while the session lives — both documented in the README.
+- The OIDC login still needs a secure context; over plain http the page now explains that instead of
+  throwing. Real http support would need a server-side PKCE helper, which is not in this release.
+
+## [0.17.3] - 2026-11-29
 
 ## [0.17.3] - 2026-11-29
 

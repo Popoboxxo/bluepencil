@@ -37,6 +37,8 @@ export interface AdminStrings {
   oidcLoginRedirect: string;
   oidcLoginExchanging: string;
   oidcLoginSuccess: string;
+  /** Shown instead of a raw TypeError when the page runs outside a secure context (#172). */
+  oidcInsecureContext: string;
   rememberLabel: string;
   rememberWarning: string;
   typeSecretFirst: string;
@@ -217,6 +219,9 @@ const en: AdminStrings = {
   oidcLoginRedirect: "Redirecting to the identity provider…",
   oidcLoginExchanging: "Exchanging the authorization code…",
   oidcLoginSuccess: "Signed in — opening Bluepencil…",
+  oidcInsecureContext:
+    "This page needs a secure context: open it over https (or on localhost). Browsers withhold " +
+    "crypto.subtle on plain http, so the PKCE challenge cannot be computed.",
   rememberLabel: "Remember in this tab",
   rememberWarning:
     "Remembering stores the secret in this tab's session storage. Any script from this origin can read it — only do this on a machine you trust.",
@@ -392,6 +397,9 @@ const de: AdminStrings = {
   oidcLoginRedirect: "Weiterleitung zum Identity Provider…",
   oidcLoginExchanging: "Authorization-Code wird eingetauscht…",
   oidcLoginSuccess: "Angemeldet — Bluepencil wird geöffnet…",
+  oidcInsecureContext:
+    "Diese Seite braucht einen sicheren Kontext: über https öffnen (oder auf localhost). Im Browser " +
+    "fehlt auf einfachem http das crypto.subtle-Objekt, deshalb lässt sich die PKCE-Challenge nicht berechnen.",
   rememberLabel: "In diesem Tab merken",
   rememberWarning:
     "Beim Merken liegt das Secret im Session-Speicher dieses Tabs. Jedes Skript dieser Origin kann es lesen — nur auf einem vertrauenswürdigen Rechner aktivieren.",

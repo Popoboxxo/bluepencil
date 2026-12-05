@@ -80,6 +80,26 @@ describe("OIDC operator login", () => {
     }
   });
 
+  it("[#172] refuses to start PKCE without a secure context, in both languages", () => {
+    for (const strings of [ADMIN_STRINGS.en, ADMIN_STRINGS.de]) {
+      const login = renderLoginHtml(strings, {
+        issuer: "https://idp.example",
+        clientId: "bluepencil-client",
+        redirectUri: REDIRECT,
+        returnTo: `${BASE}/admin`,
+      });
+      // The guard exists, asks the platform, and runs before the challenge is ever computed.
+      expect(login).toContain("isSecureContext");
+      expect(login).toContain("requireSecureContext()");
+      expect(login).toContain(strings.oidcInsecureContext);
+      expect(login).not.toContain("`crypto.subtle`");
+      // Order: the on-load guard is registered before the token shortcut can redirect anywhere.
+      expect(login.indexOf("if (!requireSecureContext()) return;")).toBeLessThan(
+        login.lastIndexOf("location.replace(CONFIG.returnTo)"),
+      );
+    }
+  });
+
   it("accepts an admin bearer, refuses a reviewer bearer and a missing credential", () => {
     const admin = adminGate(request("/admin/status", { authorization: "Bearer good-token" }), context());
     expect(admin.kind).toBe("route");

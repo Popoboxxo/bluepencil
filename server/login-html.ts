@@ -90,6 +90,7 @@ export function renderLoginHtml(strings: AdminStrings, options: LoginPageOptions
     oidcLoginRedirect: s.oidcLoginRedirect,
     oidcLoginExchanging: s.oidcLoginExchanging,
     oidcLoginSuccess: s.oidcLoginSuccess,
+    oidcInsecureContext: s.oidcInsecureContext,
   })};
   var CONFIG = ${scriptJson(config)};
   var VERIFIER = 'bp_oidc_verifier';
@@ -142,6 +143,21 @@ export function renderLoginHtml(strings: AdminStrings, options: LoginPageOptions
   function randomString(size) {
     return b64url(randomBytes(size));
   }
+  /**
+   * PKCE needs crypto.subtle, and browsers only expose it in a secure context (https or localhost).
+   * Opened over plain http on a LAN address the page used to die with
+   * "Cannot read properties of undefined (reading 'digest')" — a TypeError that names nothing the
+   * operator can act on. Ask the platform instead of guessing, and say what to do.
+   */
+  function secureContext() {
+    return !!(window.isSecureContext && window.crypto && window.crypto.subtle);
+  }
+  function requireSecureContext() {
+    if (secureContext()) return true;
+    say(T.oidcInsecureContext, 'error');
+    if (button) button.disabled = true;
+    return false;
+  }
   async function challenge(verifier) {
     var digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
     return b64url(new Uint8Array(digest));
@@ -155,6 +171,7 @@ export function renderLoginHtml(strings: AdminStrings, options: LoginPageOptions
   }
   async function start() {
     if (button) button.disabled = true;
+    if (!requireSecureContext()) return;
     try {
       var doc = await discovery();
       var verifier = randomString(48);
@@ -222,6 +239,9 @@ export function renderLoginHtml(strings: AdminStrings, options: LoginPageOptions
     }
   }
   if (button) button.addEventListener('click', function () { void start(); });
+  // Fail on load, not on click: on plain http the button cannot work, and a disabled button with the
+  // reason next to it beats a TypeError after the operator already pressed it.
+  if (!requireSecureContext()) return;
   if (token()) {
     say(T.oidcLoginSuccess || 'Signed in — opening Bluepencil…', 'ok');
     location.replace(CONFIG.returnTo);
