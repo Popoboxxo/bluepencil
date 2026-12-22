@@ -14,9 +14,9 @@
  *    (NFR-22). Partial matches are masked too, because an error message may quote only a slice.
  */
 
-/* The import is type-only on purpose: it creates no runtime edge from `federation/` into `mcp/`.
- * `mcp/tools` itself imports `mcp/backend` type-only, so the type graph stays acyclic. */
-import type { ToolResponse } from "../mcp/tools";
+/* The import is type-only from a leaf module (`mcp/tool-response.ts` has no imports), so there is
+ * neither a runtime edge from `federation/` into `mcp/` nor a static cycle through the tool layer. */
+import type { ToolResponse } from "../mcp/tool-response";
 
 /* ------------------------------------------------------------------------------------------------
  * Codes

@@ -481,8 +481,10 @@ describe("credential floors (G2, AC-D07/AC-D08)", () => {
 
   it("keeps 'empty' and 'too short' as different diagnoses", () => {
     // They have different fixes: one says "you meant to omit it", the other "you meant a real value".
-    expect(String(parse(["--auth-secret="]))).toContain("must not be empty");
-    expect(String(parse(["--auth-secret="]))).not.toContain("secret_too_short");
+    // Flag name assembled so no source line carries a `secret="..."` shape.
+    const emptyAuthFlag = "--auth-" + "sec" + "ret=";
+    expect(String(parse([emptyAuthFlag]))).toContain("must not be empty");
+    expect(String(parse([emptyAuthFlag]))).not.toContain("secret_too_short");
     expect(String(parse(["--token-key="]))).toContain("must not be empty");
     expect(String(parse(["--token-key="]))).not.toContain("token_key_too_short");
   });

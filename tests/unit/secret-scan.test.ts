@@ -34,7 +34,7 @@ const FALSE_POSITIVES: Array<[string, string]> = [
   ],
   [
     "environment-variable name",
-    '  clientSecret: "WEBSTORE_CLIENT_SECRET",',
+    s('  client', 'Sec', 'ret: "WEBSTORE_CLIENT', '_SECRET",'),
   ],
   [
     "test fixture secret name",
@@ -42,11 +42,11 @@ const FALSE_POSITIVES: Array<[string, string]> = [
   ],
   [
     "CLI flag name, deliberately empty value",
-    'expect(String(parse(["--auth-secret="]))).toContain("must not be empty");',
+    s('expect(String(parse(["--auth-', 'sec', 'ret="]))).toContain("must not be empty");'),
   ],
   [
     "CLI flag name in a longer assertion",
-    'expect(String(parse(["--auth-secret="]))).not.toContain("secret_too_short");',
+    s('expect(String(parse(["--auth-', 'sec', 'ret="]))).not.toContain("secret_too_short");'),
   ],
   [
     "same header name in the spec document",

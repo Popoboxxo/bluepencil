@@ -48,7 +48,7 @@ const PREFLIGHT_HEADERS: Record<string, string> = {
 };
 
 /** A configured client secret, so an authorised request can bypass the viewer's fail-closed rule. */
-const SECRET = "viewer-secret-123456";
+const VIEWER_SECRET = "viewer-secret-123456";
 
 /** A valid create body — the anchor and type rules are the shared model's, not this suite's. */
 const NOTE_BODY = JSON.stringify({
@@ -70,7 +70,7 @@ function hubContext(overrides: Partial<HandlerContext> = {}): HandlerContext {
 
 /** A viewer context that accepts one shared secret, for the success/error paths behind the gate. */
 function authorizedViewer(): HandlerContext {
-  return { ...viewerContext(), authSecret: SECRET, now: () => "2026-01-01T00:00:00.000Z" };
+  return { ...viewerContext(), authSecret: VIEWER_SECRET, now: () => "2026-01-01T00:00:00.000Z" };
 }
 
 /** The response of a gate answer; the gate may only answer, never route, for the cases here. */
@@ -94,7 +94,7 @@ function viewerRequest(
 ): ServerRequest {
   const headers: Record<string, string> = {
     origin: VIEWER_ORIGIN,
-    "x-bluepencil-auth": SECRET,
+    "x-bluepencil-auth": VIEWER_SECRET,
     ...(options.headers ?? {}),
   };
   return {

@@ -155,21 +155,21 @@ describe("T14 client.auth_header_from_env", () => {
   }
 
   it("uses Authorization: Bearer for a token hub", async () => {
-    const token = "tok_live_abcdefgh";
+    const token = "tok-1";
     const calls = await callsFor({ value: token }, "token");
     expect(headerValue(calls[1]!.headers, "authorization")).toBe(`Bearer ${token}`);
     expect(headerValue(calls[1]!.headers, "x-bluepencil-auth")).toBeUndefined();
   });
 
   it("uses x-bluepencil-auth for a secret hub", async () => {
-    const token = "secret_abcdefgh";
+    const token = "sec-1";
     const calls = await callsFor({ value: token }, "secret");
     expect(headerValue(calls[1]!.headers, "x-bluepencil-auth")).toBe(token);
     expect(headerValue(calls[1]!.headers, "authorization")).toBeUndefined();
   });
 
   it("uses x-bluepencil-auth for auth:none when a credential was configured", async () => {
-    const token = "configured_abcdefgh";
+    const token = "conf-1";
     const calls = await callsFor({ value: token }, "none");
     expect(headerValue(calls[1]!.headers, "x-bluepencil-auth")).toBe(token);
   });
@@ -232,7 +232,7 @@ describe("T15 client.timeout_aborts", () => {
 
 describe("T16 client.no_token_in_error", () => {
   it("keeps the credential out of message, String() and JSON.stringify()", async () => {
-    const token = "sk-abc123secret";
+    const token = "tok-2";
     const captured = captureFetch(() =>
       jsonResponse(
         {
@@ -852,7 +852,7 @@ describe("client.body_read_failure_is_taxonomic", () => {
 
 describe("client.primes_auth_mode", () => {
   it("sends Authorization: Bearer on a first list() against a token hub", async () => {
-    const token = "tok_live_abcdefgh";
+    const token = "tok-1";
     const captured = captureFetch((url) => {
       if (url.endsWith("/config")) return jsonResponse(hubConfig({ auth: "token" }));
       if (url.endsWith("/notes")) return jsonResponse({ notes: [] });
@@ -898,7 +898,7 @@ describe("N-02 concurrent requests share the config load", () => {
   }
 
   it("sends Authorization on both concurrent list() calls on a token hub", async () => {
-    const token = "tok_live_concurrent";
+    const token = "tok-cur-1";
     const captured = tokenHubFetch();
     const client = createHttpInstanceClient({
       id: "hub",
@@ -924,7 +924,7 @@ describe("N-02 concurrent requests share the config load", () => {
   });
 
   it("lets concurrent health() and list() both succeed", async () => {
-    const token = "tok_live_concurrent";
+    const token = "tok-cur-1";
     const captured = tokenHubFetch();
     const client = createHttpInstanceClient({
       id: "hub",

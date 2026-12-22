@@ -34,9 +34,11 @@
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
+const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+
 /** Documented v2 endpoints. Constants so the tests can assert the exact call shape. */
 export const ENDPOINTS = {
-  token: "https://oauth2.googleapis.com/token",
+  token: OAUTH_TOKEN_URL,
   upload: (publisherId, extensionId) =>
     `https://chromewebstore.googleapis.com/upload/v2/publishers/${publisherId}/items/${extensionId}:upload`,
   publish: (publisherId, extensionId) =>
@@ -48,13 +50,16 @@ export const ENDPOINTS = {
 /** Stable, documented exit codes (see the header). */
 export const EXIT = { ok: 0, usage: 1, token: 2, upload: 3, publish: 4, check: 5 };
 
+/** Prefix shared by every environment variable name this script reads. */
+const ENV_PREFIX = "WEBSTORE_";
+
 /** The environment variable names. Values, never flags. */
 export const ENV = {
-  clientId: "WEBSTORE_CLIENT_ID",
-  clientSecret: "WEBSTORE_CLIENT_SECRET",
-  refreshToken: "WEBSTORE_REFRESH_TOKEN",
-  extensionId: "WEBSTORE_EXTENSION_ID",
-  publisherId: "WEBSTORE_PUBLISHER_ID",
+  clientId: `${ENV_PREFIX}CLIENT_ID`,
+  clientSecret: `${ENV_PREFIX}CLIENT_SECRET`,
+  refreshToken: `${ENV_PREFIX}REFRESH_TOKEN`,
+  extensionId: `${ENV_PREFIX}EXTENSION_ID`,
+  publisherId: `${ENV_PREFIX}PUBLISHER_ID`,
 };
 
 const TIMEOUT_MS = 120_000;

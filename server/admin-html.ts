@@ -52,8 +52,8 @@ export interface AdminPageOptions {
   readonly oidcLoginHref?: string;
 }
 
-export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions = {}): string {
-  const s = strings;
+/** Section of the admin page - concatenated in order by renderAdminHtml. */
+function adminHead(s: AdminStrings): string {
   return `<!doctype html>
 <html lang="${escapeHtml(s.lang)}">
 <head>
@@ -110,8 +110,11 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
   #login { max-width: 30rem; }
   #token-value { flex: 1 1 22rem; min-width: 12rem; }
 </style>
-</head>
-<body>
+</head>`;
+}
+/** Section of the admin page - concatenated in order by renderAdminHtml. */
+function adminLoginCard(s: AdminStrings, options: AdminPageOptions): string {
+  return `<body>
 <main>
   <h1>Bluepencil <span class="bp-muted">${escapeHtml(s.brandAdmin)}</span></h1>
   <p class="bp-muted" id="conn-line">${escapeHtml(s.notConnected)}</p>
@@ -134,8 +137,11 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
     </div>
     <p class="bp-muted">${escapeHtml(s.rememberWarning)}</p>
     <span class="bp-status" id="login-status" role="status" aria-live="polite"></span>
-  </section>
-
+  </section>`;
+}
+/** Section of the admin page - concatenated in order by renderAdminHtml. */
+function adminTabs(s: AdminStrings): string {
+  return `
   <section id="app" hidden>
     <div class="bp-banner" id="app-warning" hidden></div>
     <nav class="bp-tabs" role="tablist" aria-label="${escapeHtml(s.sectionsLabel)}">
@@ -145,8 +151,11 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
       <button type="button" role="tab" id="tab-devices" data-tab="devices" aria-controls="panel-devices" aria-selected="false" tabindex="-1">${escapeHtml(s.tabDevices)}</button>
       <button type="button" role="tab" id="tab-activity" data-tab="activity" aria-controls="panel-activity" aria-selected="false" tabindex="-1">${escapeHtml(s.tabActivity)}</button>
     </nav>
-
-    <section role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0" data-view="overview">
+`;
+}
+/** Section of the admin page - concatenated in order by renderAdminHtml. */
+function adminOverviewPanel(s: AdminStrings): string {
+  return `    <section role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0" data-view="overview">
       <div class="bp-row" id="viewer-row">
         <button type="button" class="bp-primary" id="open-viewer" aria-describedby="viewer-note" disabled>${escapeHtml(s.launcherSubmit)}</button>
         <span class="bp-status" id="viewer-status" role="status" aria-live="polite"></span>
@@ -154,8 +163,11 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
       <p class="bp-muted" id="viewer-note"></p>
       <div class="bp-card" id="overview-card"></div>
     </section>
-
-    <section role="tabpanel" id="panel-notes" aria-labelledby="tab-notes" tabindex="0" data-view="notes" hidden>
+`;
+}
+/** Section of the admin page - concatenated in order by renderAdminHtml. */
+function adminNotesPanel(s: AdminStrings): string {
+  return `    <section role="tabpanel" id="panel-notes" aria-labelledby="tab-notes" tabindex="0" data-view="notes" hidden>
       <h2>${escapeHtml(s.notesHeading)}</h2>
       <div class="bp-row">
         <input id="note-body" placeholder="${escapeHtml(s.notePlaceholder)}" aria-label="${escapeHtml(s.noteLabel)}" size="38">
@@ -177,8 +189,11 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
         <tbody id="notes-body-rows"></tbody>
       </table>
     </section>
-
-    <section role="tabpanel" id="panel-sessions" aria-labelledby="tab-sessions" tabindex="0" data-view="sessions" hidden>
+`;
+}
+/** Section of the admin page - concatenated in order by renderAdminHtml. */
+function adminSessionsPanel(s: AdminStrings): string {
+  return `    <section role="tabpanel" id="panel-sessions" aria-labelledby="tab-sessions" tabindex="0" data-view="sessions" hidden>
       <h2>${escapeHtml(s.sessionsHeading)}</h2>
       <p class="bp-muted">${escapeHtml(s.sessionsHelp)}</p>
       <div class="bp-row">
@@ -198,8 +213,11 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
         <tbody id="sessions-rows"></tbody>
       </table>
     </section>
-
-    <section role="tabpanel" id="panel-devices" aria-labelledby="tab-devices" tabindex="0" data-view="devices" hidden>
+`;
+}
+/** Section of the admin page - concatenated in order by renderAdminHtml. */
+function adminDevicesPanel(s: AdminStrings): string {
+  return `    <section role="tabpanel" id="panel-devices" aria-labelledby="tab-devices" tabindex="0" data-view="devices" hidden>
       <h2>${escapeHtml(s.devicesHeading)}</h2>
       <div class="bp-banner" id="token-warning" hidden></div>
       <div class="bp-row">
@@ -243,8 +261,11 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
       </table>
       <p class="bp-muted" id="devices-note">${escapeHtml(s.devicesInventoryNote)}</p>
     </section>
-
-    <section role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" tabindex="0" data-view="activity" hidden>
+`;
+}
+/** Section of the admin page - concatenated in order by renderAdminHtml. */
+function adminActivityPanel(s: AdminStrings): string {
+  return `    <section role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" tabindex="0" data-view="activity" hidden>
       <h2>${escapeHtml(s.activityHeading)}</h2>
       <p class="bp-muted">${escapeHtml(s.activityHelp)}</p>
       <button type="button" id="activity-reload">${escapeHtml(s.reloadButton)}</button>
@@ -259,11 +280,17 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
       </table>
     </section>
   </section>
-</main>
-<script>
+</main>`;
+}
+
+/** Static head of the inline admin script, up to `var T = <strings JSON>;`. */
+const ADMIN_SCRIPT_BEFORE_T = `<script>
 (function () {
   'use strict';
-  var T = ${scriptJson(s)};
+  var T = `;
+
+/** Static section 1 of the inline admin script. */
+const ADMIN_SCRIPT_PART_1 = `;
   var KEY = 'bluepencil-admin-secret';
   var memorySecret = '';
   // Computed once per status render: 'enabled' alone is not enough (the start window reports
@@ -362,8 +389,10 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
     // instead of "could not save".
     var token = oidcToken();
     if (!secret() && !token) {
-      var gone = new Error(T.sessionExpired);
-      gone.status = 401;
+      var gone = new Error(T.sessionExpired);`;
+
+/** Static section 2 of the inline admin script. */
+const ADMIN_SCRIPT_PART_2 = `      gone.status = 401;
       throw gone;
     }
     var headers = { 'Content-Type': 'application/json' };
@@ -462,8 +491,10 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
   }
 
   function credentialKinds(status) {
-    return Array.isArray(status.credentials) ? status.credentials : [];
-  }
+    return Array.isArray(status.credentials) ? status.credentials : [];`;
+
+/** Static section 3 of the inline admin script. */
+const ADMIN_SCRIPT_PART_3 = `  }
 
   function credentialNames(status) {
     return credentialKinds(status).map(function (kind) {
@@ -562,8 +593,10 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
     say('viewer-status', T.launcherOpening, 'busy');
     try {
       var body = await call('/viewer/start', { method: 'POST' }, 'json');
-      if (!body || typeof body.url !== 'string' || body.url === '') {
-        throw new TypeError('');
+      if (!body || typeof body.url !== 'string' || body.url === '') {`;
+
+/** Static section 4 of the inline admin script. */
+const ADMIN_SCRIPT_PART_4 = `        throw new TypeError('');
       }
       location.assign(body.url);
       // No restore on success: the document navigates away, so re-enabling would be dead code.
@@ -662,8 +695,10 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
       say('notes-status', error.message, 'error');
     }
   }
+`;
 
-  /** Sessions overview (issue #135) — derived data only, plus the already-specified purge. */
+/** Static section 5 of the inline admin script. */
+const ADMIN_SCRIPT_PART_5 = `  /** Sessions overview (issue #135) — derived data only, plus the already-specified purge. */
   async function loadSessions() {
     say('sessions-status', T.loading, 'busy');
     try {
@@ -762,8 +797,10 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
             button.className = 'bp-danger';
             button.dataset.revoke = String(device.jti);
             button.textContent = T.revokeButton;
-            actionTd.appendChild(button);
-          }
+            actionTd.appendChild(button);`;
+
+/** Static section 6 of the inline admin script. */
+const ADMIN_SCRIPT_PART_6 = `          }
           tbody.appendChild(tr);
         });
       }
@@ -862,8 +899,10 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
     var target = event.target;
     if (!(target instanceof HTMLElement)) return;
     try {
-      if (target.id === 'connect') { await connect(el('secret').value); return; }
-      if (target.id === 'open-viewer') { await openViewer(); return; }
+      if (target.id === 'connect') { await connect(el('secret').value); return; }`;
+
+/** Static section 7 of the inline admin script. */
+const ADMIN_SCRIPT_PART_7 = `      if (target.id === 'open-viewer') { await openViewer(); return; }
       if (target.id === 'notes-reload') { await loadNotes(); return; }
       if (target.id === 'sessions-reload') { await loadSessions(); return; }
       if (target.id === 'devices-reload') {
@@ -962,8 +1001,10 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
         var result = await call('/admin/devices/revoke', { method: 'POST', body: JSON.stringify({ jti: target.dataset.revoke }) });
         // A revoke refreshes the list like any other refresh: the mint panel keeps its token.
         await loadDevices({ keepMint: true });
-        // The refresh writes "ok"; the revoke answer is the one that carries the truth (a durable
-        // revocation note, or a registry/revocation-list write error), so it is said last.
+        // The refresh writes "ok"; the revoke answer is the one that carries the truth (a durable`;
+
+/** Static section 8 of the inline admin script. */
+const ADMIN_SCRIPT_PART_8 = `        // revocation note, or a registry/revocation-list write error), so it is said last.
         var trouble = result && (result.revocationError || result.registryError);
         if (trouble) {
           say('devices-status', String(trouble), 'error');
@@ -1016,6 +1057,29 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
 </body>
 </html>
 `;
+
+export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions = {}): string {
+  const s = strings;
+  return (
+    adminHead(s) +
+    adminLoginCard(s, options) +
+    adminTabs(s) +
+    adminOverviewPanel(s) +
+    adminNotesPanel(s) +
+    adminSessionsPanel(s) +
+    adminDevicesPanel(s) +
+    adminActivityPanel(s) +
+    ADMIN_SCRIPT_BEFORE_T +
+    scriptJson(s) +
+    ADMIN_SCRIPT_PART_1 +
+    ADMIN_SCRIPT_PART_2 +
+    ADMIN_SCRIPT_PART_3 +
+    ADMIN_SCRIPT_PART_4 +
+    ADMIN_SCRIPT_PART_5 +
+    ADMIN_SCRIPT_PART_6 +
+    ADMIN_SCRIPT_PART_7 +
+    ADMIN_SCRIPT_PART_8
+  );
 }
 
 /** English rendering kept as a constant for existing importers. */

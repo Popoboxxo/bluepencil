@@ -25,7 +25,7 @@
  * no place here.
  */
 
-import type { ServerRequest } from "./handler";
+import type { ServerRequest } from "./handler-types";
 
 /**
  * Every header any caller of this API actually sends, or the browser drops it before the request

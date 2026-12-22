@@ -17,10 +17,16 @@
  * (a page on `file:` is "unassigned", not a crash). Callers that must tell "invalid" from
  * "unassigned" apart use `parseOriginInput`, which is the strict variant for hub/MCP boundaries.
  *
- * `Note` is imported as a type only: `model.ts` imports the runtime `normaliseOrigin`, so this
- * direction stays a type-only edge and cannot form a runtime cycle.
+ * This module is a leaf: it owns the `NoteOrigin` alias and imports nothing from `model.ts`
+ * (model imports the runtime `normaliseOrigin` from here), so the edge stays one-way.
  */
-import type { Note, NoteOrigin } from "./model";
+
+/**
+ * Origin a note was taken on (FR-2.2): a canonical `http(s)` origin, or `null` for "unassigned"
+ * (agent, CLI, import, opaque page). The canonical form is produced by `normaliseOrigin` below;
+ * `model.ts` re-exports the alias for every surface that builds on the note shape.
+ */
+export type NoteOrigin = string | null;
 
 /** Longest origin we accept — protects storage keys and logs from absurd input. */
 const MAX_ORIGIN_LENGTH = 512;
@@ -115,7 +121,7 @@ export function parseOriginInput(value: unknown): OriginInput {
  * The stored value is already canonical (schema and adapter enforce it); this is a reader, not
  * a normaliser, so a caller that needs normalisation uses `normaliseOrigin` on the raw input.
  */
-export function originOf(note: Pick<Note, "origin">): NoteOrigin {
+export function originOf(note: { origin?: NoteOrigin }): NoteOrigin {
   return note.origin ?? null;
 }
 
@@ -155,7 +161,7 @@ export function parseAnchorOriginInput(value: unknown): OriginInput {
  * transport that only carries it still answers `?origin=`. Both missing means `null` ("unknown"),
  * which is also what `?origin=null` selects.
  */
-export function placeOriginOf(note: Pick<Note, "origin" | "anchor">): NoteOrigin {
+export function placeOriginOf(note: { origin?: NoteOrigin; anchor?: { origin?: NoteOrigin } }): NoteOrigin {
   return originOf(note) ?? normaliseOrigin(note.anchor?.origin);
 }
 

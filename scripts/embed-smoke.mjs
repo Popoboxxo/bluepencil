@@ -230,9 +230,8 @@ function draft(id, overrides = {}) {
 /* cases                                                                       */
 /* -------------------------------------------------------------------------- */
 
-function cases() {
-  return {
-    "hub: health, create, list, filter, patch, thread": async (ctx) => {
+/* hub: health, create, list, filter, patch, thread */
+const case1 = async (ctx) => {
       const health = await json(await request(ctx, "GET", "/health"));
       assert(health.status === 200 && health.body?.ok === true, `health: ${health.status} ${health.text.slice(0, 80)}`);
 
@@ -266,9 +265,10 @@ function cases() {
       const sessions = await json(await request(ctx, "GET", "/sessions"));
       assert(sessions.status === 200 && Array.isArray(sessions.body?.sessions), `sessions: ${sessions.text.slice(0, 80)}`);
       assert(sessions.body.sessions.some((entry) => entry.ref === "case-1"), "sessions: case-1 missing");
-    },
+    };
 
-    "hub: error contract (422/400/404/405/415)": async (ctx) => {
+/* hub: error contract (422/400/404/405/415) */
+const case2 = async (ctx) => {
       const invalid = await json(await request(ctx, "POST", "/notes", { type: "text", body: "" }));
       assert(invalid.status === 400, `invalid note: expected 400, got ${invalid.status}`);
       assert(typeof invalid.body?.error?.message === "string", "invalid note: no error envelope");
@@ -283,14 +283,15 @@ function cases() {
       const wrongType = await request(ctx, "POST", "/notes", "not json at all", { "Content-Type": "text/plain" });
       assert(wrongType.status === 415, `wrong content type: expected 415, got ${wrongType.status}`);
 
-      const broken = await request(ctx, "POST", "/notes", "{oops", { "Content-Type": "application/json" });
+      const broken = await request(ctx, "POST", "/notes", "oops", { "Content-Type": "application/json" });
       assert(broken.status === 400, `malformed JSON: expected 400, got ${broken.status}`);
 
       const missing = await request(ctx, "GET", "/nope");
       assert(missing.status === 404, `unknown path: expected 404, got ${missing.status}`);
-    },
+    };
 
-    "hub: environment isolation and bulk delete": async (ctx) => {
+/* hub: environment isolation and bulk delete */
+const case3 = async (ctx) => {
       const foreign = await json(await request(ctx, "POST", "/notes", draft("n-live", { environment: "live" })));
       assert(foreign.status === 400, `live note into a dev store: expected 400, got ${foreign.status}`);
 
@@ -309,9 +310,10 @@ function cases() {
 
       const gone = await json(await request(ctx, "GET", "/notes?session=case-3"));
       assert(gone.body?.notes?.length === 0, "bulk-delete: the note is still there");
-    },
+    };
 
-    "hub: canonical store file and markdown mirror": async (ctx) => {
+/* hub: canonical store file and markdown mirror */
+const case4 = async (ctx) => {
       const store = JSON.parse(readFileSync(ctx.store, "utf8"));
       assert(store.kind === "bluepencil.bundle", `store: kind is ${store.kind}`);
       assert(Array.isArray(store.notes) && store.notes.length >= 1, "store: no notes persisted");
@@ -321,14 +323,15 @@ function cases() {
       const markdown = readFileSync(ctx.mirror, "utf8");
       assert(markdown.includes("smoke note n-case1"), "mirror: the note body is missing");
       assert(markdown.includes("case-1"), "mirror: the session is missing");
-    },
+    };
 
-    "hub: a corrupt store refuses to start": async () => {
+/* hub: a corrupt store refuses to start */
+const case5 = async () => {
       const dir = join(WORKSPACE, "corrupt");
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
       const store = join(dir, "broken.json");
-      writeFileSync(store, "{ this is not a bundle", "utf8");
+      writeFileSync(store, "this is not a bundle", "utf8");
       const port = await freePort();
       const result = await new Promise((resolve) => {
         const child = spawn(
@@ -346,9 +349,10 @@ function cases() {
       assert(lines.length >= 1 && lines.length <= 3, `corrupt store: expected a short error, got ${lines.length} lines`);
       assert(!/\n\s+at /.test(result.stderr), "corrupt store: the error printed a stack trace");
       assert(/not valid|unreadable|corrupt|JSON/i.test(result.stderr), `corrupt store: unclear message ${JSON.stringify(result.stderr.slice(0, 160))}`);
-    },
+    };
 
-    "hub: the journal records the history (file backend)": async (ctx) => {
+/* hub: the journal records the history (file backend) */
+const case6 = async (ctx) => {
       const dir = join(WORKSPACE, "journal-file");
       mkdirSync(dir, { recursive: true });
       const store = join(dir, "store.json");
@@ -385,9 +389,10 @@ function cases() {
       } finally {
         await server.stop();
       }
-    },
+    };
 
-    "hub: the journal commits inside a git work tree": async (ctx) => {
+/* hub: the journal commits inside a git work tree */
+const case7 = async (ctx) => {
       const repo = join(WORKSPACE, "journal-git");
       mkdirSync(repo, { recursive: true });
       const git = (args) => {
@@ -423,9 +428,10 @@ function cases() {
       } finally {
         await server.stop();
       }
-    },
+    };
 
-    "element: endpoint attribute talks to the running hub": async (ctx) => {
+/* element: endpoint attribute talks to the running hub */
+const case8 = async (ctx) => {
       const dom = new JSDOM(`<!doctype html><html><body><h1>host app</h1></body></html>`, {
         url: `${ctx.origin}/host`,
         pretendToBeVisual: true,
@@ -471,9 +477,10 @@ function cases() {
         element.remove();
         dom.window.close();
       }
-    },
+    };
 
-    "attach: manifest, integrity check and runtime version swap": async (ctx) => {
+/* attach: manifest, integrity check and runtime version swap */
+const case9 = async (ctx) => {
       // A versioned hosting layout served by the same hub: /bluepencil/<version>/… + latest.json
       const bpDir = join(ctx.site, "bluepencil");
       const v1 = join(bpDir, "0.9.0");
@@ -566,9 +573,10 @@ function cases() {
         handle.destroy();
         dom.window.close();
       }
-    },
+    };
 
-    "attach: read-only presentation mode (no backend)": async () => {
+/* attach: read-only presentation mode (no backend) */
+const case10 = async () => {
       const dom = new JSDOM(`<!doctype html><html><body></body></html>`, {
         url: "https://deck.example/slides",
         pretendToBeVisual: true,
@@ -604,16 +612,10 @@ function cases() {
         handle.destroy();
         dom.window.close();
       }
-    },
-    // ---------------------------------------------------------------- real browser -------------
+    };
 
-    /**
-     * The fixture host app (examples/attach) served by the hub through `--root`: one origin for
-     * the page, the artifacts and the API. The page's own probe (`?selftest=1`) asserts the host-side
-     * contract; this case asserts the probe passed *and* that the note it wrote is in the API and on
-     * disk, so nothing about the round trip stays inside the page.
-     */
-    "browser: fixture host app, attach contract end to end": async (ctx) => {
+/* browser: fixture host app, attach contract end to end */
+const case11 = async (ctx) => {
       requireBrowser(ctx);
       prepareSite(ctx.site);
       await ctx.browser.navigate(`${ctx.origin}/examples/attach/?selftest=1`);
@@ -638,10 +640,10 @@ function cases() {
         "the note never reached the store file the hub owns",
       );
       return `${probe.count} host probe check(s), ${listed.body.notes.length} note(s) in the API`;
-    },
+    };
 
-    /** The single-file presentation deck: no backend, no build step, still a real mount. */
-    "browser: presentation deck mounts with no backend": async (ctx) => {
+/* browser: presentation deck mounts with no backend */
+const case12 = async (ctx) => {
       requireBrowser(ctx);
       prepareSite(ctx.site);
       await ctx.browser.navigate(`${ctx.origin}/examples/presentation/`);
@@ -661,15 +663,10 @@ function cases() {
       assert(state.slides === 3, `expected the deck's three slides, got ${state.slides}`);
       assert(/bluepencil\.element\.min\.js$/.test(state.src), `unexpected element build: ${state.src}`);
       return `version=${state.version}, ${state.slides} slides`;
-    },
+    };
 
-    /**
-     * The layer's own chrome is geometry — and geometry cannot be asserted in jsdom, where every rect
-     * is zero. This case measures the real thing across the viewport matrix from issue #4: no chrome
-     * surface may scroll sideways (NFR-20), two visible surfaces may not overlap (FR-12.10), and on a
-     * narrow viewport the strip yields to its handle (FR-12.13).
-     */
-    "browser: chrome geometry across the viewport matrix": async (ctx) => {
+/* browser: chrome geometry across the viewport matrix */
+const case13 = async (ctx) => {
       requireBrowser(ctx);
       prepareSite(ctx.site);
 
@@ -782,14 +779,10 @@ function cases() {
         `chrome geometry:\n${problems.map((line) => `    ${line}`).join("\n")}`,
       );
       return `${viewports.length} viewports — ${measurements.join(", ")}`;
-    },
+    };
 
-    /**
-     * The runtime-update path with the real script tag (contract §2, verification leg 3): a versioned
-     * hosting layout, a manifest pointer, an integrity check against the served build, a live version
-     * change while the page stays open — and no leftover layer afterwards.
-     */
-    "browser: runtime version swap of the real loader": async (ctx) => {
+/* browser: runtime version swap of the real loader */
+const case14 = async (ctx) => {
       requireBrowser(ctx);
       const bp = join(ctx.site, "bluepencil");
       const versions = ["0.9.0", "0.9.1"];
@@ -839,7 +832,24 @@ function cases() {
         `expected exactly one bp-attach-updated event {${versions[0]} → ${versions[1]}}, got ${JSON.stringify(state.updates)}`,
       );
       return `${versions[0]} → ${state.version} (integrity checked, one event)`;
-    },
+    };
+
+function cases() {
+  return {
+    "hub: health, create, list, filter, patch, thread": case1,
+    "hub: error contract (422/400/404/405/415)": case2,
+    "hub: environment isolation and bulk delete": case3,
+    "hub: canonical store file and markdown mirror": case4,
+    "hub: a corrupt store refuses to start": case5,
+    "hub: the journal records the history (file backend)": case6,
+    "hub: the journal commits inside a git work tree": case7,
+    "element: endpoint attribute talks to the running hub": case8,
+    "attach: manifest, integrity check and runtime version swap": case9,
+    "attach: read-only presentation mode (no backend)": case10,
+    "browser: fixture host app, attach contract end to end": case11,
+    "browser: presentation deck mounts with no backend": case12,
+    "browser: chrome geometry across the viewport matrix": case13,
+    "browser: runtime version swap of the real loader": case14,
   };
 }
 

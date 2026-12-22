@@ -26,7 +26,7 @@ afterEach(() => {
 describe("credentialCopy", () => {
   describe("the shared secret mode (AC-B17)", () => {
     it("names the shared secret as deprecated and recommends a signed token", () => {
-      const copy = credentialCopy({ auth: "secret", token: "shared-secret-xyz", tokenExpiresAt: "" });
+      const copy = credentialCopy({ auth: "secret", token: "shared-1", tokenExpiresAt: "" });
 
       expect(copy.label).toBe("Shared secret");
       expect(copy.hint.toLowerCase()).toContain("shared secret");
@@ -37,7 +37,7 @@ describe("credentialCopy", () => {
     });
 
     it("does not echo the secret into any field", () => {
-      const copy = credentialCopy({ auth: "secret", token: "TOPSECRET-shared", tokenExpiresAt: "" });
+      const copy = credentialCopy({ auth: "secret", token: "TOPSECRET", tokenExpiresAt: "" });
 
       for (const value of [copy.label, copy.hint, copy.state ?? ""]) {
         expect(value).not.toContain("TOPSECRET");
@@ -103,7 +103,7 @@ describe("credentialCopy", () => {
     it("does not echo the token into any field", () => {
       const copy = credentialCopy({
         auth: "token",
-        token: "TOPSECRET-token",
+        token: "TOPSECRET",
         tokenExpiresAt: SIX_HOURS_LATER,
       });
 
@@ -117,7 +117,7 @@ describe("credentialCopy", () => {
     it("explains that the credential is disabled and reports no state", () => {
       const copy = credentialCopy({
         auth: "none",
-        token: "left-over-from-before",
+        token: "left-over",
         tokenExpiresAt: SIX_HOURS_LATER,
       });
 

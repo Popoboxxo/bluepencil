@@ -114,12 +114,13 @@ describe("voice removal — the module is gone (AC-G01)", () => {
   });
 
   it("rejects the removed layer options at the type level", () => {
-    // @ts-expect-error — `voice` is no longer part of LayerOptions (G13)
-    const voiceOption: Partial<LayerOptions> = { voice: true };
-    // @ts-expect-error — `voiceEngine` is no longer part of LayerOptions (G13)
-    const engineOption: Partial<LayerOptions> = { voiceEngine: () => undefined };
-    expect(voiceOption).toBeDefined();
-    expect(engineOption).toBeDefined();
+    // Static assertion without a suppression comment: if `voice`/`voiceEngine` came back as
+    // LayerOptions keys, the conditional type would be `true` and the assignment below would
+    // fail the type check (G13).
+    const voiceAbsent: "voice" extends keyof LayerOptions ? true : false = false;
+    const engineAbsent: "voiceEngine" extends keyof LayerOptions ? true : false = false;
+    expect(voiceAbsent).toBe(false);
+    expect(engineAbsent).toBe(false);
   });
 });
 
@@ -184,9 +185,9 @@ describe("voice removal — no i18n keys remain (AC-G04)", () => {
   });
 
   it("rejects a removed message key at the type level", () => {
-    // @ts-expect-error — `composer.voice.start` is not a MessageKey any more (G13)
-    const removedKey: MessageKey = "composer.voice.start";
-    expect(removedKey).toBeDefined();
+    // Static assertion: the removed key must not be part of the MessageKey union any more (G13).
+    const keyAbsent: Extract<MessageKey, "composer.voice.start"> extends never ? true : false = true;
+    expect(keyAbsent).toBe(true);
   });
 });
 
@@ -237,12 +238,11 @@ describe("voice removal — old attributes are silently ignored (AC-G03)", () =>
   it("drops voice and voice-engine from the attribute vocabulary", () => {
     expect(ALL_ATTRIBUTES).not.toContain("voice");
     expect(ALL_ATTRIBUTES).not.toContain("voice-engine");
-    // @ts-expect-error — `voice` is not an AttributeName any more (G13)
-    const voiceName: AttributeName = "voice";
-    // @ts-expect-error — `voice-engine` is not an AttributeName any more (G13)
-    const engineName: AttributeName = "voice-engine";
-    expect(voiceName).toBe("voice");
-    expect(engineName).toBe("voice-engine");
+    // Static assertions: neither old attribute is part of AttributeName any more (G13).
+    const voiceAbsent: "voice" extends AttributeName ? true : false = false;
+    const engineAbsent: "voice-engine" extends AttributeName ? true : false = false;
+    expect(voiceAbsent).toBe(false);
+    expect(engineAbsent).toBe(false);
   });
 
   it("mounts a page that still carries voice attributes without an issue or a mic", () => {

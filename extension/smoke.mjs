@@ -1095,13 +1095,7 @@ async function runCase(name, fn) {
   }
 }
 
-async function checkInBrowser() {
-  const server = await startHost();
-  const profile = await mkdtemp(join(tmpdir(), "bp-ext-smoke-"));
-  const launched = await launchWithExtension(profile);
-  const browser = launched.browser;
-
-  try {
+async function checkInBrowserSetup(browser, launched) {
     await browser.navigate(`http://127.0.0.1:${HOST_PORT}/`);
     await browser.waitFor(`document.readyState === "complete"`);
 
@@ -1154,6 +1148,10 @@ async function checkInBrowser() {
     // 3. Assert on the page itself, on the *host* tab specifically: a headless launch leaves an
     //    `about:blank` page open next to the one the test navigated, and asserting on whichever
     //    comes first would report a working extension as broken.
+  return worker;
+}
+
+async function checkInBrowserHostMount(browser) {
     const hostPage = await browser.attachToPageWhere((t) => t.url.includes(String(HOST_PORT)));
     ok("the assertions run against the host tab", hostPage.url.includes(String(HOST_PORT)),
       `attached to ${hostPage.url}`);
@@ -1213,6 +1211,10 @@ async function checkInBrowser() {
     //     channel, with a sentinel: page → bridge → chrome.storage → page. The worker reads the same
     //     key back further down, which is what proves it landed in the extension's storage rather
     //     than in something page-local.
+  return state;
+}
+
+async function checkInBrowserHostState(browser, state) {
     const sentinel = JSON.parse(await browser.evaluate(`(async () => {
       const origin = location.origin;
       // The one key the bridge derives from this page's origin (B.1, per-origin storage). Anything
@@ -1291,6 +1293,9 @@ async function checkInBrowser() {
     //    always times out even though the reply arrives — the layer really did toggle (verified by
     //    reading `enabled` back). Firing, waiting, then reading the collected replies is the shape
     //    that works, and it is also what a real page does: it never blocks on the extension.
+}
+
+async function checkInBrowserToggle(browser) {
     await browser.attachToPageWhere((t) => t.url.includes(String(HOST_PORT)));
     await browser.evaluate(`(() => {
       window.__BP_REPLIES__ = [];
@@ -1344,6 +1349,9 @@ async function checkInBrowser() {
     //    the user when it dies and verifies nothing (the hub is the only party that decides), so
     //    a hand-built payload is enough — and asserting on it *is* the check that the page does not
     //    pretend to verify anything.
+}
+
+async function checkInBrowserOptionsStorage(browser, worker) {
     await browser.attachTo((t) => t.targetId === worker.targetId);
 
     // The other half of the sentinel round trip in step 3b: the page cannot see this object, so a
@@ -1398,6 +1406,9 @@ async function checkInBrowser() {
     // the classic build-info.js script loaded before options.js (a global, not a fetch). Poll for
     // the filled value instead of reading the placeholder — and compare against the *built* manifest
     // and build-info.json rather than against a literal in this test.
+}
+
+async function checkInBrowserOptionsVersion(browser) {
     const builtInfo = JSON.parse(await readFile(join(extDist, "build-info.json"), "utf8"));
     const builtManifest = JSON.parse(await readFile(join(extDist, "manifest.json"), "utf8"));
     const versionFilled = await poll(
@@ -1427,6 +1438,9 @@ async function checkInBrowser() {
 
     // Six hours out, in the JWT's own unit (seconds since the epoch). The signature is nonsense on
     // purpose: nothing on this page may look at it.
+}
+
+async function checkInBrowserOptionsCredential(browser) {
     const expSeconds = Math.floor(Date.now() / 1000) + 6 * 60 * 60;
     const payload = Buffer.from(JSON.stringify({ exp: expSeconds, device: "smoke-laptop" })).toString("base64url");
     const smokeToken = `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${payload}.signature-nobody-checks`;
@@ -1513,7 +1527,10 @@ async function checkInBrowser() {
     ok("the Hub URL is stored exactly as typed, with no appended /notes",
       saved.settings?.endpoint === "http://127.0.0.1:8787/bluepencil/",
       JSON.stringify(saved.settings?.endpoint));
+  return smokeToken;
+}
 
+async function checkInBrowserOptionsProbe(browser, smokeToken) {
     const optionsUi = JSON.parse(await browser.evaluate(`(() => {
       const endpoint = document.getElementById("endpoint");
       const helper = document.getElementById("endpoint-hint");
@@ -1647,6 +1664,9 @@ async function checkInBrowser() {
     // The race the stale-result guard exists for: a probe that is still in flight when Save runs must
     // not replace "Saved." with a result about the now-superseded URL. The fixture delays /config by
     // 1.2 s, which is far longer than the save.
+}
+
+async function checkInBrowserOptionsStale(browser) {
     slowConfigHits = 0;
     await browser.evaluate(`(() => {
       const set = (id, value) => {
@@ -1685,6 +1705,9 @@ async function checkInBrowser() {
     // white on white — invisible — and the hub warning inherited the browser's white text onto
     // its own light background, 1.05:1. The pair is therefore the contract, and it is measured
     // rather than trusted: any field below 4.5:1 fails, in either scheme.
+}
+
+async function checkInBrowserOptionsContrast(browser) {
     const contrastProbe = `(() => {
       const probe = document.createElement("span");
       probe.style.display = "none";
@@ -1780,6 +1803,9 @@ async function checkInBrowser() {
     //
     //    A fixture of its own (`/embed`) rather than a flag on the strict-CSP host: the case is about
     //    the page's own markup, and mixing the two would make a failure ambiguous.
+}
+
+async function checkInBrowserEmbed(browser, worker) {
     await browser.attachTo((t) => t.targetId === worker.targetId);
     const embedTabId = await browser.evaluate(
       `(async () => {
@@ -1869,6 +1895,9 @@ async function checkInBrowser() {
 
     // Once the layer is up, "this page already embeds it" no longer describes the tab, so the badge
     // must go back to nothing — otherwise it would keep claiming a step-aside that was overridden.
+}
+
+async function checkInBrowserForce(browser, worker) {
     const badgeCleared = await waitForToolbarBadge(browser, worker, { text: "", timeoutMs: 5000 });
     ok("the host-embed badge is cleared once the layer is up", badgeCleared !== null,
       `badge=${badgeCleared !== null ? "cleared" : "still set"}`);
@@ -1924,6 +1953,27 @@ async function checkInBrowser() {
     //    composer's note-type switch.
     //    They reuse the same browser, worker and fixture host as the cases above — `writeExtensionSettings`
     //    resets the settings before each one, so the options-page step's dead-port hub cannot leak in.
+}
+
+async function checkInBrowser() {
+  const server = await startHost();
+  const profile = await mkdtemp(join(tmpdir(), "bp-ext-smoke-"));
+  const launched = await launchWithExtension(profile);
+  const browser = launched.browser;
+
+  try {
+    const worker = await checkInBrowserSetup(browser, launched);
+    const state = await checkInBrowserHostMount(browser);
+    await checkInBrowserHostState(browser, state);
+    await checkInBrowserToggle(browser);
+    await checkInBrowserOptionsStorage(browser, worker);
+    await checkInBrowserOptionsVersion(browser);
+    const smokeToken = await checkInBrowserOptionsCredential(browser);
+    await checkInBrowserOptionsProbe(browser, smokeToken);
+    await checkInBrowserOptionsStale(browser);
+    await checkInBrowserOptionsContrast(browser);
+    await checkInBrowserEmbed(browser, worker);
+    await checkInBrowserForce(browser, worker);
     await checkExtended(browser, worker);
   } finally {
     await browser.close();

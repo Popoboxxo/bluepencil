@@ -2218,48 +2218,151 @@ async function startListeners(
  * Parses the documented command line (contract §3). Returns the options, or a one-line usage
  * error as a string — the same contract as the MCP server's `parseArgs`, so `main()` stays thin.
  */
-export function parseHubArgs(argv: string[]): HubOptions | string {
-  const get = (flag: string): string | undefined => {
-    const withEquals = argv.find((arg) => arg.startsWith(`${flag}=`));
-    if (withEquals !== undefined) return withEquals.slice(flag.length + 1);
-    const index = argv.indexOf(flag);
-    if (index < 0) return undefined;
-    const next = argv[index + 1];
-    return next !== undefined && !next.startsWith("--") ? next : undefined;
+type HubArgResult<T> = { ok: true; value: T } | { ok: false; error: string };
+
+type HubIdentity = {
+  root: string | undefined;
+  mirror: string | undefined;
+  host: string | undefined;
+  base: string | undefined;
+  name: string | undefined;
+  appName: string | undefined;
+  registry: string | undefined;
+};
+
+type HubBooleanFlags = {
+  includeSelf: boolean | undefined;
+  readOnly: boolean;
+  allowWrite: boolean;
+  allowInsecure: boolean;
+  allowEnvMismatch: boolean;
+  quiet: boolean;
+};
+
+type HubJournalSettings = {
+  journal: "auto" | "git" | "file" | "none" | undefined;
+  journalCoalesceMs: number | undefined;
+};
+
+type HubSecretSettings = {
+  authSecret: string | undefined;
+  adminSecret: string | undefined;
+};
+
+type HubViewerEndpoint = {
+  viewerPort: number;
+  viewerTtl: number;
+  viewerHostRaw: string | undefined;
+  resolvedHubHost: string;
+  resolvedViewerHost: string;
+  corsRaw: string | undefined;
+};
+
+type HubViewerOrigin = {
+  explicitOrigin: string | undefined;
+  publicRaw: string | undefined;
+};
+
+type HubRevocationSettings = {
+  revokedPath: string | undefined;
+  revokedTokens: ReadonlySet<string> | undefined;
+};
+
+type HubCoreSettings = {
+  storePath: string;
+  port: number;
+  environment: HubOptions["environment"];
+  root: string | undefined;
+  mirror: string | undefined;
+  host: string | undefined;
+  base: string | undefined;
+  name: string | undefined;
+  appName: string | undefined;
+  registry: string | undefined;
+  includeSelf: boolean | undefined;
+  readOnly: boolean;
+  allowWrite: boolean;
+  allowInsecure: boolean;
+  allowEnvMismatch: boolean;
+  quiet: boolean;
+  timeoutMs: number | undefined;
+  concurrency: number | undefined;
+  limit: number | undefined;
+};
+
+type HubJournalSecretSettings = HubJournalSettings & HubSecretSettings;
+
+type HubAuthSettings = {
+  tokenKey: string | undefined;
+  oidc: OidcOptions | undefined;
+  cors: string | undefined;
+  tokenTtlSeconds: number | undefined;
+  revokedPath: string | undefined;
+  revokedTokens: ReadonlySet<string> | undefined;
+};
+
+type HubArgSettings = HubCoreSettings &
+  HubJournalSecretSettings &
+  HubAuthSettings & {
+    viewer: ServerOptions["viewer"] | undefined;
   };
-  /** True iff the flag appears at all — used only for "both given" diagnostics. */
-  const present = (flag: string): boolean =>
-    argv.some((arg) => arg === flag || arg.startsWith(`${flag}=`));
-  /* F5: a present flag without a value must be a usage error. Treating it as absent silently
-   * applied a default (or let a registry default win), so `--store x --registry` looked valid while
-   * the caller's typo stayed invisible. `--flag=value` always counts as present. */
-  const VALUED_FLAGS = [
-    "--store",
-    "--registry",
-    "--app",
-    "--port",
-    "--timeout",
-    "--concurrency",
-    "--limit",
-    /* Every value-taking viewer flag (AC-F14): a present flag without a value must be diagnosed,
-     * never silently read as "absent" — which would drop the viewer's whole security envelope. */
-    "--viewer-assets",
-    "--viewer-allow",
-    "--viewer-ttl",
-    "--viewer-host",
-    "--viewer-port",
-    "--viewer-origin",
-    "--viewer-public-url",
-    "--oidc-issuer",
-    "--oidc-audience",
-    "--oidc-jwks-url",
-    "--oidc-redirect-uri",
-    "--oidc-roles-claim",
-    "--oidc-admin-role",
-    "--oidc-reviewer-role",
-    "--oidc-viewer-role",
-  ] as const;
-  for (const flag of VALUED_FLAGS) {
+
+const HUB_VALUED_FLAGS = [
+  "--store",
+  "--registry",
+  "--app",
+  "--port",
+  "--timeout",
+  "--concurrency",
+  "--limit",
+  /* Every value-taking viewer flag (AC-F14): a present flag without a value must be diagnosed,
+   * never silently read as "absent" — which would drop the viewer's whole security envelope. */
+  "--viewer-assets",
+  "--viewer-allow",
+  "--viewer-ttl",
+  "--viewer-host",
+  "--viewer-port",
+  "--viewer-origin",
+  "--viewer-public-url",
+  "--oidc-issuer",
+  "--oidc-audience",
+  "--oidc-jwks-url",
+  "--oidc-redirect-uri",
+  "--oidc-roles-claim",
+  "--oidc-admin-role",
+  "--oidc-reviewer-role",
+  "--oidc-viewer-role",
+] as const;
+
+const HUB_VIEWER_VALUE_FLAGS: readonly { flag: string; env?: string }[] = [
+  { flag: "--viewer-assets", env: "BLUEPENCIL_VIEWER_ASSETS" },
+  { flag: "--viewer-allow", env: "BLUEPENCIL_VIEWER_ALLOW" },
+  { flag: "--viewer-ttl" },
+  { flag: "--viewer-host", env: "BLUEPENCIL_VIEWER_HOST" },
+  { flag: "--viewer-port", env: "BLUEPENCIL_VIEWER_PORT" },
+  { flag: "--viewer-origin", env: "BLUEPENCIL_VIEWER_ORIGIN" },
+  { flag: "--viewer-public-url", env: "BLUEPENCIL_VIEWER_PUBLIC_URL" },
+];
+
+function hubFlagValue(argv: string[], flag: string): string | undefined {
+  const withEquals = argv.find((arg) => arg.startsWith(`${flag}=`));
+  if (withEquals !== undefined) return withEquals.slice(flag.length + 1);
+  const index = argv.indexOf(flag);
+  if (index < 0) return undefined;
+  const next = argv[index + 1];
+  return next !== undefined && !next.startsWith("--") ? next : undefined;
+}
+
+/** True iff the flag appears at all — used only for "both given" diagnostics. */
+function hubFlagPresent(argv: string[], flag: string): boolean {
+  return argv.some((arg) => arg === flag || arg.startsWith(`${flag}=`));
+}
+
+/* F5: a present flag without a value must be a usage error. Treating it as absent silently
+ * applied a default (or let a registry default win), so `--store x --registry` looked valid while
+ * the caller's typo stayed invisible. `--flag=value` always counts as present. */
+function validateHubValuedFlags(argv: string[]): string | undefined {
+  for (const flag of HUB_VALUED_FLAGS) {
     if (argv.some((arg) => arg.startsWith(`${flag}=`))) continue;
     const index = argv.indexOf(flag);
     if (index < 0) continue;
@@ -2268,95 +2371,127 @@ export function parseHubArgs(argv: string[]): HubOptions | string {
       return `${flag} requires a value (got ${next === undefined ? "nothing" : JSON.stringify(next)})`;
     }
   }
-  const integerFlag = (
-    flag: string,
-    min: number,
-    max?: number,
-  ): number | string | undefined => {
-    const raw = get(flag);
-    /* Absent means "let the registry decide", not "use the built-in default": otherwise
-     * `--registry` could never contribute `defaults.timeoutMs/concurrency/limit` (FR-16.14). */
-    if (raw === undefined) return undefined;
-    const parsed = Number(raw);
-    if (!Number.isInteger(parsed) || parsed < min || (max !== undefined && parsed > max)) {
-      const range = max === undefined ? `a positive integer` : `an integer between ${min} and ${max}`;
-      return `${flag} must be ${range} (got ${JSON.stringify(raw)})`;
-    }
-    return parsed;
-  };
+  return undefined;
+}
 
-  const storePath = get("--store") ?? process.env.BLUEPENCIL_STORE ?? "";
-  if (storePath === "") {
-    return "--store <path> is required (the canonical bundle JSON the notes live in)";
+function parseHubIntegerFlag(
+  argv: string[],
+  flag: string,
+  min: number,
+  max?: number,
+): HubArgResult<number | undefined> {
+  const raw = hubFlagValue(argv, flag);
+  /* Absent means "let the registry decide", not "use the built-in default": otherwise
+   * `--registry` could never contribute `defaults.timeoutMs/concurrency/limit` (FR-16.14). */
+  if (raw === undefined) return { ok: true, value: undefined };
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < min || (max !== undefined && parsed > max)) {
+    const range = max === undefined ? `a positive integer` : `an integer between ${min} and ${max}`;
+    return { ok: false, error: `${flag} must be ${range} (got ${JSON.stringify(raw)})` };
   }
+  return { ok: true, value: parsed };
+}
 
-  const portRaw = get("--port");
+function parseHubStorePath(argv: string[]): HubArgResult<string> {
+  const storePath = hubFlagValue(argv, "--store") ?? process.env.BLUEPENCIL_STORE ?? "";
+  if (storePath === "") {
+    return { ok: false, error: "--store <path> is required (the canonical bundle JSON the notes live in)" };
+  }
+  return { ok: true, value: storePath };
+}
+
+function parseHubPort(argv: string[]): HubArgResult<number> {
+  const portRaw = hubFlagValue(argv, "--port");
   let port = DEFAULT_PORT;
   if (portRaw !== undefined) {
     const parsed = Number(portRaw);
     if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
-      return `--port must be an integer between 0 and 65535 (got ${JSON.stringify(portRaw)})`;
+      return {
+        ok: false,
+        error: `--port must be an integer between 0 and 65535 (got ${JSON.stringify(portRaw)})`,
+      };
     }
     port = parsed;
   }
+  return { ok: true, value: port };
+}
 
-  const environment = get("--environment") ?? process.env.BLUEPENCIL_ENVIRONMENT ?? DEFAULT_ENVIRONMENT;
+function parseHubEnvironment(argv: string[]): HubArgResult<HubOptions["environment"]> {
+  const environment =
+    hubFlagValue(argv, "--environment") ?? process.env.BLUEPENCIL_ENVIRONMENT ?? DEFAULT_ENVIRONMENT;
   if (!isEnvironment(environment)) {
-    return `--environment must be one of ${ENVIRONMENTS.join(", ")} (got ${JSON.stringify(environment)})`;
+    return {
+      ok: false,
+      error: `--environment must be one of ${ENVIRONMENTS.join(", ")} (got ${JSON.stringify(environment)})`,
+    };
   }
+  return { ok: true, value: environment };
+}
 
+function parseHubLimits(
+  argv: string[],
+): HubArgResult<{ timeoutMs: number | undefined; concurrency: number | undefined; limit: number | undefined }> {
   // Federation aggregate defaults (FR-16.12/FR-16.14). They are validated here so a bad `--timeout`
   // is a usage error at startup. An absent flag is left undefined so the registry defaults can
   // apply (CLI > registry.defaults > built-in constant).
   // F6: the same cap the registry enforces, so the CLI cannot configure a request that outlives
   // the documented start-up budget.
-  const timeoutMs = integerFlag("--timeout", 1, REGISTRY_MAX_TIMEOUT_MS);
-  if (typeof timeoutMs === "string") return timeoutMs;
-  const concurrency = integerFlag("--concurrency", 1, 16);
-  if (typeof concurrency === "string") return concurrency;
-  const limit = integerFlag("--limit", 1, 1000);
-  if (typeof limit === "string") return limit;
+  const timeoutMs = parseHubIntegerFlag(argv, "--timeout", 1, REGISTRY_MAX_TIMEOUT_MS);
+  if (!timeoutMs.ok) return { ok: false, error: timeoutMs.error };
+  const concurrency = parseHubIntegerFlag(argv, "--concurrency", 1, 16);
+  if (!concurrency.ok) return { ok: false, error: concurrency.error };
+  const limit = parseHubIntegerFlag(argv, "--limit", 1, 1000);
+  if (!limit.ok) return { ok: false, error: limit.error };
+  return {
+    ok: true,
+    value: { timeoutMs: timeoutMs.value, concurrency: concurrency.value, limit: limit.value },
+  };
+}
 
-  const root = get("--root");
-  const mirror = get("--mirror");
-  const host = get("--host");
-  const base = get("--base");
+function parseHubIdentity(argv: string[]): HubArgResult<HubIdentity> {
+  const root = hubFlagValue(argv, "--root");
+  const mirror = hubFlagValue(argv, "--mirror");
+  const host = hubFlagValue(argv, "--host");
+  const base = hubFlagValue(argv, "--base");
   // The name a client shows for this hub. An empty value is a configuration error rather than
   // "use the hostname": `--name ""` reads as a typo, and a blank entry in a picker is worse than none.
-  const name = get("--name");
+  const name = hubFlagValue(argv, "--name");
   if (name !== undefined && name.trim().length === 0) {
-    return "--name must not be empty — omit it to use the machine's hostname";
+    return { ok: false, error: "--name must not be empty — omit it to use the machine's hostname" };
   }
   // FR-6.15/FR-16.14: the identity anchor reported as `/config.app`. The flag wins over the env;
   // an empty value is a configuration error, not "use the default" — `--app ""` reads as a typo and
   // would make the registry identity check ambiguous.
-  const appRaw = get("--app") ?? process.env.BLUEPENCIL_APP;
+  const appRaw = hubFlagValue(argv, "--app") ?? process.env.BLUEPENCIL_APP;
   if (appRaw !== undefined && appRaw.trim().length === 0) {
-    return "--app must not be empty — omit it to use the default hub name";
+    return { ok: false, error: "--app must not be empty — omit it to use the default hub name" };
   }
   const appName = appRaw;
 
   // A registry makes `/mcp` an aggregate in the next step; the hub itself keeps working without one.
-  const registryRaw = get("--registry") ?? process.env.BLUEPENCIL_REGISTRY;
+  const registryRaw = hubFlagValue(argv, "--registry") ?? process.env.BLUEPENCIL_REGISTRY;
   if (registryRaw !== undefined && registryRaw.trim().length === 0) {
-    return "--registry must not be empty — omit it to run without a registry";
+    return { ok: false, error: "--registry must not be empty — omit it to run without a registry" };
   }
   const registry = registryRaw;
+  return { ok: true, value: { root, mirror, host, base, name, appName, registry } };
+}
 
+function parseHubBooleanFlags(argv: string[]): HubArgResult<HubBooleanFlags> {
   // `--include-self` and `--no-self` are opposites; silently letting the later one win would hide a
   // scripted mistake. Both accept an explicit `=true|false` (the strict shared parser), so
   // `--no-self=false` means "include self" instead of being misread as a bare presence check.
   // `--no-self=false` → includeSelf true; `--include-self=false` → includeSelf false.
   const includeSelfFlag = booleanFlag(argv, "--include-self");
-  if (typeof includeSelfFlag === "string") return includeSelfFlag;
+  if (typeof includeSelfFlag === "string") return { ok: false, error: includeSelfFlag };
   const noSelfFlag = booleanFlag(argv, "--no-self");
-  if (typeof noSelfFlag === "string") return noSelfFlag;
-  if (present("--include-self") && present("--no-self")) {
-    return "--include-self and --no-self are mutually exclusive";
+  if (typeof noSelfFlag === "string") return { ok: false, error: noSelfFlag };
+  if (hubFlagPresent(argv, "--include-self") && hubFlagPresent(argv, "--no-self")) {
+    return { ok: false, error: "--include-self and --no-self are mutually exclusive" };
   }
-  const includeSelf = present("--include-self")
+  const includeSelf = hubFlagPresent(argv, "--include-self")
     ? includeSelfFlag === true
-    : present("--no-self")
+    : hubFlagPresent(argv, "--no-self")
       ? noSelfFlag === false
       : undefined;
 
@@ -2364,44 +2499,76 @@ export function parseHubArgs(argv: string[]): HubOptions | string {
    * evaluate true (presence-only), which is a fail-open on the write lock and the network policy;
    * a non-boolean value is now a usage error. */
   const readOnlyFlag = booleanFlag(argv, "--read-only");
-  if (typeof readOnlyFlag === "string") return readOnlyFlag;
+  if (typeof readOnlyFlag === "string") return { ok: false, error: readOnlyFlag };
   const allowWriteFlag = booleanFlag(argv, "--allow-write");
-  if (typeof allowWriteFlag === "string") return allowWriteFlag;
+  if (typeof allowWriteFlag === "string") return { ok: false, error: allowWriteFlag };
   const allowInsecureFlag = booleanFlag(argv, "--allow-insecure");
-  if (typeof allowInsecureFlag === "string") return allowInsecureFlag;
+  if (typeof allowInsecureFlag === "string") return { ok: false, error: allowInsecureFlag };
   const allowEnvMismatchFlag = booleanFlag(argv, "--allow-env-mismatch");
-  if (typeof allowEnvMismatchFlag === "string") return allowEnvMismatchFlag;
+  if (typeof allowEnvMismatchFlag === "string") return { ok: false, error: allowEnvMismatchFlag };
   const quietFlag = booleanFlag(argv, "--quiet");
-  if (typeof quietFlag === "string") return quietFlag;
+  if (typeof quietFlag === "string") return { ok: false, error: quietFlag };
 
-  const journalRaw = get("--journal") ?? process.env.BLUEPENCIL_JOURNAL;
+  return {
+    ok: true,
+    value: {
+      includeSelf,
+      readOnly: readOnlyFlag ?? false,
+      allowWrite: allowWriteFlag ?? false,
+      allowInsecure: allowInsecureFlag ?? false,
+      allowEnvMismatch: allowEnvMismatchFlag ?? false,
+      quiet: quietFlag ?? false,
+    },
+  };
+}
+
+function parseHubJournal(argv: string[]): HubArgResult<HubJournalSettings> {
+  const journalRaw = hubFlagValue(argv, "--journal") ?? process.env.BLUEPENCIL_JOURNAL;
   if (journalRaw !== undefined && !["auto", "git", "file", "none"].includes(journalRaw)) {
-    return `--journal must be one of auto, git, file, none (got ${JSON.stringify(journalRaw)})`;
+    return {
+      ok: false,
+      error: `--journal must be one of auto, git, file, none (got ${JSON.stringify(journalRaw)})`,
+    };
   }
-  const coalesceRaw = get("--journal-coalesce");
+  const coalesceRaw = hubFlagValue(argv, "--journal-coalesce");
   let journalCoalesceMs: number | undefined;
   if (coalesceRaw !== undefined) {
     const parsed = Number(coalesceRaw);
     if (!Number.isInteger(parsed) || parsed < 0) {
-      return `--journal-coalesce must be a non-negative integer (got ${JSON.stringify(coalesceRaw)})`;
+      return {
+        ok: false,
+        error: `--journal-coalesce must be a non-negative integer (got ${JSON.stringify(coalesceRaw)})`,
+      };
     }
     journalCoalesceMs = parsed;
   }
+  return {
+    ok: true,
+    value: { journal: journalRaw as "auto" | "git" | "file" | "none" | undefined, journalCoalesceMs },
+  };
+}
+
+function parseHubSecrets(argv: string[]): HubArgResult<HubSecretSettings> {
   // The flag or the environment, and an empty value is a configuration error rather than "no
   // authentication": `--auth-secret=` reads as a typo, and silently accepting it would leave a
   // deployment unprotected while looking configured (#36).
-  const authSecretRaw = get("--auth-secret") ?? process.env.BLUEPENCIL_AUTH_SECRET;
+  const authSecretRaw = hubFlagValue(argv, "--auth-secret") ?? process.env.BLUEPENCIL_AUTH_SECRET;
   if (authSecretRaw !== undefined && authSecretRaw.length === 0) {
-    return "--auth-secret must not be empty — omit it entirely to run without authentication";
+    return {
+      ok: false,
+      error: "--auth-secret must not be empty — omit it entirely to run without authentication",
+    };
   }
   // G2/SEC-07: the shared secret is the only gate on the note routes for every browser that holds
   // it, so it gets the same floor as the operator secret. A short existing value breaks the start
   // (CHANGELOG) — that is the point: the hub says so instead of quietly being guessable.
   if (authSecretRaw !== undefined && authSecretRaw.length < SECRET_MIN_LENGTH) {
-    return (
-      `--auth-secret must be at least ${SECRET_MIN_LENGTH} characters (secret_too_short) — ` +
-      "a short shared secret is guessable"
-    );
+    return {
+      ok: false,
+      error:
+        `--auth-secret must be at least ${SECRET_MIN_LENGTH} characters (secret_too_short) — ` +
+        "a short shared secret is guessable",
+    };
   }
   const authSecret = authSecretRaw;
 
@@ -2409,26 +2576,31 @@ export function parseHubArgs(argv: string[]): HubOptions | string {
   // from `--auth-secret` because they are handed to different people: the client credential lives in
   // every browser that uses the extension, this one belongs to the operator and unlocks token
   // issuing and revocation. An empty value reads as a typo for the same reason as above.
-  const adminSecretRaw = get("--admin-secret") ?? process.env.BLUEPENCIL_ADMIN_SECRET;
+  const adminSecretRaw = hubFlagValue(argv, "--admin-secret") ?? process.env.BLUEPENCIL_ADMIN_SECRET;
   if (adminSecretRaw !== undefined && adminSecretRaw.length === 0) {
-    return "--admin-secret must not be empty — omit it entirely to run without an admin surface";
+    return {
+      ok: false,
+      error: "--admin-secret must not be empty — omit it entirely to run without an admin surface",
+    };
   }
   // The admin secret mints and revokes every other credential, so it is the one secret that must
   // not be guessable: a short one turns the surface into a brute-force target that answers 401
   // quickly. The same floor as the client secret, from the same constant — two numbers would drift.
   if (adminSecretRaw !== undefined && adminSecretRaw.length < SECRET_MIN_LENGTH) {
-    return `--admin-secret must be at least ${SECRET_MIN_LENGTH} characters — a short operator secret is guessable`;
+    return {
+      ok: false,
+      error: `--admin-secret must be at least ${SECRET_MIN_LENGTH} characters — a short operator secret is guessable`,
+    };
   }
   const adminSecret = adminSecretRaw;
+  return { ok: true, value: { authSecret, adminSecret } };
+}
 
-  // The viewer (`--viewer`): an SSRF-capable door on a second listener, so it exists only as a
-  // complete set — a port, an allowlist, an operator credential and the directory holding the built
-  // layer. Every missing piece is a startup error rather than a half-open feature.
-  //
+function parseHubViewerToggle(argv: string[]): HubArgResult<boolean> {
   // `--viewer` is a strict boolean (AC-F17): `--viewer=false`/`BLUEPENCIL_VIEWER=0` is "off", and a
   // non-boolean value is a usage error rather than a silent `true`. The flag wins over the env.
   const viewerFlagValue = booleanFlag(argv, "--viewer");
-  if (typeof viewerFlagValue === "string") return viewerFlagValue;
+  if (typeof viewerFlagValue === "string") return { ok: false, error: viewerFlagValue };
   const viewerEnvValue = process.env.BLUEPENCIL_VIEWER;
   let viewerFromEnv: boolean | undefined;
   if (viewerEnvValue !== undefined) {
@@ -2437,244 +2609,372 @@ export function parseHubArgs(argv: string[]): HubOptions | string {
     } else if (viewerEnvValue === "0" || viewerEnvValue === "false") {
       viewerFromEnv = false;
     } else {
-      return `BLUEPENCIL_VIEWER must be true or false (got ${JSON.stringify(viewerEnvValue)})`;
+      return {
+        ok: false,
+        error: `BLUEPENCIL_VIEWER must be true or false (got ${JSON.stringify(viewerEnvValue)})`,
+      };
     }
   }
-  const viewerActive = present("--viewer") ? viewerFlagValue === true : viewerFromEnv === true;
+  const viewerActive = hubFlagPresent(argv, "--viewer") ? viewerFlagValue === true : viewerFromEnv === true;
+  return { ok: true, value: viewerActive };
+}
 
+function checkHubStrayViewerFlags(argv: string[]): string | undefined {
   /* Every viewer flag (and its environment twin) is either part of an active viewer or a usage
    * error — a silently ignored `--viewer-port` is how a deployment believes it runs a separate
    * origin while it does not (AC-F7). */
-  const VIEWER_VALUE_FLAGS: readonly { flag: string; env?: string }[] = [
-    { flag: "--viewer-assets", env: "BLUEPENCIL_VIEWER_ASSETS" },
-    { flag: "--viewer-allow", env: "BLUEPENCIL_VIEWER_ALLOW" },
-    { flag: "--viewer-ttl" },
-    { flag: "--viewer-host", env: "BLUEPENCIL_VIEWER_HOST" },
-    { flag: "--viewer-port", env: "BLUEPENCIL_VIEWER_PORT" },
-    { flag: "--viewer-origin", env: "BLUEPENCIL_VIEWER_ORIGIN" },
-    { flag: "--viewer-public-url", env: "BLUEPENCIL_VIEWER_PUBLIC_URL" },
-  ];
-  let viewer: ServerOptions["viewer"];
-  if (!viewerActive) {
-    const strayViewerFlag = VIEWER_VALUE_FLAGS.some(
-      ({ flag, env }) => present(flag) || (env !== undefined && process.env[env] !== undefined),
-    );
-    if (strayViewerFlag) return "--viewer-* require --viewer (viewer_flags_without_viewer)";
-  } else {
-    // Port: mandatory, because sharing the hub port is exactly the topology this feature replaces.
-    const viewerPortRaw = get("--viewer-port") ?? process.env.BLUEPENCIL_VIEWER_PORT;
-    if (viewerPortRaw === undefined) {
-      return "--viewer requires --viewer-port <port> (viewer_port_required) — the viewer must not share the hub port";
-    }
-    const viewerPort = Number(viewerPortRaw);
-    if (viewerPortRaw.trim() === "" || !Number.isInteger(viewerPort) || viewerPort < 0 || viewerPort > 65535) {
-      return `--viewer-port must be an integer between 0 and 65535 (got ${JSON.stringify(viewerPortRaw)})`;
-    }
+  const strayViewerFlag = HUB_VIEWER_VALUE_FLAGS.some(
+    ({ flag, env }) =>
+      hubFlagPresent(argv, flag) || (env !== undefined && process.env[env] !== undefined),
+  );
+  if (strayViewerFlag) return "--viewer-* require --viewer (viewer_flags_without_viewer)";
+  return undefined;
+}
 
-    const ttlRaw = get("--viewer-ttl");
-    let viewerTtl = DEFAULT_VIEWER_TTL_SECONDS;
-    if (ttlRaw !== undefined) {
-      const parsed = Number(ttlRaw);
-      if (
-        ttlRaw.trim() === "" ||
-        !Number.isInteger(parsed) ||
-        parsed < 60 ||
-        parsed > MAX_VIEWER_TTL_SECONDS
-      ) {
-        return `--viewer-ttl must be an integer between 60 and ${MAX_VIEWER_TTL_SECONDS} (got ${JSON.stringify(ttlRaw)}) (viewer_ttl_invalid)`;
-      }
-      viewerTtl = parsed;
-    }
-
-    // The resolved viewer bind: an explicit `--viewer-host` wins, otherwise the hub bind is
-    // inherited — including its wildcard, which triggers the same obligation (AC-F6). `""` is a
-    // real value here (unspecified address), so `??` and not `||` is what keeps the inheritance
-    // honest.
-    const resolvedHubHost = host ?? DEFAULT_HOST;
-    const viewerHostRaw = get("--viewer-host") ?? process.env.BLUEPENCIL_VIEWER_HOST;
-    const resolvedViewerHost = viewerHostRaw ?? resolvedHubHost;
-
-    // Two listeners on one address and one port cannot both bind. `0` is ephemeral and therefore
-    // never a conflict; a different bind address is a different socket (AC-F3/AC-F19). "Different"
-    // is asked semantically (`sameBind`): all wildcard spellings — `""`, `0.0.0.0`, `::`, `[::]` —
-    // mean the same unspecified socket, so spelling-only equality would let the start fail later
-    // at `listen()` with `EADDRINUSE` (F-04).
-    if (viewerPort !== 0 && port !== 0 && viewerPort === port && sameBind(resolvedViewerHost, resolvedHubHost)) {
-      return "--viewer-port must differ from --port on the same bind address (viewer_port_conflict)";
-    }
-
-    // Raw `--cors`, read before `corsOriginPolicy` because the viewer changes what is allowed.
-    const corsRaw = present("--cors") ? get("--cors") : undefined;
-    if (corsRaw !== undefined && corsRaw.trim() === "*") {
-      return "--cors '*' must not be combined with --viewer (cors_wildcard_with_viewer)";
-    }
-
-    // Origin and its deprecated alias. Both go through the one origin form; equal values are
-    // accepted, different values are a usage error instead of a coin toss (S1).
-    const originRaw = get("--viewer-origin") ?? process.env.BLUEPENCIL_VIEWER_ORIGIN;
-    const publicRaw = get("--viewer-public-url") ?? process.env.BLUEPENCIL_VIEWER_PUBLIC_URL;
-    let explicitOrigin: string | undefined;
-    let originLabel = "--viewer-origin";
-    if (originRaw !== undefined) {
-      const normalized = normalizeOrigin(originRaw);
-      if (normalized === null) {
-        return "--viewer-origin must be an absolute http(s) origin without path, query or fragment (viewer_origin_invalid)";
-      }
-      explicitOrigin = normalized;
-    }
-    if (publicRaw !== undefined) {
-      const normalized = normalizeOrigin(publicRaw);
-      if (normalized === null) {
-        return "--viewer-public-url must be an absolute http(s) origin without path, query or fragment (viewer_origin_invalid)";
-      }
-      if (explicitOrigin !== undefined && explicitOrigin !== normalized) {
-        return "--viewer-origin and --viewer-public-url disagree (viewer_origin_conflict)";
-      }
-      explicitOrigin = normalized;
-      if (originRaw === undefined) originLabel = "--viewer-public-url";
-    }
-
-    // No origin is ever derived from an unspecified address; with a wildcard bind the operator has
-    // to name the public origin. This holds for `--viewer-port 0` as well (AC-F6).
-    if (isWildcardBind(resolvedViewerHost) && explicitOrigin === undefined) {
-      return "--viewer-origin is required when the viewer bind is a wildcard address (viewer_origin_required)";
-    }
-
-    // The viewer origin is known at parse time when it is explicit, or when the port is fixed and
-    // the bind is concrete. Otherwise (`--viewer-port 0`) the post-`listen()` check applies.
-    const viewerOriginCandidate =
-      explicitOrigin ??
-      (viewerPort !== 0 && !isWildcardBind(resolvedViewerHost)
-        ? (normalizeOrigin(originOf(resolvedViewerHost, viewerPort, "")) ?? undefined)
-        : undefined);
-
-    // "Hub origin" is the bind origin when it is knowable, plus any concrete `--cors` origin: both
-    // are names this process answers under, so the viewer must not reuse either (AC-F5/AC-F21).
-    // Precedence: the bind origin is a hard identity clash; a concrete `--cors` origin names the
-    // viewer origin (`cors_viewer_origin`) unless the deprecated alias was the spelling used, in
-    // which case the alias is answering a hub origin (AC-F21).
-    const hubBindOrigin =
-      port !== 0 && !isWildcardBind(resolvedHubHost)
-        ? (normalizeOrigin(originOf(resolvedHubHost, port, "")) ?? undefined)
-        : undefined;
-    const corsOrigin =
-      corsRaw !== undefined && corsRaw.trim() !== "*" ? normalizeOrigin(corsRaw.trim()) : null;
-    if (viewerOriginCandidate !== undefined) {
-      if (viewerOriginCandidate === hubBindOrigin) {
-        return `${originLabel} must differ from the hub origin (viewer_origin_is_hub_origin)`;
-      }
-      if (corsOrigin !== null && corsOrigin === viewerOriginCandidate) {
-        return originLabel === "--viewer-public-url"
-          ? `${originLabel} must differ from the hub origin (viewer_origin_is_hub_origin)`
-          : "--cors must not name the viewer origin (cors_viewer_origin)";
-      }
-    }
-
-    const assetsRaw = get("--viewer-assets") ?? process.env.BLUEPENCIL_VIEWER_ASSETS;
-    if (assetsRaw === undefined || assetsRaw.length === 0) {
-      return "--viewer requires --viewer-assets <dir> (the directory with the built layer bundles)";
-    }
-    const elementPath = resolve(assetsRaw, "bluepencil.element.min.js");
-    if (!existsSync(elementPath)) {
-      return `--viewer-assets: ${elementPath} not found — run npm run build or point at dist/`;
-    }
-    const allowRaw = get("--viewer-allow") ?? process.env.BLUEPENCIL_VIEWER_ALLOW ?? "";
-    const allow = allowRaw
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter((entry) => entry.length > 0);
-    if (allow.length === 0) {
-      return "--viewer requires --viewer-allow <host[,host]> — an open proxy is a server-side request forgery door";
-    }
-    if (adminSecret === undefined) {
-      return "--viewer requires --admin-secret: the viewer is an operator surface";
-    }
-    viewer = {
-      ...(viewerHostRaw === undefined ? {} : { host: viewerHostRaw }),
-      port: viewerPort,
-      ...(explicitOrigin === undefined ? {} : { origin: explicitOrigin }),
-      ...(publicRaw === undefined || explicitOrigin === undefined
-        ? {}
-        : { publicBaseUrl: explicitOrigin }),
-      assetsDir: resolve(assetsRaw),
-      allow,
-      ttlSeconds: viewerTtl,
+function parseHubViewerEndpoint(
+  argv: string[],
+  host: string | undefined,
+  port: number,
+): HubArgResult<HubViewerEndpoint> {
+  // Port: mandatory, because sharing the hub port is exactly the topology this feature replaces.
+  const viewerPortRaw = hubFlagValue(argv, "--viewer-port") ?? process.env.BLUEPENCIL_VIEWER_PORT;
+  if (viewerPortRaw === undefined) {
+    return {
+      ok: false,
+      error: "--viewer requires --viewer-port <port> (viewer_port_required) — the viewer must not share the hub port",
+    };
+  }
+  const viewerPort = Number(viewerPortRaw);
+  if (viewerPortRaw.trim() === "" || !Number.isInteger(viewerPort) || viewerPort < 0 || viewerPort > 65535) {
+    return {
+      ok: false,
+      error: `--viewer-port must be an integer between 0 and 65535 (got ${JSON.stringify(viewerPortRaw)})`,
     };
   }
 
+  const ttlRaw = hubFlagValue(argv, "--viewer-ttl");
+  let viewerTtl = DEFAULT_VIEWER_TTL_SECONDS;
+  if (ttlRaw !== undefined) {
+    const parsed = Number(ttlRaw);
+    if (
+      ttlRaw.trim() === "" ||
+      !Number.isInteger(parsed) ||
+      parsed < 60 ||
+      parsed > MAX_VIEWER_TTL_SECONDS
+    ) {
+      return {
+        ok: false,
+        error: `--viewer-ttl must be an integer between 60 and ${MAX_VIEWER_TTL_SECONDS} (got ${JSON.stringify(ttlRaw)}) (viewer_ttl_invalid)`,
+      };
+    }
+    viewerTtl = parsed;
+  }
+
+  // The resolved viewer bind: an explicit `--viewer-host` wins, otherwise the hub bind is
+  // inherited — including its wildcard, which triggers the same obligation (AC-F6). `""` is a
+  // real value here (unspecified address), so `??` and not `||` is what keeps the inheritance
+  // honest.
+  const resolvedHubHost = host ?? DEFAULT_HOST;
+  const viewerHostRaw = hubFlagValue(argv, "--viewer-host") ?? process.env.BLUEPENCIL_VIEWER_HOST;
+  const resolvedViewerHost = viewerHostRaw ?? resolvedHubHost;
+
+  // Two listeners on one address and one port cannot both bind. `0` is ephemeral and therefore
+  // never a conflict; a different bind address is a different socket (AC-F3/AC-F19). "Different"
+  // is asked semantically (`sameBind`): all wildcard spellings — `""`, `0.0.0.0`, `::`, `[::]` —
+  // mean the same unspecified socket, so spelling-only equality would let the start fail later
+  // at `listen()` with `EADDRINUSE` (F-04).
+  if (viewerPort !== 0 && port !== 0 && viewerPort === port && sameBind(resolvedViewerHost, resolvedHubHost)) {
+    return {
+      ok: false,
+      error: "--viewer-port must differ from --port on the same bind address (viewer_port_conflict)",
+    };
+  }
+
+  // Raw `--cors`, read before `corsOriginPolicy` because the viewer changes what is allowed.
+  const corsRaw = hubFlagPresent(argv, "--cors") ? hubFlagValue(argv, "--cors") : undefined;
+  if (corsRaw !== undefined && corsRaw.trim() === "*") {
+    return {
+      ok: false,
+      error: "--cors '*' must not be combined with --viewer (cors_wildcard_with_viewer)",
+    };
+  }
+
+  return {
+    ok: true,
+    value: {
+      viewerPort,
+      viewerTtl,
+      viewerHostRaw,
+      resolvedHubHost,
+      resolvedViewerHost,
+      corsRaw,
+    },
+  };
+}
+
+function resolveHubViewerOrigin(
+  argv: string[],
+  endpoint: HubViewerEndpoint,
+  port: number,
+): HubArgResult<HubViewerOrigin> {
+  // Origin and its deprecated alias. Both go through the one origin form; equal values are
+  // accepted, different values are a usage error instead of a coin toss (S1).
+  const originRaw = hubFlagValue(argv, "--viewer-origin") ?? process.env.BLUEPENCIL_VIEWER_ORIGIN;
+  const publicRaw =
+    hubFlagValue(argv, "--viewer-public-url") ?? process.env.BLUEPENCIL_VIEWER_PUBLIC_URL;
+  let explicitOrigin: string | undefined;
+  let originLabel = "--viewer-origin";
+  if (originRaw !== undefined) {
+    const normalized = normalizeOrigin(originRaw);
+    if (normalized === null) {
+      return {
+        ok: false,
+        error:
+          "--viewer-origin must be an absolute http(s) origin without path, query or fragment (viewer_origin_invalid)",
+      };
+    }
+    explicitOrigin = normalized;
+  }
+  if (publicRaw !== undefined) {
+    const normalized = normalizeOrigin(publicRaw);
+    if (normalized === null) {
+      return {
+        ok: false,
+        error:
+          "--viewer-public-url must be an absolute http(s) origin without path, query or fragment (viewer_origin_invalid)",
+      };
+    }
+    if (explicitOrigin !== undefined && explicitOrigin !== normalized) {
+      return { ok: false, error: "--viewer-origin and --viewer-public-url disagree (viewer_origin_conflict)" };
+    }
+    explicitOrigin = normalized;
+    if (originRaw === undefined) originLabel = "--viewer-public-url";
+  }
+
+  // No origin is ever derived from an unspecified address; with a wildcard bind the operator has
+  // to name the public origin. This holds for `--viewer-port 0` as well (AC-F6).
+  if (isWildcardBind(endpoint.resolvedViewerHost) && explicitOrigin === undefined) {
+    return {
+      ok: false,
+      error: "--viewer-origin is required when the viewer bind is a wildcard address (viewer_origin_required)",
+    };
+  }
+
+  // The viewer origin is known at parse time when it is explicit, or when the port is fixed and
+  // the bind is concrete. Otherwise (`--viewer-port 0`) the post-`listen()` check applies.
+  const viewerOriginCandidate =
+    explicitOrigin ??
+    (endpoint.viewerPort !== 0 && !isWildcardBind(endpoint.resolvedViewerHost)
+      ? (normalizeOrigin(originOf(endpoint.resolvedViewerHost, endpoint.viewerPort, "")) ?? undefined)
+      : undefined);
+
+  // "Hub origin" is the bind origin when it is knowable, plus any concrete `--cors` origin: both
+  // are names this process answers under, so the viewer must not reuse either (AC-F5/AC-F21).
+  // Precedence: the bind origin is a hard identity clash; a concrete `--cors` origin names the
+  // viewer origin (`cors_viewer_origin`) unless the deprecated alias was the spelling used, in
+  // which case the alias is answering a hub origin (AC-F21).
+  const hubBindOrigin =
+    port !== 0 && !isWildcardBind(endpoint.resolvedHubHost)
+      ? (normalizeOrigin(originOf(endpoint.resolvedHubHost, port, "")) ?? undefined)
+      : undefined;
+  const corsOrigin =
+    endpoint.corsRaw !== undefined && endpoint.corsRaw.trim() !== "*"
+      ? normalizeOrigin(endpoint.corsRaw.trim())
+      : null;
+  if (viewerOriginCandidate !== undefined) {
+    if (viewerOriginCandidate === hubBindOrigin) {
+      return {
+        ok: false,
+        error: `${originLabel} must differ from the hub origin (viewer_origin_is_hub_origin)`,
+      };
+    }
+    if (corsOrigin !== null && corsOrigin === viewerOriginCandidate) {
+      return {
+        ok: false,
+        error:
+          originLabel === "--viewer-public-url"
+            ? `${originLabel} must differ from the hub origin (viewer_origin_is_hub_origin)`
+            : "--cors must not name the viewer origin (cors_viewer_origin)",
+      };
+    }
+  }
+
+  return { ok: true, value: { explicitOrigin, publicRaw } };
+}
+
+function buildHubViewer(
+  argv: string[],
+  endpoint: HubViewerEndpoint,
+  origin: HubViewerOrigin,
+  adminSecret: string | undefined,
+): HubArgResult<ServerOptions["viewer"]> {
+  const assetsRaw = hubFlagValue(argv, "--viewer-assets") ?? process.env.BLUEPENCIL_VIEWER_ASSETS;
+  if (assetsRaw === undefined || assetsRaw.length === 0) {
+    return {
+      ok: false,
+      error: "--viewer requires --viewer-assets <dir> (the directory with the built layer bundles)",
+    };
+  }
+  const elementPath = resolve(assetsRaw, "bluepencil.element.min.js");
+  if (!existsSync(elementPath)) {
+    return {
+      ok: false,
+      error: `--viewer-assets: ${elementPath} not found — run npm run build or point at dist/`,
+    };
+  }
+  const allowRaw = hubFlagValue(argv, "--viewer-allow") ?? process.env.BLUEPENCIL_VIEWER_ALLOW ?? "";
+  const allow = allowRaw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  if (allow.length === 0) {
+    return {
+      ok: false,
+      error:
+        "--viewer requires --viewer-allow <host[,host]> — an open proxy is a server-side request forgery door",
+    };
+  }
+  if (adminSecret === undefined) {
+    return { ok: false, error: "--viewer requires --admin-secret: the viewer is an operator surface" };
+  }
+  return {
+    ok: true,
+    value: {
+      ...(endpoint.viewerHostRaw === undefined ? {} : { host: endpoint.viewerHostRaw }),
+      port: endpoint.viewerPort,
+      ...(origin.explicitOrigin === undefined ? {} : { origin: origin.explicitOrigin }),
+      ...(origin.publicRaw === undefined || origin.explicitOrigin === undefined
+        ? {}
+        : { publicBaseUrl: origin.explicitOrigin }),
+      assetsDir: resolve(assetsRaw),
+      allow,
+      ttlSeconds: endpoint.viewerTtl,
+    },
+  };
+}
+
+function parseHubViewer(
+  argv: string[],
+  host: string | undefined,
+  port: number,
+  adminSecret: string | undefined,
+): HubArgResult<{ viewer: ServerOptions["viewer"] | undefined }> {
+  // The viewer (`--viewer`): an SSRF-capable door on a second listener, so it exists only as a
+  // complete set — a port, an allowlist, an operator credential and the directory holding the built
+  // layer. Every missing piece is a startup error rather than a half-open feature.
+  const toggle = parseHubViewerToggle(argv);
+  if (!toggle.ok) return { ok: false, error: toggle.error };
+  if (!toggle.value) {
+    const stray = checkHubStrayViewerFlags(argv);
+    if (stray !== undefined) return { ok: false, error: stray };
+    return { ok: true, value: { viewer: undefined } };
+  }
+  const endpoint = parseHubViewerEndpoint(argv, host, port);
+  if (!endpoint.ok) return { ok: false, error: endpoint.error };
+  const origin = resolveHubViewerOrigin(argv, endpoint.value, port);
+  if (!origin.ok) return { ok: false, error: origin.error };
+  const viewer = buildHubViewer(argv, endpoint.value, origin.value, adminSecret);
+  if (!viewer.ok) return { ok: false, error: viewer.error };
+  return { ok: true, value: { viewer: viewer.value } };
+}
+
+function parseHubTokenKey(argv: string[]): HubArgResult<string | undefined> {
   // Phase 2 (#36): a signing key for per-device tokens. Separate from the shared secret on purpose —
   // it is a different credential with a different job, and one is not a substitute for the other:
   // the key never leaves the hub, the secret is handed to every client. Setting both is
   // legitimate, and the handler then accepts either.
-  const tokenKeyRaw = get("--token-key") ?? process.env.BLUEPENCIL_TOKEN_KEY;
+  const tokenKeyRaw = hubFlagValue(argv, "--token-key") ?? process.env.BLUEPENCIL_TOKEN_KEY;
   if (tokenKeyRaw !== undefined && tokenKeyRaw.length === 0) {
-    return "--token-key must not be empty — omit it entirely to run without token authentication";
+    return {
+      ok: false,
+      error: "--token-key must not be empty — omit it entirely to run without token authentication",
+    };
   }
   // G2/SEC-04: an HMAC key is the strength ceiling of every token it signs, so it gets a higher
   // floor than the shared secret. `bluepencil token` refuses the same lengths (server/mint-cli.ts).
   if (tokenKeyRaw !== undefined && tokenKeyRaw.length < TOKEN_KEY_MIN_LENGTH) {
-    return (
-      `--token-key must be at least ${TOKEN_KEY_MIN_LENGTH} characters (token_key_too_short) — ` +
-      "a short key weakens every token it signs"
-    );
-  }
-  const tokenKey = tokenKeyRaw;
-
-  // OIDC for human users. Requires issuer + audience; everything else has a documented default.
-  // A half-configured provider is a typo, not "off", so it is a usage error at parse time.
-  const oidcIssuerRaw = get("--oidc-issuer") ?? process.env.BLUEPENCIL_OIDC_ISSUER;
-  const oidcAudienceRaw = get("--oidc-audience") ?? process.env.BLUEPENCIL_OIDC_AUDIENCE;
-  if ((oidcIssuerRaw === undefined) !== (oidcAudienceRaw === undefined)) {
-    return "--oidc-issuer and --oidc-audience must be given together (both or neither)";
-  }
-  let oidc: OidcOptions | undefined;
-  if (oidcIssuerRaw !== undefined && oidcAudienceRaw !== undefined) {
-    let parsedIssuer: URL;
-    try {
-      parsedIssuer = new URL(oidcIssuerRaw);
-    } catch {
-      return `--oidc-issuer must be an absolute http(s) URL (got ${JSON.stringify(oidcIssuerRaw)})`;
-    }
-    if (parsedIssuer.protocol !== "https:" && parsedIssuer.protocol !== "http:") {
-      return "--oidc-issuer must use http or https";
-    }
-    if (oidcAudienceRaw.trim().length === 0) {
-      return "--oidc-audience must not be empty";
-    }
-    const oidcJwksUrl = get("--oidc-jwks-url") ?? process.env.BLUEPENCIL_OIDC_JWKS_URL;
-    if (oidcJwksUrl !== undefined && !/^https?:\/\//i.test(oidcJwksUrl)) {
-      return "--oidc-jwks-url must be an absolute http(s) URL";
-    }
-    const oidcRedirectUri = get("--oidc-redirect-uri") ?? process.env.BLUEPENCIL_OIDC_REDIRECT_URI;
-    if (oidcRedirectUri !== undefined && !/^https?:\/\//i.test(oidcRedirectUri)) {
-      return "--oidc-redirect-uri must be an absolute http(s) URL";
-    }
-    const roleFlags: Array<[string, keyof OidcOptions]> = [
-      ["--oidc-roles-claim", "rolesClaim"],
-      ["--oidc-admin-role", "adminRole"],
-      ["--oidc-reviewer-role", "reviewerRole"],
-      ["--oidc-viewer-role", "viewerRole"],
-    ];
-    const roles: Partial<Record<keyof OidcOptions, string>> = {};
-    for (const [flag, field] of roleFlags) {
-      const value = get(flag);
-      if (value !== undefined) {
-        if (value.trim().length === 0) return `${flag} must not be empty`;
-        roles[field] = value;
-      }
-    }
-    oidc = {
-      issuer: oidcIssuerRaw.replace(/\/+$/, ""),
-      audience: oidcAudienceRaw,
-      ...(oidcJwksUrl === undefined ? {} : { jwksUrl: oidcJwksUrl }),
-      ...(oidcRedirectUri === undefined ? {} : { redirectUri: oidcRedirectUri }),
-      ...(roles.rolesClaim === undefined ? {} : { rolesClaim: roles.rolesClaim }),
-      ...(roles.adminRole === undefined ? {} : { adminRole: roles.adminRole }),
-      ...(roles.reviewerRole === undefined ? {} : { reviewerRole: roles.reviewerRole }),
-      ...(roles.viewerRole === undefined ? {} : { viewerRole: roles.viewerRole }),
+    return {
+      ok: false,
+      error:
+        `--token-key must be at least ${TOKEN_KEY_MIN_LENGTH} characters (token_key_too_short) — ` +
+        "a short key weakens every token it signs",
     };
   }
+  return { ok: true, value: tokenKeyRaw };
+}
 
+function parseHubOidc(argv: string[]): HubArgResult<OidcOptions | undefined> {
+  // OIDC for human users. Requires issuer + audience; everything else has a documented default.
+  // A half-configured provider is a typo, not "off", so it is a usage error at parse time.
+  const oidcIssuerRaw = hubFlagValue(argv, "--oidc-issuer") ?? process.env.BLUEPENCIL_OIDC_ISSUER;
+  const oidcAudienceRaw =
+    hubFlagValue(argv, "--oidc-audience") ?? process.env.BLUEPENCIL_OIDC_AUDIENCE;
+  if ((oidcIssuerRaw === undefined) !== (oidcAudienceRaw === undefined)) {
+    return {
+      ok: false,
+      error: "--oidc-issuer and --oidc-audience must be given together (both or neither)",
+    };
+  }
+  if (oidcIssuerRaw === undefined || oidcAudienceRaw === undefined) {
+    return { ok: true, value: undefined };
+  }
+  let parsedIssuer: URL;
+  try {
+    parsedIssuer = new URL(oidcIssuerRaw);
+  } catch {
+    return {
+      ok: false,
+      error: `--oidc-issuer must be an absolute http(s) URL (got ${JSON.stringify(oidcIssuerRaw)})`,
+    };
+  }
+  if (parsedIssuer.protocol !== "https:" && parsedIssuer.protocol !== "http:") {
+    return { ok: false, error: "--oidc-issuer must use http or https" };
+  }
+  if (oidcAudienceRaw.trim().length === 0) {
+    return { ok: false, error: "--oidc-audience must not be empty" };
+  }
+  const oidcJwksUrl = hubFlagValue(argv, "--oidc-jwks-url") ?? process.env.BLUEPENCIL_OIDC_JWKS_URL;
+  if (oidcJwksUrl !== undefined && !/^https?:\/\//i.test(oidcJwksUrl)) {
+    return { ok: false, error: "--oidc-jwks-url must be an absolute http(s) URL" };
+  }
+  const oidcRedirectUri =
+    hubFlagValue(argv, "--oidc-redirect-uri") ?? process.env.BLUEPENCIL_OIDC_REDIRECT_URI;
+  if (oidcRedirectUri !== undefined && !/^https?:\/\//i.test(oidcRedirectUri)) {
+    return { ok: false, error: "--oidc-redirect-uri must be an absolute http(s) URL" };
+  }
+  const roleFlags: Array<[string, keyof OidcOptions]> = [
+    ["--oidc-roles-claim", "rolesClaim"],
+    ["--oidc-admin-role", "adminRole"],
+    ["--oidc-reviewer-role", "reviewerRole"],
+    ["--oidc-viewer-role", "viewerRole"],
+  ];
+  const roles: Partial<Record<keyof OidcOptions, string>> = {};
+  for (const [flag, field] of roleFlags) {
+    const value = hubFlagValue(argv, flag);
+    if (value !== undefined) {
+      if (value.trim().length === 0) return { ok: false, error: `${flag} must not be empty` };
+      roles[field] = value;
+    }
+  }
+  const oidc: OidcOptions = {
+    issuer: oidcIssuerRaw.replace(/\/+$/, ""),
+    audience: oidcAudienceRaw,
+    ...(oidcJwksUrl === undefined ? {} : { jwksUrl: oidcJwksUrl }),
+    ...(oidcRedirectUri === undefined ? {} : { redirectUri: oidcRedirectUri }),
+    ...(roles.rolesClaim === undefined ? {} : { rolesClaim: roles.rolesClaim }),
+    ...(roles.adminRole === undefined ? {} : { adminRole: roles.adminRole }),
+    ...(roles.reviewerRole === undefined ? {} : { reviewerRole: roles.reviewerRole }),
+    ...(roles.viewerRole === undefined ? {} : { viewerRole: roles.viewerRole }),
+  };
+  return { ok: true, value: oidc };
+}
+
+function parseHubCors(
+  argv: string[],
+  authSecret: string | undefined,
+  tokenKey: string | undefined,
+  oidc: OidcOptions | undefined,
+): HubArgResult<string | undefined> {
   // CORS (SEC-06, ADR-0.12-S1). A bare `--cors` used to become `*` silently, which turned "I turned
   // CORS on" into "every site may read every note"; the value is required now, and the wildcard
   // needs a real client gate behind it. `present()` distinguishes "flag absent" from "flag without a
@@ -2682,32 +2982,50 @@ export function parseHubArgs(argv: string[]): HubOptions | string {
   // operator surface, it does not authenticate a browser.
   const hasClientCredential = authSecret !== undefined || tokenKey !== undefined || oidc !== undefined;
   const corsPolicy = corsOriginPolicy(
-    present("--cors") ? (get("--cors") ?? "") : undefined,
+    hubFlagPresent(argv, "--cors") ? (hubFlagValue(argv, "--cors") ?? "") : undefined,
     hasClientCredential,
   );
   if (!corsPolicy.ok) {
-    return corsPolicy.code === "cors_value_missing"
-      ? "--cors requires an explicit origin (cors_value_missing) — pass --cors <origin> " +
-          "or spell out --cors '*'"
-      : "--cors '*' needs a client credential (cors_wildcard_unauthenticated) — set a " +
-          "client credential or name one origin";
+    return {
+      ok: false,
+      error:
+        corsPolicy.code === "cors_value_missing"
+          ? "--cors requires an explicit origin (cors_value_missing) — pass --cors <origin> " +
+            "or spell out --cors '*'"
+          : "--cors '*' needs a client credential (cors_wildcard_unauthenticated) — set a " +
+            "client credential or name one origin",
+    };
   }
-  const cors = corsPolicy.origin ?? undefined;
+  return { ok: true, value: corsPolicy.origin ?? undefined };
+}
+
+function parseHubTokenTtl(argv: string[]): HubArgResult<number | undefined> {
   let tokenTtlSeconds: number | undefined;
-  const tokenTtlRaw = get("--token-ttl");
+  const tokenTtlRaw = hubFlagValue(argv, "--token-ttl");
   if (tokenTtlRaw !== undefined) {
     const parsed = Number.parseInt(tokenTtlRaw, 10);
     if (!Number.isInteger(parsed) || parsed <= 0) {
-      return `--token-ttl must be a positive number of seconds, got ${tokenTtlRaw}`;
+      return {
+        ok: false,
+        error: `--token-ttl must be a positive number of seconds, got ${tokenTtlRaw}`,
+      };
     }
     tokenTtlSeconds = parsed;
   }
+  return { ok: true, value: tokenTtlSeconds };
+}
+
+function parseHubRevocation(argv: string[]): HubArgResult<HubRevocationSettings> {
   // Where revoked token ids are kept. It has to be a file: a revocation list that lives in memory
   // disappears on restart, and a device that was deliberately cut off would be let back in by
   // restarting the hub. That would make revocation a speed bump.
-  const revokedPath = get("--revoked-tokens") ?? process.env.BLUEPENCIL_REVOKED_TOKENS;
+  const revokedPath =
+    hubFlagValue(argv, "--revoked-tokens") ?? process.env.BLUEPENCIL_REVOKED_TOKENS;
   if (revokedPath !== undefined && revokedPath.length === 0) {
-    return "--revoked-tokens must not be empty — omit it entirely to run with an empty list";
+    return {
+      ok: false,
+      error: "--revoked-tokens must not be empty — omit it entirely to run with an empty list",
+    };
   }
   // Revoked ids, read once at startup. Read here rather than per request so a corrupt or unreadable
   // file is a startup failure an operator sees, not a silent empty list that un-revokes everything.
@@ -2717,52 +3035,175 @@ export function parseHubArgs(argv: string[]): HubOptions | string {
       const raw = readFileSync(revokedPath, "utf8");
       const parsed: unknown = JSON.parse(raw);
       if (!Array.isArray(parsed) || !parsed.every((entry) => typeof entry === "string")) {
-        return `${revokedPath} must contain a JSON array of token id strings`;
+        return {
+          ok: false,
+          error: `${revokedPath} must contain a JSON array of token id strings`,
+        };
       }
       revokedTokens = new Set(parsed);
     } catch (error) {
-      return `could not read ${revokedPath}: ${error instanceof Error ? error.message : String(error)}`;
+      return {
+        ok: false,
+        error: `could not read ${revokedPath}: ${error instanceof Error ? error.message : String(error)}`,
+      };
     }
   }
+  return { ok: true, value: { revokedPath, revokedTokens } };
+}
 
+function parseHubCore(argv: string[]): HubArgResult<HubCoreSettings> {
+  const valuedError = validateHubValuedFlags(argv);
+  if (valuedError !== undefined) return { ok: false, error: valuedError };
+  const store = parseHubStorePath(argv);
+  if (!store.ok) return { ok: false, error: store.error };
+  const port = parseHubPort(argv);
+  if (!port.ok) return { ok: false, error: port.error };
+  const environment = parseHubEnvironment(argv);
+  if (!environment.ok) return { ok: false, error: environment.error };
+  const limits = parseHubLimits(argv);
+  if (!limits.ok) return { ok: false, error: limits.error };
+  const identity = parseHubIdentity(argv);
+  if (!identity.ok) return { ok: false, error: identity.error };
+  const flags = parseHubBooleanFlags(argv);
+  if (!flags.ok) return { ok: false, error: flags.error };
   return {
-    storePath,
-    port,
-    ...(host !== undefined ? { host } : {}),
-    ...(name !== undefined ? { name } : {}),
-    ...(base !== undefined ? { base } : {}),
-    ...(root !== undefined ? { root } : {}),
-    environment,
-    readOnly: readOnlyFlag ?? false,
+    ok: true,
+    value: {
+      storePath: store.value,
+      port: port.value,
+      environment: environment.value,
+      root: identity.value.root,
+      mirror: identity.value.mirror,
+      host: identity.value.host,
+      base: identity.value.base,
+      name: identity.value.name,
+      appName: identity.value.appName,
+      registry: identity.value.registry,
+      includeSelf: flags.value.includeSelf,
+      readOnly: flags.value.readOnly,
+      allowWrite: flags.value.allowWrite,
+      allowInsecure: flags.value.allowInsecure,
+      allowEnvMismatch: flags.value.allowEnvMismatch,
+      quiet: flags.value.quiet,
+      timeoutMs: limits.value.timeoutMs,
+      concurrency: limits.value.concurrency,
+      limit: limits.value.limit,
+    },
+  };
+}
+
+function parseHubJournalAndSecrets(argv: string[]): HubArgResult<HubJournalSecretSettings> {
+  const journal = parseHubJournal(argv);
+  if (!journal.ok) return { ok: false, error: journal.error };
+  const secrets = parseHubSecrets(argv);
+  if (!secrets.ok) return { ok: false, error: secrets.error };
+  return {
+    ok: true,
+    value: {
+      journal: journal.value.journal,
+      journalCoalesceMs: journal.value.journalCoalesceMs,
+      authSecret: secrets.value.authSecret,
+      adminSecret: secrets.value.adminSecret,
+    },
+  };
+}
+
+function parseHubAuthSection(
+  argv: string[],
+  authSecret: string | undefined,
+): HubArgResult<HubAuthSettings> {
+  const tokenKey = parseHubTokenKey(argv);
+  if (!tokenKey.ok) return { ok: false, error: tokenKey.error };
+  const oidc = parseHubOidc(argv);
+  if (!oidc.ok) return { ok: false, error: oidc.error };
+  const cors = parseHubCors(argv, authSecret, tokenKey.value, oidc.value);
+  if (!cors.ok) return { ok: false, error: cors.error };
+  const tokenTtl = parseHubTokenTtl(argv);
+  if (!tokenTtl.ok) return { ok: false, error: tokenTtl.error };
+  const revocation = parseHubRevocation(argv);
+  if (!revocation.ok) return { ok: false, error: revocation.error };
+  return {
+    ok: true,
+    value: {
+      tokenKey: tokenKey.value,
+      oidc: oidc.value,
+      cors: cors.value,
+      tokenTtlSeconds: tokenTtl.value,
+      revokedPath: revocation.value.revokedPath,
+      revokedTokens: revocation.value.revokedTokens,
+    },
+  };
+}
+
+function assembleHubOptions(argv: string[], settings: HubArgSettings): HubOptions {
+  const journalDir = hubFlagValue(argv, "--journal-dir");
+  const journalRepo = hubFlagValue(argv, "--journal-repo");
+  const journalAuthor = hubFlagValue(argv, "--journal-author");
+  const journalSubject = hubFlagValue(argv, "--journal-subject");
+  return {
+    storePath: settings.storePath,
+    port: settings.port,
+    ...(settings.host !== undefined ? { host: settings.host } : {}),
+    ...(settings.name !== undefined ? { name: settings.name } : {}),
+    ...(settings.base !== undefined ? { base: settings.base } : {}),
+    ...(settings.root !== undefined ? { root: settings.root } : {}),
+    environment: settings.environment,
+    readOnly: settings.readOnly,
     // `--auth-secret <value>` or the environment, never both: an unset secret means "no
     // authentication", so a typo in the flag must not silently fall back to that (#36).
-    ...(authSecret !== undefined ? { authSecret } : {}),
-    ...(adminSecret !== undefined ? { adminSecret } : {}),
-    ...(viewer !== undefined ? { viewer } : {}),
-    ...(tokenKey !== undefined ? { tokenKey } : {}),
-    ...(oidc !== undefined ? { oidc } : {}),
-    ...(tokenTtlSeconds !== undefined ? { tokenTtlSeconds } : {}),
-    ...(revokedTokens !== undefined ? { revokedTokens } : {}),
-    ...(revokedPath !== undefined ? { revokedPath } : {}),
-    allowEnvMismatch: allowEnvMismatchFlag ?? false,
-    ...(mirror !== undefined ? { mirror } : {}),
-    ...(cors !== undefined ? { cors } : {}),
-    ...(journalRaw !== undefined ? { journal: journalRaw as "auto" | "git" | "file" | "none" } : {}),
-    ...(get("--journal-dir") === undefined ? {} : { journalDir: get("--journal-dir") as string }),
-    ...(get("--journal-repo") === undefined ? {} : { journalRepo: get("--journal-repo") as string }),
-    ...(journalCoalesceMs === undefined ? {} : { journalCoalesceMs }),
-    ...(get("--journal-author") === undefined ? {} : { journalAuthor: get("--journal-author") as string }),
-    ...(get("--journal-subject") === undefined ? {} : { journalSubject: get("--journal-subject") as string }),
-    ...(appName !== undefined ? { appName } : {}),
-    ...(registry !== undefined ? { registry } : {}),
-    ...(includeSelf !== undefined ? { includeSelf } : {}),
-    allowWrite: allowWriteFlag ?? false,
-    allowInsecure: allowInsecureFlag ?? false,
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    ...(concurrency === undefined ? {} : { concurrency }),
-    ...(limit === undefined ? {} : { limit }),
-    quiet: quietFlag ?? false,
+    ...(settings.authSecret !== undefined ? { authSecret: settings.authSecret } : {}),
+    ...(settings.adminSecret !== undefined ? { adminSecret: settings.adminSecret } : {}),
+    ...(settings.viewer !== undefined ? { viewer: settings.viewer } : {}),
+    ...(settings.tokenKey !== undefined ? { tokenKey: settings.tokenKey } : {}),
+    ...(settings.oidc !== undefined ? { oidc: settings.oidc } : {}),
+    ...(settings.tokenTtlSeconds !== undefined
+      ? { tokenTtlSeconds: settings.tokenTtlSeconds }
+      : {}),
+    ...(settings.revokedTokens !== undefined ? { revokedTokens: settings.revokedTokens } : {}),
+    ...(settings.revokedPath !== undefined ? { revokedPath: settings.revokedPath } : {}),
+    allowEnvMismatch: settings.allowEnvMismatch,
+    ...(settings.mirror !== undefined ? { mirror: settings.mirror } : {}),
+    ...(settings.cors !== undefined ? { cors: settings.cors } : {}),
+    ...(settings.journal !== undefined ? { journal: settings.journal } : {}),
+    ...(journalDir === undefined ? {} : { journalDir }),
+    ...(journalRepo === undefined ? {} : { journalRepo }),
+    ...(settings.journalCoalesceMs === undefined
+      ? {}
+      : { journalCoalesceMs: settings.journalCoalesceMs }),
+    ...(journalAuthor === undefined ? {} : { journalAuthor }),
+    ...(journalSubject === undefined ? {} : { journalSubject }),
+    ...(settings.appName !== undefined ? { appName: settings.appName } : {}),
+    ...(settings.registry !== undefined ? { registry: settings.registry } : {}),
+    ...(settings.includeSelf !== undefined ? { includeSelf: settings.includeSelf } : {}),
+    allowWrite: settings.allowWrite,
+    allowInsecure: settings.allowInsecure,
+    ...(settings.timeoutMs === undefined ? {} : { timeoutMs: settings.timeoutMs }),
+    ...(settings.concurrency === undefined ? {} : { concurrency: settings.concurrency }),
+    ...(settings.limit === undefined ? {} : { limit: settings.limit }),
+    quiet: settings.quiet,
   };
+}
+
+export function parseHubArgs(argv: string[]): HubOptions | string {
+  const core = parseHubCore(argv);
+  if (!core.ok) return core.error;
+  const journalSecrets = parseHubJournalAndSecrets(argv);
+  if (!journalSecrets.ok) return journalSecrets.error;
+  const viewer = parseHubViewer(
+    argv,
+    core.value.host,
+    core.value.port,
+    journalSecrets.value.adminSecret,
+  );
+  if (!viewer.ok) return viewer.error;
+  const auth = parseHubAuthSection(argv, journalSecrets.value.authSecret);
+  if (!auth.ok) return auth.error;
+  return assembleHubOptions(argv, {
+    ...core.value,
+    ...journalSecrets.value,
+    ...auth.value,
+    viewer: viewer.value.viewer,
+  });
 }
 
 export const HELP = `bluepencil hub ${SERVER_VERSION} — static site + notes API on one port.

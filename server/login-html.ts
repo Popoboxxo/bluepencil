@@ -96,7 +96,7 @@ export function renderLoginHtml(strings: AdminStrings, options: LoginPageOptions
   var VERIFIER = 'bp_oidc_verifier';
   var STATE = 'bp_oidc_state';
   var NONCE = 'bp_oidc_nonce';
-  var TOKEN = 'bp_oidc_token';
+  var TOKEN_KEY = 'bp_oidc_token';
   var EXPIRES = 'bp_oidc_expires';
   var statusNode = document.getElementById('oidc-status');
   var button = document.getElementById('oidc-start');
@@ -121,11 +121,11 @@ export function renderLoginHtml(strings: AdminStrings, options: LoginPageOptions
     try { sessionStorage.removeItem(key); } catch (e) { /* storage unavailable */ }
   }
   function token() {
-    var value = read(TOKEN);
+    var value = read(TOKEN_KEY);
     var expires = Number(read(EXPIRES) || 0);
     if (!value) return '';
     if (expires > 0 && Date.now() > expires - 30000) {
-      drop(TOKEN); drop(EXPIRES);
+      drop(TOKEN_KEY); drop(EXPIRES);
       return '';
     }
     return value;
@@ -229,7 +229,7 @@ export function renderLoginHtml(strings: AdminStrings, options: LoginPageOptions
       if (!response.ok || !payload.access_token) {
         throw new Error(payload.error_description || payload.error || ('token endpoint answered ' + response.status));
       }
-      store(TOKEN, payload.access_token);
+      store(TOKEN_KEY, payload.access_token);
       store(EXPIRES, String(Date.now() + (Number(payload.expires_in || 300) * 1000)));
       drop(VERIFIER); drop(STATE); drop(NONCE);
       say(T.oidcLoginSuccess || 'Signed in — opening Bluepencil…', 'ok');
