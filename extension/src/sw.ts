@@ -180,6 +180,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     void (async () => {
       try {
         const settings = await readSettings();
+        // Endpoint, credential and host grant survive a switch to a local store, and an open tab (or
+        // any script on an activated page) can still post relay requests: only the store says no.
+        if (settings.store !== "http") {
+          sendResponse(refuse("disallowed_target", "the hub store is not selected in the options"));
+          return;
+        }
         const policy = hubFetchPolicy(settings.endpoint);
         const validated = validateHubRequest(request, policy);
         if (!validated.ok) {

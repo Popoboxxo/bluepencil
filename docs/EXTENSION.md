@@ -136,7 +136,11 @@ element a `data-endpoint`; the element's HTTP adapter sends its requests through
 (below), which is what makes notes shared across devices and visible to the MCP server.
 
 The worker is the trust boundary for hub traffic, not the bridge. Any page script can post a relay
-request, so the worker enforces all of it: the request must target the configured endpoint's
+request, so the worker enforces all of it. It relays only while the hub store is selected: after a
+switch to a local store the saved URL, credential and host grant remain, but every relay request is
+refused, including those from tabs that were opened in hub mode. While the hub store is selected, a
+script on an activated page can use the relay with whatever access the credential has on the hub,
+notes from other sites included, without ever seeing the credential. The request must target the configured endpoint's
 **origin and base path** (every `{base}/admin` spelling is refused, including a percent-encoded
 one), the method must be `GET`, `POST` or `PATCH`, and only `accept`,
 `content-type`, `authorization` and `x-bluepencil-auth` are forwarded. A request that arrives with

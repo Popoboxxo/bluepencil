@@ -10,6 +10,10 @@
 - **Listing and UI copy no longer claim notes are shared across sites.** The default store keeps one
   note set per origin (since 0.12); the manifest description, options page, store listing, privacy
   policy and README now say so. No behaviour changed.
+- **The extension relays hub requests only while the hub store is selected.** After switching back to
+  a local store, scripts on an activated page could still reach the saved hub URL with the stored
+  credential. The service worker now refuses those requests; the privacy policy and
+  `docs/EXTENSION.md` state what page scripts can do while hub mode is on.
 - README: removed references to the *Turn on here* / *Turn off here* buttons and the non-existent
   "take it from the page" author option.
 
