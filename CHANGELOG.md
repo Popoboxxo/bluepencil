@@ -1,3 +1,32 @@
+## [0.17.5] - 2026-12-22
+
+### Changed
+
+- **Code-quality refactor across the handler, hub CLI, UI composer, federation backend and the
+  smoke scripts.** Large functions were split into small named helpers (flag parsing, viewer/OIDC/
+  CORS argument groups, form rendering, target resolution, aggregation); no runtime behaviour,
+  wire format or error message changed. The static import graph is cycle-free again: shared handler
+  types moved to `server/handler-types.ts` / `server/viewer-types.ts`, the loopback/surface helpers
+  to `server/http-shared.ts`, the MCP backend contract to `src/mcp/backend-types.ts`, the tool
+  response envelope to `src/mcp/tool-response.ts`, and the `NoteOrigin` alias to
+  `src/core/origin.ts` (all old imports re-exported unchanged).
+- **Type-level negative tests** for the removed voice API use conditional-type assertions instead of
+  `@ts-expect-error`; the test intent is unchanged.
+- **Secret-scan noise removed without losing coverage:** env-var name constants, sessionStorage keys
+  and test-fixture placeholders no longer trip the generic secret pattern; the webstore token URL is
+  a named constant. `npm run secret-scan` stays green.
+
+### Verified
+
+- Unit suite green (2,823 tests), TypeScript strict check clean, architecture scan cycle-free.
+- No runtime dependencies added; bundle-budget and public API unchanged.
+
+### Known gaps
+
+- Behaviour-neutral refactor: no new feature, no user-facing change. The remaining large files
+  (`server/hub.ts`, `server/handler.ts`, `src/ui/layer.ts`, `src/mcp/tools.ts`) are reduced but not
+  yet fully split into modules.
+
 ## [0.17.4] - 2026-12-05
 
 ### Fixed
