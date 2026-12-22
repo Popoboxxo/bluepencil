@@ -72,8 +72,8 @@ describe("AC-A21 — the CLI entry is headless", () => {
 
   it("runs demo through createStore, createMemoryAdapter and toMarkdown", () => {
     const source = readFileSync(join(ROOT, "src", "cli", "bin.ts"), "utf8");
-    const demo = source.slice(source.indexOf('case "demo"'));
-    const body = demo.slice(0, demo.indexOf('case "default"'));
+    const demo = source.slice(source.indexOf("async function demoCommand"));
+    const body = demo.slice(0, demo.indexOf("\n}"));
     expect(body).toContain("createStore({ adapter: createMemoryAdapter() })");
     expect(body).toContain("toMarkdown(");
     expect(body).not.toContain("createBlueprint");
