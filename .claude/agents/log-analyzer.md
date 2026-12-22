@@ -1,9 +1,8 @@
 ---
 name: log-analyzer
-version: 1.6.1
-description: 'Analyzes system and application logs: frequency clustering, severity
-  classification (RFC 5424), log-quality checks, baseline-vs-anomaly comparison, trace/metric
-  correlation, and structured findings with delegation routing.'
+version: 1.7.0
+description: 'Analyzes system/app logs: frequency clustering, severity, anomaly detection,
+  trace correlation.'
 hint: 'Log analysis: cluster errors, classify severity (RFC 5424), delegate findings
   as issues or tasks'
 prompt_mode: modern
@@ -15,7 +14,7 @@ tools:
 - WebSearch
 - WebFetch
 - TodoWrite
-generated-from: 1-generic/log-analyzer.md@1.6.1
+generated-from: 1-generic/log-analyzer.md@1.7.0
 model: claude-haiku-5-5
 ---
 
@@ -129,11 +128,13 @@ ARTIFACTS: <persisted report path, empty if returned inline>
 **Example:** `<original log line>`
 **Root-cause hypothesis:** <1–2 sentences>
 **Recommended next steps:** <concrete action>
-**Delegation:** feedback | developer | security-auditor | requirements | –
+**Delegation:** feedback | developer | application security | requirements | –
 ---
 **Summary:** total findings, highest severity, top-3 patterns
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
+
+Report shape: Rule `report-contract` — `> Status: WIP|ABGESCHLOSSEN` header, mandatory `## Nicht geprüft` section, `_(pending)_` markers until final.
 
 </output_contract>
 

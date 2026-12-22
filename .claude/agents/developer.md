@@ -1,10 +1,9 @@
 ---
 name: developer
-version: 2.0.4
-based-on: 1-generic/developer.md@4.9.0
-description: 'Developer-Agent für das agent-meta Meta-Repository. Erweitert den generischen
-  Developer um Framework-Wissen: Schichten-Architektur, Platzhalter-Lifecycle, Python-Modulstruktur,
-  Rollen-Anlegen-Prozess und Sync-Interface.'
+version: 2.0.5
+based-on: 1-generic/developer.md@4.9.1
+description: 'agent-meta-Developer: Schichten-Architektur, Platzhalter-Lifecycle,
+  Python-Module, Rollen-Anlegen.'
 hint: Feature-Implementierung und Bugfixes im agent-meta Framework (Python, Markdown,
   YAML)
 prompt_mode: modern
@@ -16,7 +15,7 @@ tools:
 - Glob
 - Grep
 - TodoWrite
-generated-from: 2-platform/agent-meta-developer.md@2.0.4
+generated-from: 2-platform/agent-meta-developer.md@2.0.5
 model: claude-sonnet-5-5
 ---
 
@@ -113,16 +112,17 @@ beim nächsten sync.py-Lauf. Daher:
 - Error handling: `new Error("message")` in commands; technical details via logging
 
 **Architecture:**
-src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts adapter.ts export/{markdown,json}.ts
-src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts
+src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts protocol-headers.ts adapter.ts session-strategy.ts origin.ts text.ts export/{markdown,json}.ts
+src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts note-set.ts legacy-assign.ts sessions.ts origin.ts
 src/adapters/ memory.ts local-storage.ts chrome-storage.ts file.ts http.ts transport.ts
              # transport.ts ist ein additiver Seam (registerHttpTransport); http.ts nutzt ihn,
              # der Default bleibt der eingebaute fetch - kein zweiter Transport-Pfad.
-src/ui/      layer.ts composer.ts panel.ts legend.ts modes.ts present.ts voice.ts keymap.ts styles.ts
+src/ui/      layer.ts layer-{notes,unit,settings,jump,presentation,teardown}.ts composer.ts panel.ts legend.ts modes.ts present.ts keymap.ts styles.ts
 src/element/ index.ts    src/embed/ attach.ts attributes.ts version.ts
 src/federation/ aggregate.ts backend.ts client.ts errors.ts ids.ts index.ts net-policy.ts registry.ts
 src/mcp/     server.ts tools.ts protocol.ts stdio.ts backend.ts options.ts
 server/      index.ts hub.ts handler.ts mcp.ts federator.ts journal.ts mint.ts mint-cli.ts tokens.ts
+             viewer.ts viewer-html.ts viewer-bookmarklet.ts launcher-html.ts oidc.ts login-html.ts (Viewer + OIDC-Login)
              credentials.ts (eine Credential-Wahrheit: credentialMode + acceptedCredentials)
              cors.ts (preflightResponse: eine OPTIONS-Implementierung fuer alle Tueren)
              presence.ts (in-memory, max. 1 Update/Minute, nie persistiert, nie mit Secret)
@@ -232,7 +232,7 @@ Delegation:
 - Write tests? → `tester`
 - Update docs? → `documenter`
 - Validate against REQs? → `validator`
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 

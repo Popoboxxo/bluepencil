@@ -3,7 +3,7 @@
 > Projektbeschreibung für Claude-Agenten. Diese Datei ist die **einzige Quelle**
 > für projektspezifischen Kontext — Agenten lesen sie, statt eigenen Kontext zu haben.
 >
-> Generiert von agent-meta v2.0.0-beta.9 — `2026-11-16`
+> Generiert von agent-meta v2.0.0-beta.18 — `2026-12-22`
 >
 > **Längenempfehlung:** 200–500 Zeilen optimal. Über 500 Zeilen → Detailwissen in
 > eigene Doku-Dateien (z.B. ARCHITECTURE.md, API.md) auslagern und manuell verlinken.
@@ -35,10 +35,10 @@ Hier kannst du eigene, projektspezifische Notizen eintragen. Dieser Bereich wird
 ```
 src/
   core/       # model, store, anchor, capture, protocol, adapter, export/{markdown,json} (UI-unabhaengig)
-  data/       # HEADLESS: schema (inkl. Validierung), bundle, canonical, merge, migrate, order (kein DOM)
-  cli/        # bluepencil inspect|validate|merge|export|import
+  data/       # HEADLESS: schema (inkl. Validierung), bundle, canonical, merge, migrate, order, note-set, legacy-assign, sessions, origin (kein DOM)
+  cli/        # bluepencil inspect|validate|notes|export|merge|import|mcp|token|demo
   adapters/   # memory, local-storage, chrome-storage, file, http + transport.ts (registerHttpTransport-Seam)
-  ui/         # layer, composer, panel, legend, modes, present, voice, keymap, styles.ts
+  ui/         # layer (+ layer-notes|unit|settings|jump|presentation|teardown), composer, panel, legend, modes, present, keymap, styles.ts
   i18n/       # en, de
   element/    # <bluepencil-notes> custom element
   embed/      # attach.js one-tag loader (attributes, version)
@@ -46,16 +46,17 @@ src/
   mcp/        # MCP server (server, tools, protocol, stdio, backend, options)
   index.ts    # oeffentliche API: init(), mount(), enable(), disable(), destroy()
 server/       # Referenz-Hub (HTTP + MCP door) und Federator
+              # viewer*.ts + launcher-html.ts (Viewer-Launcher), oidc.ts + login-html.ts (OIDC-Login),
               # credentials.ts (credentialMode/acceptedCredentials), cors.ts (preflightResponse),
               # presence.ts (in-memory Presence), admin*.ts (admin surface), tokens/mint/registry/journal
 extension/    # MV3-Chromium-Extension
   src/        # sw.ts, bridge.ts, connection.ts (Test-connection-Probe), handoff.ts, hub-fetch.ts,
               # page-relay.ts, storage-relay.ts, bootstrap.ts, detect.ts, options.ts, settings.ts
-examples/     # vanilla, attach, parity, presentation, round-trip, voice, federation
+examples/     # vanilla, attach, parity, presentation, round-trip, federation
 scripts/      # build.mjs, dev.mjs, size-guard.mjs, verify-sync.mjs, check-version-bump.mjs, *-smoke.mjs
 tests/        # unit (vitest), e2e (dependency-freier CDP-Harness, kein Playwright)
 spec/         # GENERIERTE reqmd-Spec aus docs/REQUIREMENTS.md (nicht handeditieren)
-docs/         # CONCEPT, REQUIREMENTS, ARCHITECTURE, PROTOCOL, RELEASING, DOCKER, EMBED, EXTENSION, ...
+docs/         # CONCEPT, REQUIREMENTS, ARCHITECTURE, PROTOCOL, RELEASING, DOCKER, EMBED, EXTENSION, VIEWER, OIDC, MCP, FEDERATION, ...
   plans/      # Feature-Plaene (spec-plan-workflow); archive/ fuer abgeschlossene Plaene
   specs/      # Feature-Spezifikationen (spec-plan-workflow)
   spikes/     # Zeitbox-Erkundungen (spec-plan-workflow, Namensmuster *-spike.md)
@@ -81,7 +82,7 @@ docker/       # entrypoint.sh + bin wrappers; Dockerfile + docker-compose.yml im
   /config und /health bleiben credential-frei, Notiz-Routen nie
 - Presence ist in-memory, max. 1 Update/Minute, nie persistiert und nie mit Secret
 - OPTIONS-Preflight kommt aus genau einer Implementierung (server/cors.ts preflightResponse)
-- Bundle-Budget ist knapp: IIFE 44.2/45 kB, Element 47.0/48 kB (min+gzip) - Feature-Zuwachs explizit begruenden
+- Bundle-Budget ist knapp: Core 40.7 kB (Budget 44.7), IIFE 44.4 kB (Budget 45.9), Element 47.6 kB (Budget 49.1), attach 4.1 kB (Limit 8 kB), min+gzip, Stand 2026-11-03 (scripts/size-guard.mjs) - Feature-Zuwachs explizit begruenden
 
 
 ## Code-Konventionen
@@ -119,8 +120,15 @@ Kategorien für Anforderungen (`docs/REQUIREMENTS.md`):
 - Adapter, Export & Bundles (FR-6.x, FR-7.x, FR-14.x)
 - Headless/CLI/MCP (FR-13.x, FR-15.x, FR-16.x)
 - Hub-Betrieb, Auth & Extension-Relay (FR-6.7, FR-6.10-6.16, FR-10.4, CSP connect-src)
+- Lifecycle, Permissions & Runtime (FR-8.x, FR-9.x, FR-12.x)
+- Presentation, Journal & Version (FR-4.x Praesentation, FR-18.x, FR-19.x, FR-20.x)
+- Integration, Attach-Loader & Live-Systeme (FR-13.x, FR-14.x, FR-17.x)
 
 
+
+## Commands
+
+commands/0-external/ < commands/1-generic/ < commands/2-platform/ (spätere gewinnt); Kollision überschreibt Projektdatei ohne Backup.
 
 ## Agenten-Konfiguration
 
@@ -130,7 +138,7 @@ Kategorien für Anforderungen (`docs/REQUIREMENTS.md`):
 
 > **AI ROUTING:** Claude -> CLAUDE.md | Opencode -> AGENTS.md
 
-Generiert von agent-meta v2.0.0-beta.9 — `2026-11-16`
+Generiert von agent-meta v2.0.0-beta.18 — `2026-12-22`
 DoD-Preset: **standard** | REQ-Traceability: false | Tests: true | Codebase-Overview: false | Security-Audit: false
 > **Einstiegspunkt:** Starte mit dem `orchestrator`-Agenten für alle Entwicklungsaufgaben — Ausnahmen siehe Abschnitt »Orchestrator — Universal Router«.
 <!-- agent-meta:managed-end -->

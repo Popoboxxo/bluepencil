@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Unit tests for the federation read aggregate (plan §6, FR-16.12, Rev. 4): source selection,
  * bounded fan-out, per-instance timeout, partial results, deterministic review order, id
  * qualification, limit/truncation and the all-fail contract (T17–T20, T25, T68, T74, T87).

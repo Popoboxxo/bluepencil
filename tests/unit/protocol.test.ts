@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Unit tests for the protocol helpers (docs/PROTOCOL.md §2/§3/§4/§6, FR-5.1/5.4/5.5).
  *
  * The last block covers the wire-protocol header names (CQ-02, AC-H04). Those live in

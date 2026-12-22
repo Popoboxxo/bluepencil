@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * The page-facing message vocabulary — what the bridge accepts and what the worker answers with.
  *
  * The page's `postMessage` channel is open to every script on the page, so the bridge has to tell

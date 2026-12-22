@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Settings validation — the extension's only untrusted input path.
  *
  * A stored settings blob can be anything: written by an older version, edited by hand in

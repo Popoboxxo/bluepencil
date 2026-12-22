@@ -27,10 +27,34 @@ Normativ nur bei aktiviertem Spec/Plan-Workflow.
 - Das Routing bleibt ausschließlich deklarativ in `config/role-defaults.yaml`
   (`quality_pipelines`/`reflection_pairs`); diese Rule nennt nur Stage-/Pair-IDs.
 
+## Review-Befunde und Phasen-Gate
+
+- **Jeder Befund bekommt eine stabile ID** `RVW-YYYY-MM-DD-NNN-<k>` (Format aus
+  `rules/1-generic/se-cascade-review-lifecycle.md`); die ID wird nicht neu erfunden.
+- **Ablage:** Der Befund steht im `**Review-Findings:**`-Feld des **Quell-Tasks**
+  (der Task, dessen Review ihn erzeugt hat) und verlinkt den **Ziel-Task**, in dem er
+  behoben wird: `<RVW-ID> <disposition> → <ziel-task>`. Dispositionen sind
+  `fixed`, `accepted` und `deferred`; `accepted` und `deferred` verlangen eine
+  Begründung in derselben Zeile.
+- **Writer-Erhalt:** `--update-plan-ledger` ändert ausschließlich Checkbox-Marker
+  sowie die `Status:`-Zeile samt `approved-by:`-Provenienz; der
+  `Review-Findings:`-Block überlebt den Rewrite byte-gleich. Der Writer prüft das
+  als Nachbedingung am **fertigen Dokument** (auch für `--status`) und verweigert
+  sonst den Schreibvorgang (`ledger-rewrite-changed-content`). Befunde werden
+  nicht manuell in einen zweiten Ort kopiert.
+- **Phasen-Gate:** Eine Phase schließt nur, wenn alle ihre Tasks `success` sind,
+  jede `**Verification:**`-Zeile beobachtet wurde (IC-5-Live-Verifikation) **und** kein
+  `deferred`-Befund offen ist. Phasen werden über ihre Kennung verglichen (`P1` ==
+  `P1 — Demo`, `Phase A` == `Phase A — Demo`). Ein Phasenabschluss mit
+  `deferred`-Befund ist ein `spec_plan_review_findings`-**ERROR**; eine `RVW`-ID ohne
+  zugehörigen Befund ist ein **WARNING** desselben Checks.
+
 ## Ledger
 
 - Der **Ledger ist die Plan-Datei selbst**: Checkboxen (`- [ ]` / `- [x]`) sind die
-  menschlich lesbare Sicht auf den Fortschritt.
+  menschlich lesbare Sicht auf den Fortschritt. Checkboxen in einem fenced
+  Code-Block sind Beispiele: sie werden weder gezählt noch gesetzt (Writer und
+  Parser lesen denselben Fence-Scan, `scripts/lib/plan_blocks.py`).
 - Zusätzlich wird der Task-Fortschritt an die bestehende Recovery-Infrastruktur
   gebunden: `CheckpointStore` (`scripts/lib/checkpoint.py`) über
   `barrier.checkpoint_ref` (z. B. `.meta-viz/checkpoints/...` — illustratives
@@ -47,6 +71,35 @@ Normativ nur bei aktiviertem Spec/Plan-Workflow.
 - **Kein neues Ledger-Format:** Checkbox-Zustand ist die menschliche Sicht, der
   Checkpoint die maschinenlesbare Recovery-Quelle. Nach einem Abbruch wird aus dem
   Checkpoint wieder aufgesetzt.
+- **Progress-Store ist Anzeige, keine Recovery:** `--progress-report [PLAN]` (read-only)
+  zeigt den Task-Fortschritt als Tabelle, `--progress-update` schreibt ein Event in
+  `<progress.dir>/runs/<scope>.json`. Der Store ist Anzeige/Projektion und keine
+  Recovery-Quelle (Recovery bleibt der Checkpoint, siehe oben); einen Default-Bucket gibt
+  es nicht: `--progress-update` verlangt `--session-id` oder `--plan`/`--plan-id`.
+  Der Report rendert zusätzlich read-only die Checkpoint-Sessions
+  (`<progress.checkpoint-dir>/<session>.json`, neueste zuerst) bzw. als Fallback
+  `<progress.dir>/current.md`; er schreibt nie.
+
+## Resume-Vorrang
+
+- Eine Welle endet mit `waiting` oder `final`; `waiting` ist **nicht** terminal. Der Turn
+  nennt offene Reports **und** den offenen Plan-Task (`plan_ref`, `task_id`, Orchestrator-Feld
+  `PLAN_RESUME`).
+- Der nächste Turn setzt **ausschließlich** über den bestehenden read-only Pfad auf:
+  `python3 scripts/sync.py --rehydrate` (`scripts/lib/rehydrate.py::rehydrate`) →
+  `find_resumable_session` → `next_task_ref`. Detailverhalten:
+  `rules/1-generic/session-recovery.md`.
+- Fortgesetzt wird genau an `next_task_ref`: **nie umsortieren, nie überspringen**. Ist
+  `next_task_ref` nicht eindeutig, wird nicht fortgesetzt (fail-closed, Meldung an
+  `main_chat`); gibt es keinen offenen Stand, wird „no unfinished session" gemeldet und die
+  Plan-Arbeit beginnt normal.
+- `final` mit offenen Checkboxen ist der Handback-Verstoß `final-with-open-ledger` und wird
+  als **ERROR** berichtet, nicht als Erfolg zusammengefasst.
+- Der Resume-Pfad schreibt nichts außer über die vorgesehenen Writer (`--checkpoint`,
+  `--update-plan-ledger`); der Resume-Kontext ändert nur den Wiedereinstieg, nie den Plan.
+  Die Turn-Mechanik (Feld `PLAN_RESUME`, Handback-Zustand) rendert
+  `agents/1-generic/orchestrator.md` §7a; normativ bleibt diese Rule — das Template ist die
+  Kurzfassung für den einzelnen Turn, keine zweite Semantik.
 
 ## Ownership und Barrieren
 
@@ -61,6 +114,11 @@ Normativ nur bei aktiviertem Spec/Plan-Workflow.
   (`checkpoint_from_barrier_entry`, Identität nur aus explizitem `plan_id`) und schließt
   über `ledger_path` den Plan-Ledger ab. **Nur** der G-08-Dispatcher-Backend
   (automatischer In-Harness-Dispatch) bleibt out-of-scope.
+
+## Scope-Lock
+
+- Vor dem Task-Abschluss: `scripts/check_plan_scope.py --plan <plan> --base origin/main` (vor Commit `--working-tree`) + `scripts/check_plan_refs.py --plans <plan> --ref origin/main`.
+- Datei ohne Plan-Deklaration = **Scope-Creep**: Task stoppen. Plan ohne Deklaration = Usage-Fehler (Exit 2).
 
 ## Worktree-Verbot (Adaption)
 

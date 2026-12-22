@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Export-surface hygiene (CQ-09, AC-H08).
  *
  * The audit found value exports that no module imports: `noUnusedLocals` does not flag an unused

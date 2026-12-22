@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * The shared text helpers of the server half (CQ-02, AC-H05).
  *
  * `errorText`/`oneLine` were private copies in six server modules and in the federation client.

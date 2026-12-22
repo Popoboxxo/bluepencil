@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Unit tests for the Markdown and JSON exports (FR-5.6, FR-7.1/7.2/7.3, NFR-10).
  *
  * The JSON half is an integration test against `src/data/bundle.ts` and `src/data/schema.ts`,

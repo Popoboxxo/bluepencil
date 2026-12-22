@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Review order (FR-4.6) and the one code-unit comparator (BP-07, AC-A17).
  *
  * The canonical bundle order and the review reads sort different things — origin/route first vs

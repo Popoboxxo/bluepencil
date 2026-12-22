@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Federation backend + tool semantics (PR 4; T23, T38–T40, T50–T52, T58–T61, T69, T71, T75–T77,
  * T83–T84, T88–T89).
  *

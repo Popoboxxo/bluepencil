@@ -1,0 +1,13 @@
+{
+  "runtime-gate-deny": {
+    "**": {
+      "edit": "deny",
+      "bash": "deny"
+    }
+  },
+  "_agent-meta": "agent-meta managed — do not edit manually",
+  "default-agent": {
+    "value": "orchestrator",
+    "prior": "orchestrator"
+  }
+}

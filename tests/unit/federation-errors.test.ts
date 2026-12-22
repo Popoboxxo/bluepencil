@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Unit tests for the federation error taxonomy (plan §6/§7, FR-16.10/NFR-22).
  *
  * The interesting parts are not "a class exists": they are the invariants every caller relies on —

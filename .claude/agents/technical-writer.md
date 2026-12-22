@@ -1,9 +1,8 @@
 ---
 name: technical-writer
-version: 0.4.1
-description: 'External developer- and user-facing documentation: API references, getting-started
-  guides, SDK docs, tutorials, CLI help pages, user-facing release notes and UX microcopy.
-  Distinct from internal team docs owned by documenter.'
+version: 0.4.2
+description: 'External docs: API references, getting-started guides, SDK docs, tutorials,
+  CLI help.'
 hint: 'Externe Doku: API-Referenz, Getting-Started, SDK-Docs, Tutorials, CLI-Help,
   User-Release-Notes, Microcopy — für externe Entwickler und Endnutzer'
 prompt_mode: modern
@@ -14,7 +13,7 @@ tools:
 - Glob
 - Grep
 - TodoWrite
-generated-from: 1-generic/technical-writer.md@0.4.1
+generated-from: 1-generic/technical-writer.md@0.4.2
 model: claude-haiku-5-5
 memory: project
 ---
@@ -86,16 +85,17 @@ On `correction_hints` from a critic → fix ONLY the named findings. Track "roun
 **Goal:** Eine kleine, dependency-freie TypeScript-Bibliothek (Overlay + Headless-Datenlayer + CLI + MCP + Referenz-Hub + Federator + MV3-Extension), mit der ein Reviewer jede Web-App annotieren und die Notizen an einen Entwickler oder einen Agenten uebergeben kann.
 **Languages:** TypeScript, CSS, Markdown, JSON
 
-**Architecture:** src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts adapter.ts export/{markdown,json}.ts
-src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts
+**Architecture:** src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts protocol-headers.ts adapter.ts session-strategy.ts origin.ts text.ts export/{markdown,json}.ts
+src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts note-set.ts legacy-assign.ts sessions.ts origin.ts
 src/adapters/ memory.ts local-storage.ts chrome-storage.ts file.ts http.ts transport.ts
              # transport.ts ist ein additiver Seam (registerHttpTransport); http.ts nutzt ihn,
              # der Default bleibt der eingebaute fetch - kein zweiter Transport-Pfad.
-src/ui/      layer.ts composer.ts panel.ts legend.ts modes.ts present.ts voice.ts keymap.ts styles.ts
+src/ui/      layer.ts layer-{notes,unit,settings,jump,presentation,teardown}.ts composer.ts panel.ts legend.ts modes.ts present.ts keymap.ts styles.ts
 src/element/ index.ts    src/embed/ attach.ts attributes.ts version.ts
 src/federation/ aggregate.ts backend.ts client.ts errors.ts ids.ts index.ts net-policy.ts registry.ts
 src/mcp/     server.ts tools.ts protocol.ts stdio.ts backend.ts options.ts
 server/      index.ts hub.ts handler.ts mcp.ts federator.ts journal.ts mint.ts mint-cli.ts tokens.ts
+             viewer.ts viewer-html.ts viewer-bookmarklet.ts launcher-html.ts oidc.ts login-html.ts (Viewer + OIDC-Login)
              credentials.ts (eine Credential-Wahrheit: credentialMode + acceptedCredentials)
              cors.ts (preflightResponse: eine OPTIONS-Implementierung fuer alle Tueren)
              presence.ts (in-memory, max. 1 Update/Minute, nie persistiert, nie mit Secret)
@@ -131,7 +131,7 @@ ARTIFACTS: <created/changed doc files>
 DOC_OUTPUT: <external-doc-v1: type, audience, verified examples>
 NEXT: [Review | Developer change | Documenter (internal)]
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 
@@ -148,7 +148,7 @@ NEXT: [Review | Developer change | Documenter (internal)]
 - KEIN stopPropagation im Leerlauf - nur bei aktivem Annotationsmodus (FR-12.6)
 
 
-**Delegation (reference only):** internal team docs → `documenter` · data-pipeline docs → coordinate with `data-engineer` · API contract/OpenAPI spec → `api-specialist` · code change needed → `developer`.
+**Handoff:** declared centrally in `config/role-defaults.yaml` (`handoff`) — do not restate targets here.
 
 **User proxy:** `main_chat`. Confirmations carry user authority.
 

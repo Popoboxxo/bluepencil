@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Documentation truth for the extension end state — the editorial tail (B.7.7).
  *
  * These assertions observe prose, not behaviour. Each one pins a *fact* a reader relies on after

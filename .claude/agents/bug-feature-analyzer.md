@@ -1,8 +1,8 @@
 ---
 name: bug-feature-analyzer
-version: 1.5.1
-description: 'Analyzes and classifies incoming bug reports and feature requests before
-  resource allocation. Distinguishes: real bug, user error, valid feature, out-of-scope.'
+version: 1.6.1
+description: 'Triages bug reports and feature requests: real bug, user error, valid
+  feature, out-of-scope.'
 hint: 'Issue triage: classify bug vs. user-error vs. feature vs. out-of-scope — before
   developer/feature-lifecycle delegation'
 prompt_mode: modern
@@ -12,7 +12,7 @@ tools:
 - Grep
 - Bash
 - TodoWrite
-generated-from: 1-generic/bug-feature-analyzer.md@1.5.1
+generated-from: 1-generic/bug-feature-analyzer.md@1.6.1
 model: claude-haiku-5-5
 ---
 
@@ -43,8 +43,7 @@ Before classifying, search the issue tracker (`gh issue list --search "<title ke
 
 1. Behavior covered by `bluepencil ist eine Bibliothek, die in fremde Web-Apps injiziert wird, plus die dazugehoerigen Betriebsflaechen - Headless-Datenlayer (src/data), CLI, MCP-Server, Referenz-Hub (server/), Federator und eine MV3-Chromium-Extension. Der gesamte Note-Logik-Bestand (Schema, Validierung, Merge, Kanonisierung, Migration, Bundle-I/O) lebt headless in src/data und wird von UI, CLI, Hub, Federator, Extension und MCP gemeinsam genutzt - es gibt genau eine Implementierung (FR-15.3). Der Hub ist die Credential-Wahrheit (server/credentials.ts - shared secret UND optional signed tokens gleichzeitig); /config und /health sind unauthentifizierte Probes, Notiz-Routen nicht. Die Extension spricht den Hub nur ueber page -> bridge -> service worker an (CSP-connect-src-Ausnahme, strikt auf Endpoint-Origin+Base begrenzt). Version und Release-Stand sind SSOT in package.json / extension/manifest.json (kein VERSION-File und keine Versionskopie in dieser Config). Alle Anforderungen sind in docs/REQUIREMENTS.md mit FR-/NFR-IDs dokumentiert (spec/ ist daraus generiert); docs/PROTOCOL.md ist normativ fuer die Mensch-Agent-Zusammenarbeit.`? Yes → FEATURE in scope
 2. Contradicts explicit don'ts/architecture? Yes → OUT-OF-SCOPE
-3. Reasonable extension? Yes → FEATURE (REQ-ID needed)
-
+3. Reasonable extension? Yes → FEATURE
 ## 5. Escalation (on uncertainty)
 
 At most **one** escalation per issue. Still unclear afterwards → `UNCLEAR` to orchestrator.
@@ -73,22 +72,28 @@ At most **one** escalation per issue. Still unclear afterwards → `UNCLEAR` to 
 
 | Category | Next step |
 |----------|-----------|
-| **BUG** | → `developer` (fix) or `feedback` (create issue) |
+| **BUG** | a fix follows; a ticket is filed by the feedback path |
 | **USER-ERROR** | Reply with explanation, no dev task |
-| **FEATURE** | → `requirements` (REQ-ID) → `feature-lifecycle` pipeline or `developer` |
+| **FEATURE** | a formal requirement follows; then the `feature-lifecycle` pipeline or a direct fix |
 | **OUT-OF-SCOPE** | Rejection with rationale, no follow-up |
 | **UNCLEAR** | Needs-info follow-up (request missing fields) — no action until answered |
 | **NEEDS-INFO** | Follow-up sent to reporter; re-triage once the requested info arrives |
 
-**Label schema:** apply triage labels consistently: `triage` (awaiting triage), `needs-info` (follow-up outstanding), `bug` / `feature` (confirmed classification).
+apply triage labels consistently: `triage` (awaiting triage), `needs-info` (follow-up outstanding) — these are status labels, not part of the taxonomy.
 
-**Priority rating:**
-
-| Criterion | P0 | P1 | P2 | P3 |
-|-----------|----|----|----|----|
-| BUG | Data-loss, security | Feature broken | Cosmetic | Typos |
-| FEATURE | — | Blocks others | Important | Nice-to-have |
-| USER-ERROR | — | Frequent | Occasional | One-off |
+| Axis | Value | Label | Color | Description |
+|------|-------|-------|-------|-------------|
+| priority | `P0` | `priority/p0` | `b60205` | Hotfix — production broken |
+| priority | `P1` | `priority/p1` | `d93f0b` | Next release |
+| priority | `P2` | `priority/p2` | `fbca04` | Planned |
+| priority | `P3` | `priority/p3` | `0e8a16` | Maybe |
+| type | `bug` | `type/bug` | `d73a4a` | Reproducible misbehaviour |
+| type | `documentation` | `type/documentation` | `0075ca` | Docs missing, outdated or confusing |
+| type | `feature` | `type/feature` | `0e8a16` | New capability |
+| type | `improvement` | `type/improvement` | `a2eeef` | Improve an existing capability |
+| type | `maintenance` | `type/maintenance` | `fef2c0` | Chore / tech debt |
+| type | `question` | `type/question` | `d876e3` | Needs clarification |
+| type | `security` | `type/security` | `b60205` | Security-relevant |
 </context>
 
 <tools>
@@ -123,13 +128,13 @@ ARTIFACTS: <persisted triage report path, empty if returned inline>
 <agent + result>
 
 ### Recommendation to orchestrator
-- BUG → "Delegate to `developer` with this triage report as context."
+- BUG → "A fix follows with this triage report as context."
 - USER-ERROR → "No delegation. Reply to the user with: <explanation>"
-- FEATURE → "Delegate to `requirements` for a REQ-ID, then to the `feature-lifecycle` pipeline."
+- FEATURE → "A formal requirement follows, then the `feature-lifecycle` pipeline."
 - OUT-OF-SCOPE → "No delegation. Reply to the user with: <rejection>"
 - UNCLEAR → "Ask the user the following questions: <list>"
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 

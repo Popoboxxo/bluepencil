@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Tab binding (SEC-15, B.5): which tab a worker message may act on, and that it is exactly one.
  *
  * Two properties are observed here, both pure:

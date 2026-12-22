@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Documentation truth — K (AC-K01–K04, K06), plus the tail blocks
  * E (AC-E06), G (AC-G06) and J (AC-J07).
  *

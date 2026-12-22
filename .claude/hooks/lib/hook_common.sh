@@ -1,8 +1,8 @@
 #!/bin/bash
 # lib: hook_common
-# version: 1.9.0
+# version: 1.17.1
 # description: Shared helper functions sourced by other hook scripts (issue #601 dedup)
-# changelog: v1.9.0: issue #1151 (audit G1) -- hook_known_tool_name matches the documented tools table (adds EndConversation, ListAgents, ListMcpResourcesTool, LSP, PowerShell, ReadMcpResourceTool, ReportFindings, SendFeedback, ShareOnboardingGuide, WaitForMcpServers, Workflow; F6-02); hook_shell_scan_py emits the body of every $(...)/backtick substitution outside single quotes -- double-quoted ones included -- as extra statements (command_substitutions, nesting capped at 32 and failing closed beyond, F6-03) and offers split_shell_statements_with_ops (the operator that ended each statement, for cd tracking, F6-07); v1.8.1: hook_known_tool_name also knows SubagentHandback (subagent report channel; blocking it lost every subagent result); v1.8.0: hook_known_tool_name also knows ToolSearch and the other current built-ins (ToolSearch, TaskCreate, TaskUpdate, TaskList, TaskGet, Monitor, ScheduleWakeup, CronCreate, CronDelete, CronList, EnterPlanMode, PushNotification, RemoteTrigger, SendUserFile, Artifact, ArtifactComments, ArtifactData) — the closed allow-list blocked the whole task/cron/artifact surface, #1078; EnterWorktree/ExitWorktree stay blocked on purpose; v1.7.0: hook_shell_scan_py — is_fork_bomb ends a function body at the depth-matching '}' inside the 512-character window instead of the first unquoted one, so bombs with a brace or ${...} before the self-call are detected (#1050); an exhausted window still fails closed; v1.6.0: hook_known_tool_name knows Agent, SendMessage and the other current built-ins (Agent replaced Task, so the closed allow-list blocked all delegation); EnterWorktree/ExitWorktree stay blocked on purpose (no-worktree-isolation); v1.5.0: hook_shell_scan_py — the fork-bomb detector reads a function name exactly at any length (the 64-character cap is gone; the reverse scans of two '()' pairs cannot overlap, so it stays linear) and fails closed when a body has no unquoted '}' in its first 512 characters, blocking the candidate instead of skipping it (deliberate false-alarm class: long inline function bodies); the body still ends at the first unquoted '}' without brace nesting — known gap, documented in `rules/1-generic/branch-guard.md` (#943 follow-up); v1.4.0: hook_shell_resolver_py — one command-word resolver (wrapper grammar with positional arity, transparent '--', `case … in` arms, function bodies, subshells/groups, leading keywords) shared by the fail-closed guards instead of a per-hook copy; repo-containment-impl.sh uses it so its write-target detector resolves the same command word orchestrator-guard-impl.sh does (its inline copy is unchanged here, see the emitter's adoption note); v1.3.1: hook_shell_scan_py now keeps its quote state in sync for ANSI-C ($'...') and locale ($"...") quoting (review finding F1), stops tracking a heredoc delimiter it cannot resolve so the body is over-scanned instead of hiding the rest of the command (F2, deliberate divergence from bash: bash does not expand the delimiter either, but an unknown delimiter must not license skipping input), and cuts a trailing '#' comment from the cleaned code as well as from the statement stream (F4); v1.3.0: hook_shell_scan_py — one quote/heredoc-aware shell statement splitter plus the linear-time fork-bomb detector, shared by both fail-closed guards (#943 (a)/(c)/(j), #944 SR-B-16); hook_is_meta_submodule_dir — the project-root walk-ups skip a nested .agent-meta checkout's own .meta-config/ when an enclosing project has one (#943 (l)); v1.2.0: hook_known_tool_name is the single allow-list both fail-closed guards use before classifying a payload — an empty, non-string or unrecognized tool_name now blocks instead of falling through their `*) exit 0` allow branch (review finding M2, #954 follow-up), and the header names the three guards that source this lib and verify the interpreter; v1.1.0: hook_protected_branches + hook_push_arg_parser_py — the protected-branch set and the git-push flag/short-cluster walk of dod-push-check.sh live here once instead of being built twice (#949), hook_json_usable detects an interpreter that exits 0 with garbage, exits non-zero or is missing — the probe sentinel now lives in the payload and its fallback default is distinct, so a failing interpreter can no longer look usable (#954); v1.0.1: hook_json_get no longer returns "" for a present field whose value holds a lone surrogate or whose payload holds invalid UTF-8 (W2-B1 R2-2)
+# changelog: v1.17.1: unknown-tool classification pinned as a deliberate, documented fail-open -- hook_norm_event maps an unrecognized tool_name to tool_kind "read" (the normalizer never blocks; the fail-closed allowlist stays in hook_known_tool_name), comment + test only, no behavior change; v1.17.0: #1594 -- hook_audit_log_append hardens the log BEFORE the first byte (umask 077 + chmod 600, previously appended with the caller's umask and chmod'ed afterwards, so the first line sat world-readable), and its rotation is serialized on `<logfile>.lock` via flock with a unique mktemp temp name instead of the fixed `<logfile>.tmp`, so a concurrent append is no longer dropped by the tail+rename step and two rotations can no longer clobber each other; without flock the step keeps the unique temp name and atomic rename but stays unsynchronized (documented). v1.16.0: review findings -- hook_project_root is the ONE project-root resolution (AM_PROJECT_DIR, payload-cwd walk-up, deployment layout) shared by subagent-lifecycle, pre-compact-checkpoint and config-change-guard instead of three copies, with a dirname fixed-point break so a relative cwd (".") outside a project can no longer loop forever; v1.15.0: issue #1528 -- hook kernel migration steps 2+3: hook_norm_event emits the provider-neutral NormEvent JSON (tool_kind, path, command, cwd, project_dir from adapter-owned AM_PROJECT_DIR, agent_id, declared_agent, identity_source, event) and hook_decision_exit is the ONE Decision(allow|deny|ask)-to-Claude-exit-protocol mapper (ask is the permissionDecision JSON variant, not a second block protocol); no provider name and no provider variable is read here (AM_PROJECT_DIR is the whole contract); v1.14.0: issue #1393 -- hook_redact_secrets masks Authorization headers header-aware and per line: Bearer keeps its scheme (Authorization: Bearer ***), Basic/Digest/Negotiate/NTLM consume scheme AND credential (Authorization: ***) instead of leaking the credential half, an empty or already masked value is left byte-identical (idempotent, no double-masking), and the generic key=value rule gained a negative lookahead against values starting with bearer/*** as defence in depth; no shared Python redaction module exists in this checkout, so the header-aware logic lives only here; v1.13.0: issue #1263b -- hook fallback for providers without the native `supports-permission-deny` capability: hook_mcp_tool_denied consults the synced <lib>/mcp-deny.json deny manifest (same source as permissions.deny) and the mcp__<server>__<tool> branch of hook_known_tool_name refuses a listed tool with a clear stderr reason, so the two fail-closed guards block it with exit 2; missing/empty manifest fails open (convention boundary), no python required and no provider name consulted; v1.12.0: issue #1238a -- move the three executable Python heredocs into flat hook_shell_scan.py, hook_shell_resolver.py and hook_push_arg_parser.py modules; shell emitters keep byte-identical source output and fail closed when Python or a deployed module is unavailable; v1.11.0: issue #1251 -- expose and export exactly AM_PROJECT_DIR as the adapter-owned project anchor; no root resolution or provider-specific fallback in this library; v1.10.0: issues #1169/#1238 -- hook_json_get_many reads several payload fields in ONE interpreter start via the importable hook_json_many.py module (NUL-terminated fields + `ok` trailer; parse errors and NUL in a requested value fail the whole call); v1.9.0: issue #1151 (audit G1) -- hook_known_tool_name matches the documented tools table (adds EndConversation, ListAgents, ListMcpResourcesTool, LSP, PowerShell, ReadMcpResourceTool, ReportFindings, SendFeedback, ShareOnboardingGuide, WaitForMcpServers, Workflow; F6-02); hook_shell_scan_py emits the body of every $(...)/backtick substitution outside single quotes -- double-quoted ones included -- as extra statements (command_substitutions, nesting capped at 32 and failing closed beyond, F6-03) and offers split_shell_statements_with_ops (the operator that ended each statement, for cd tracking, F6-07); v1.8.1: hook_known_tool_name also knows SubagentHandback (subagent report channel; blocking it lost every subagent result); v1.8.0: hook_known_tool_name also knows ToolSearch and the other current built-ins (ToolSearch, TaskCreate, TaskUpdate, TaskList, TaskGet, Monitor, ScheduleWakeup, CronCreate, CronDelete, CronList, EnterPlanMode, PushNotification, RemoteTrigger, SendUserFile, Artifact, ArtifactComments, ArtifactData) — the closed allow-list blocked the whole task/cron/artifact surface, #1078; EnterWorktree/ExitWorktree stay blocked on purpose; v1.7.0: hook_shell_scan_py — is_fork_bomb ends a function body at the depth-matching '}' inside the 512-character window instead of the first unquoted one, so bombs with a brace or ${...} before the self-call are detected (#1050); an exhausted window still fails closed; v1.6.0: hook_known_tool_name knows Agent, SendMessage and the other current built-ins (Agent replaced Task, so the closed allow-list blocked all delegation); EnterWorktree/ExitWorktree stay blocked on purpose (no-worktree-isolation); v1.5.0: hook_shell_scan_py — the fork-bomb detector reads a function name exactly at any length (the 64-character cap is gone; the reverse scans of two '()' pairs cannot overlap, so it stays linear) and fails closed when a body has no unquoted '}' in its first 512 characters, blocking the candidate instead of skipping it (deliberate false-alarm class: long inline function bodies); the body still ends at the first unquoted '}' without brace nesting — known gap, documented in `rules/1-generic/branch-guard.md` (#943 follow-up); v1.4.0: hook_shell_resolver_py — one command-word resolver (wrapper grammar with positional arity, transparent '--', `case … in` arms, function bodies, subshells/groups, leading keywords) shared by the fail-closed guards instead of a per-hook copy; repo-containment-impl.sh uses it so its write-target detector resolves the same command word orchestrator-guard-impl.sh does (its inline copy is unchanged here, see the emitter's adoption note); v1.3.1: hook_shell_scan_py now keeps its quote state in sync for ANSI-C ($'...') and locale ($"...") quoting (review finding F1), stops tracking a heredoc delimiter it cannot resolve so the body is over-scanned instead of hiding the rest of the command (F2, deliberate divergence from bash: bash does not expand the delimiter either, but an unknown delimiter must not license skipping input), and cuts a trailing '#' comment from the cleaned code as well as from the statement stream (F4); v1.3.0: hook_shell_scan_py — one quote/heredoc-aware shell statement splitter plus the linear-time fork-bomb detector, shared by both fail-closed guards (#943 (a)/(c)/(j), #944 SR-B-16); hook_is_meta_submodule_dir — the project-root walk-ups skip a nested .agent-meta checkout's own .meta-config/ when an enclosing project has one (#943 (l)); v1.2.0: hook_known_tool_name is the single allow-list both fail-closed guards use before classifying a payload — an empty, non-string or unrecognized tool_name now blocks instead of falling through their `*) exit 0` allow branch (review finding M2, #954 follow-up), and the header names the three guards that source this lib and verify the interpreter; v1.1.0: hook_protected_branches + hook_push_arg_parser_py — the protected-branch set and the git-push flag/short-cluster walk of dod-push-check.sh live here once instead of being built twice (#949), hook_json_usable detects an interpreter that exits 0 with garbage, exits non-zero or is missing — the probe sentinel now lives in the payload and its fallback default is distinct, so a failing interpreter can no longer look usable (#954); v1.0.1: hook_json_get no longer returns "" for a present field whose value holds a lone surrogate or whose payload holds invalid UTF-8 (W2-B1 R2-2)
 #
 # NOT a hook itself — no `event`/`matcher` header, sync.py never registers it
 # in settings.json. Deployed verbatim to <hooks_dir>/lib/hook_common.sh
@@ -13,19 +13,27 @@
 #   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 #   source "$SCRIPT_DIR/lib/hook_common.sh"
 #
-# Security-boundary hooks (orchestrator-guard-impl.sh,
+# Fail-closed hooks (orchestrator-guard-impl.sh,
 # repo-containment-impl.sh, dod-push-check.sh) treat a failed `source` (this
 # file missing/unreadable) as fail-closed, not fail-open — see the sourcing
 # snippet at the top of each of those scripts. All three additionally call
 # hook_json_usable() before trusting any field, so a python3/python that is
 # missing, exits non-zero or exits 0 while printing garbage also fails closed.
-# Non-security hooks may fail open on a missing lib, matching their prior
+# Hooks outside that set may fail open on a missing lib, matching their prior
 # fail-open behavior on a missing python3 (issue #595 only hardens the hooks
-# that are actual security controls, not every hook that happens to use
+# that are fail-closed guards, not every hook that happens to use
 # python3).
 #
 # Every function here is stdlib-only (python3/python, common POSIX
 # utilities) — no new external dependency for consumer projects.
+
+# --- Adapter-owned project directory --------------------------------------
+
+# Provider adapters set AM_PROJECT_DIR before invoking a hook. This library
+# only makes that single contract variable available to child processes; it
+# never derives a root from the payload, cwd or a provider-specific variable.
+AM_PROJECT_DIR="${AM_PROJECT_DIR:-}"
+export AM_PROJECT_DIR
 
 # --- Python interpreter resolution -------------------------------------
 
@@ -109,6 +117,26 @@ else:
 " "$path" "$default" 2>/dev/null || printf '%s' "$default"
 }
 
+# hook_json_get_many <json-string> <dotted.path>...
+# Read EVERY requested field in a SINGLE interpreter start (issue #1169).
+# The Python core lives in hook_json_many.py next to this file (#1238): this
+# function is only a thin shim and keeps the shared hook_python_bin resolution.
+# stdout: one NUL-terminated field per path in argument order, then an `ok`
+# trailer; rc 1 and NO output on a parse error or a NUL inside a requested
+# value, so the caller can tell "no JSON" from "field missing" and fail closed.
+# No `eval`/`mapfile`/namerefs: bash 3.2 consumes the fields with
+# `IFS= read -r -d ''` in the caller (SPEC-HOOK-SINGLE-PARSE §2.2).
+hook_json_get_many() {
+  local json="$1" py module_dir
+  shift
+  py="$(hook_python_bin)"
+  if [ -z "$py" ] || [ "$#" -eq 0 ]; then
+    return 1
+  fi
+  module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  printf '%s' "$json" | "$py" "$module_dir/hook_json_many.py" "$@" 2>/dev/null
+}
+
 # hook_json_usable
 # Returns 0 only when hook_json_get round-trips a sentinel through a real
 # JSON parse. A python3/python on PATH that EXITS 0 but prints garbage (a
@@ -128,6 +156,49 @@ else:
 hook_json_usable() {
   [ "$(hook_json_get '{"__hook_json_probe__": "hook-json-ok"}' \
         '__hook_json_probe__' 'hook-json-bad')" = "hook-json-ok" ]
+}
+
+# hook_mcp_deny_manifest_path
+# Prints the absolute path of the hook deny manifest. sync_mcp_deny() writes
+# it to <hooks_dir>/lib/mcp-deny.json, i.e. right next to this file, for
+# providers WITHOUT the native `supports-permission-deny` capability
+# (scripts/lib/mcp_deny.py, issue #1263b). Resolving it from this file's own
+# location keeps the lookup provider-agnostic: no project-root walk-up, no
+# provider name, no payload field.
+hook_mcp_deny_manifest_path() {
+  local module_dir
+  module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  printf '%s/%s' "$module_dir" "mcp-deny.json"
+}
+
+# hook_mcp_tool_denied <tool_name>
+# Returns 0 (DENIED) when <tool_name> is listed in the synced deny manifest,
+# 1 otherwise. Both surfaces — native `permissions.deny` and this manifest —
+# are fed by lib/mcp_deny.py::build_mcp_deny_rules from ONE source
+# (config/plugin-catalog.yaml `tools.blocked`), so the hook is a transport,
+# never a second deny list.
+#
+# Match semantics: the EXACT quoted `mcp__<server>__<tool>` token, so
+# `mcp__srv__read` never matches `mcp__srv__read_secret`. Only the
+# `mcp__<server>__<tool>` namespace is looked at; built-ins are untouched.
+#
+# Fail-open by design (convention boundary, NOT a security boundary): a
+# missing, unreadable or empty manifest (no blocked tools) allows the call.
+# No python interpreter is required and no provider name is consulted. The
+# reason goes to stderr because only stderr reaches the model on exit 2.
+hook_mcp_tool_denied() {
+  local tool="${1:-}" manifest
+  case "$tool" in
+    mcp__?*__?*) ;;
+    *) return 1 ;;
+  esac
+  manifest="$(hook_mcp_deny_manifest_path)"
+  [ -r "$manifest" ] || return 1
+  grep -qF "\"$tool\"" "$manifest" 2>/dev/null || return 1
+  printf '%s\n' \
+    "MCP_GUARD: '$tool' is on the blocked MCP tool list (config/plugin-catalog.yaml tools.blocked, issue #1263)." \
+    "Call refused by the hook fallback for providers without native permission deny." >&2
+  return 0
 }
 
 # hook_known_tool_name <tool_name>
@@ -154,7 +225,9 @@ hook_json_usable() {
 #     ArtifactData) and ToolSearch (#1078),
 #   * Claude Code's MCP namespace `mcp__<server>__<tool>`: open-ended by
 #     design and never classified as a write tool by either guard, so
-#     blocking it would break every MCP call without protecting anything.
+#     blocking it wholesale would break every MCP call without protecting
+#     anything. The single exception is a tool listed in the synced hook deny
+#     manifest (hook_mcp_tool_denied, issue #1263b).
 # Raw provider-native tool names (Antigravity's `write_to_file`,
 # `run_command`, ...) are deliberately NOT listed: hooks only ever see the
 # normalized Claude names because antigravity-json-adapter.sh translates
@@ -168,8 +241,16 @@ hook_json_usable() {
 # intended fail-closed direction, not an accident.
 hook_known_tool_name() {
   case "$1" in
-    # Claude Code's open-ended MCP namespace (mcp__server__tool).
-    mcp__?*__?*) return 0 ;;
+    # Claude Code's open-ended MCP namespace (mcp__server__tool). Normally a
+    # pass-through, but a tool listed in the synced hook deny manifest is
+    # refused here: this is the ONE checkpoint both fail-closed guards (and
+    # artifact-path-guard.sh) call for every PreToolUse payload, so the
+    # fallback needs no per-provider wiring. issue #1263b.
+    mcp__?*__?*)
+      if hook_mcp_tool_denied "$1"; then
+        return 1
+      fi
+      return 0 ;;
     # Claude Code built-ins. Write/Edit/Bash are intercepted by both guards;
     # the others pass through untouched, but must still be identifiable.
     # Agent is the delegation tool (it replaced Task, which stays listed for
@@ -197,17 +278,31 @@ hook_known_tool_name() {
 # hook_redact_secrets <text>
 # Best-effort masking of common credential shapes in a raw string before it
 # is written anywhere persistent (e.g. an audit log): URL-embedded
-# basic-auth (scheme://user:pass@host), "Authorization: Bearer <token>",
-# key=value / key: value pairs for common credential key names, common CLI
+# basic-auth (scheme://user:pass@host), Authorization headers, key=value /
+# key: value pairs for common credential key names, common CLI
 # --token/--password flags, and a handful of well-known token prefixes
 # (GitHub PATs, Slack, AWS access keys).
 #
 # NOT an exhaustive secret scanner (that is a different, much larger class
 # of tool) — this closes the specific gap of a raw shell command containing
 # an obvious credential ending up verbatim in a plaintext, previously
-# world-readable audit log (issue #596). Order matters: the specific
-# Bearer-token pattern runs before the generic key=value pattern so
-# "Authorization: Bearer xyz" doesn't leak "xyz" via a partial first match.
+# world-readable audit log (issue #596).
+#
+# Authorization headers are handled header-aware, one line at a time
+# (issue #1393):
+#   * "Bearer <cred>" keeps its scheme — "Authorization: Bearer ***" — so the
+#     header stays recognisable;
+#   * Basic|Digest|Negotiate|NTLM consume scheme AND credential —
+#     "Authorization: ***" — because masking only the first token leaked the
+#     credential half of "Basic dXNlcjpwYXNz";
+#   * an empty value or an already masked "***" is left byte-identical, so the
+#     function is idempotent (no double-masking on a second run).
+# There is no shared Python redaction module in this checkout
+# (scripts/lib/redaction.py does not exist); keeping a single header-aware
+# implementation here avoids a second, drifting code path. The generic
+# key=value rule carries a negative lookahead so it cannot re-mask a value
+# starting with "bearer" or "***" (defence in depth for Bearer outside an
+# "Authorization:" prefix).
 hook_redact_secrets() {
   local text="$1"
   local py
@@ -223,14 +318,54 @@ import re, sys
 
 s = sys.stdin.read()
 
+# Authorization headers, header-aware and per line (issue #1393). No shared
+# Python redaction module exists in this checkout, so this is the single
+# consistent implementation:
+#   empty / already '***'                     -> unchanged (idempotent)
+#   'Bearer <cred>' (any case, cred may be ***) -> 'Authorization: Bearer ***'
+#   'Basic|Digest|Negotiate|NTLM <cred>'      -> 'Authorization: ***'
+#   any other non-empty value                 -> 'Authorization: ***'
+_BEARER = re.compile(r'(?i)^bearer(\s|\Z)')
+_AUTH = re.compile(r'(?i)(\bauthorization\s*:\s*)(.*)\Z')
+
+
+def _mask_authorization(line):
+    m = _AUTH.search(line)
+    if not m:
+        return line
+    prefix = m.group(1)
+    value = m.group(2).strip()
+    if not value or value == '***':
+        return line
+    if _BEARER.match(value):
+        return prefix + 'Bearer ***'
+    # Basic/Digest/Negotiate/NTLM (and any other non-empty value): scheme AND
+    # credential are consumed. Masking only the first token would leave the
+    # credential half of 'Basic dXNlcjpwYXNz' in the log.
+    return prefix + '***'
+
+
+_masked = []
+for _line in s.splitlines(keepends=True):
+    _body = _line
+    _ending = ''
+    for _e in ('\r\n', '\n', '\r'):
+        if _body.endswith(_e):
+            _ending = _e
+            _body = _body[:-len(_e)]
+            break
+    _masked.append(_mask_authorization(_body) + _ending)
+s = ''.join(_masked)
+
 patterns = [
     # URL-embedded basic-auth credentials: scheme://user:pass@host
     (re.compile(r'([a-zA-Z][a-zA-Z0-9+.\-]*://)([^/\s:@]+):([^/\s@]+)@'), r'\1***:***@'),
-    # Authorization: Bearer <token>
-    (re.compile(r'(?i)\bauthorization\s*:\s*bearer\s+\S+'), 'Authorization: Bearer ***'),
+    # bare 'bearer <token>' without an Authorization prefix
     (re.compile(r'(?i)\bbearer\s+[A-Za-z0-9\-_.=]{6,}'), 'Bearer ***'),
-    # key=value / key: value pairs for common credential key names
-    (re.compile(r'(?i)\b(token|api[_-]?key|apikey|secret|password|passwd|pwd|auth|authorization)\b(\s*[:=]\s*)(\S+)'),
+    # key=value / key: value pairs for common credential key names. The
+    # negative lookahead keeps this from re-masking an already handled
+    # Authorization value ('Bearer', '***') -- defence in depth (#1393).
+    (re.compile(r'(?i)\b(token|api[_-]?key|apikey|secret|password|passwd|pwd|auth|authorization)\b(\s*[:=]\s*)(?!(?:bearer\b|\*\*\*))(\S+)'),
      r'\1\2***'),
     # --token <value> / --password <value> style (space-separated)
     (re.compile(r'(?i)(--?(?:token|password|passwd|secret|api-key|apikey)\s+)(\S+)'), r'\1***'),
@@ -248,15 +383,60 @@ sys.stdout.write(s)
 # --- Audit log append: redaction + permission hardening + rotation -------
 # (issues #596/#597)
 
+# _hook_audit_log_write <logfile> <redacted-line> <max> <keep>
+# One append + rotation step. Runs while hook_audit_log_append holds the lock
+# (when `flock` is available); best-effort, never fails the caller.
+_hook_audit_log_write() {
+  local logfile="$1" redacted="$2" max="$3" keep="$4"
+  local lines tmp
+
+  # Harden BEFORE the first byte (#1594): the append used to run with the
+  # caller's umask (usually 0644, world-readable) and was only chmod'ed
+  # afterwards, so the freshly written audit line was readable for a moment.
+  # umask 077 creates the file 0600; the explicit chmod also tightens a
+  # pre-existing looser file before anything is appended to it.
+  ( umask 077; : >> "$logfile" ) 2>/dev/null || return 0
+  chmod 600 "$logfile" 2>/dev/null || true
+
+  ( umask 077; printf '%s\n' "$redacted" >> "$logfile" ) 2>/dev/null || return 0
+
+  lines=$(wc -l < "$logfile" 2>/dev/null)
+  case "$lines" in
+    ''|*[!0-9]*) lines=0 ;;
+  esac
+  [ "$lines" -gt "$max" ] || return 0
+
+  # Unique temp name (#1594): the fixed "$logfile.tmp" let two concurrent
+  # rotations write into the same file and `mv` each other's half-written
+  # output. mktemp creates a 0600 file in the same directory (same filesystem,
+  # so the rename stays atomic); a failed tail/rename leaves the log untouched
+  # instead of emptying it.
+  tmp=$( umask 077; mktemp "$logfile.XXXXXXXX" 2>/dev/null ) || return 0
+  if tail -n "$keep" "$logfile" > "$tmp" 2>/dev/null; then
+    mv -f "$tmp" "$logfile" 2>/dev/null || rm -f "$tmp" 2>/dev/null
+  else
+    rm -f "$tmp" 2>/dev/null
+  fi
+  chmod 600 "$logfile" 2>/dev/null || true
+  return 0
+}
+
 # hook_audit_log_append <logfile> <line>
 # Appends one already-formatted line to <logfile> after redacting secrets
-# (hook_redact_secrets). Creates the file with 600 permissions if it does
-# not exist yet, and re-tightens it to 600 on every call in case something
-# else loosened it in between. Truncates the file to the newest
+# (hook_redact_secrets). The file is created 0600 and tightened to 0600 before
+# the first append (never after it, #1594). Truncates the file to the newest
 # HOOK_AUDIT_LOG_KEEP_LINES (default 1000) lines once it grows past
-# HOOK_AUDIT_LOG_MAX_LINES (default 2000) — simple unbounded-growth cap,
-# not a full logrotate replacement. Both env vars are overridable, mainly
-# for tests that need a small cap to exercise rotation quickly.
+# HOOK_AUDIT_LOG_MAX_LINES (default 2000) — simple unbounded-growth cap, not a
+# full logrotate replacement. Both env vars are overridable, mainly for tests
+# that need a small cap to exercise rotation quickly.
+#
+# Append AND rotation run under one exclusive lock on `<logfile>.lock` when
+# `flock` is available (#1594): the rotation reads the file and then replaces
+# it, so an append landing between those two steps used to be dropped from the
+# log. The lock file is never rotated, so every writer locks the same inode
+# (locking the log itself would break on the rotation's rename). Without
+# `flock` the step still runs with a unique temp name and an atomic rename, it
+# is only unsynchronized against a concurrent writer.
 #
 # Never fails the caller — logging is best-effort, all errors swallowed
 # (mirrors the prior inline `>> "$_AUDIT_LOG" 2>/dev/null || true` behavior
@@ -276,18 +456,21 @@ hook_audit_log_append() {
   fi
   local redacted
   redacted="$(hook_redact_secrets "$line")"
-  printf '%s\n' "$redacted" >> "$logfile" 2>/dev/null || return 0
-  chmod 600 "$logfile" 2>/dev/null || true
 
-  local lines
-  lines=$(wc -l < "$logfile" 2>/dev/null)
-  case "$lines" in
-    ''|*[!0-9]*) lines=0 ;;
-  esac
-  if [ "$lines" -gt "$max" ]; then
-    tail -n "$keep" "$logfile" > "$logfile.tmp" 2>/dev/null && mv "$logfile.tmp" "$logfile" 2>/dev/null
-    chmod 600 "$logfile" 2>/dev/null || true
+  if command -v flock >/dev/null 2>&1; then
+    (
+      umask 077
+      # `>>`, not `>`: does not truncate the lock file a holder is using, and
+      # umask 077 keeps it 0600 like the log itself. A lock file that cannot be
+      # opened (read-only dir) must not drop the audit line: the failed
+      # `flock` below then falls through to the unlocked write.
+      exec 9>>"$logfile.lock"
+      flock 9 2>/dev/null || true
+      _hook_audit_log_write "$logfile" "$redacted" "$max" "$keep"
+    ) 2>/dev/null
+    return 0
   fi
+  _hook_audit_log_write "$logfile" "$redacted" "$max" "$keep"
   return 0
 }
 
@@ -353,18 +536,24 @@ hook_resolve_graphify_bin() {
     candidate=""
   fi
 
-  if [ -n "$candidate" ] && command -v stat >/dev/null 2>&1; then
-    # Reject if either the group or the other write bit is set — check the
-    # last two octal digits individually (not as a combined 2-char glob),
-    # so a set GROUP-write bit isn't missed just because OTHER is 0 (and
-    # vice versa).
-    local perm go
-    perm="$(stat -c '%a' "$candidate" 2>/dev/null || stat -f '%Lp' "$candidate" 2>/dev/null || echo "")"
-    if [ -n "$perm" ]; then
-      go="${perm: -2}"
-      case "${go:0:1}${go:1:1}" in
-        *[2367]*) candidate="" ;;
-      esac
+  if [ -n "$candidate" ]; then
+    if command -v stat >/dev/null 2>&1; then
+      # Reject if either the group or the other write bit is set — check the
+      # last two octal digits individually (not as a combined 2-char glob),
+      # so a set GROUP-write bit isn't missed just because OTHER is 0 (and
+      # vice versa).
+      local perm go
+      perm="$(stat -c '%a' "$candidate" 2>/dev/null || stat -f '%Lp' "$candidate" 2>/dev/null || echo "")"
+      if [ -n "$perm" ]; then
+        go="${perm: -2}"
+        case "${go:0:1}${go:1:1}" in
+          *[2367]*) candidate="" ;;
+        esac
+      fi
+    else
+      # No stat: the permission check cannot run. Do not drop it silently
+      # (issue #1594) -- the caller still gets the validated absolute path.
+      echo "hook_common: warning: stat not available; GRAPHIFY_BIN permission check skipped for $candidate" >&2
     fi
   fi
 
@@ -383,7 +572,7 @@ hook_resolve_graphify_bin() {
 # own `.meta-config/`, so a naive walk-up from a payload `cwd` inside it found
 # the submodule as the project root instead of the enclosing project that owns
 # the session (issue #943 (l), non-Claude providers without
-# $CLAUDE_PROJECT_DIR). Both fail-closed guards skip these candidates while
+# $AM_PROJECT_DIR). Both fail-closed guards skip these candidates while
 # walking upward but keep the first one as a fallback: a session opened ONLY
 # inside the submodule (no enclosing `.meta-config/`) still resolves to it.
 hook_is_meta_submodule_dir() {
@@ -397,6 +586,51 @@ hook_is_meta_submodule_dir() {
       ;;
   esac
   return 1
+}
+
+# hook_project_root <payload-json> <script-dir>
+# Prints the project root for a hook invocation, in this order:
+#   1. AM_PROJECT_DIR, when set and an existing directory (adapter-owned: the
+#      whole contract for providers whose adapter knows the project),
+#   2. a walk-up from the payload `cwd` (or $PWD) looking for `.meta-config/`
+#      (a nested .agent-meta checkout is skipped while walking, kept only as
+#      fallback -- issue #943 (l)),
+#   3. the deployment layout <project>/<provider root>/hooks -> <project>,
+#      derived from the script's own directory.
+# The walk breaks on the dirname fixed point: a relative cwd ("." or
+# "foo/bar") never reaches "/" by dirname alone, so without the break the loop
+# would spin forever outside a project (review finding). Empty output means
+# no root could be determined; callers exit 0 (fail open).
+hook_project_root() {
+  local input="${1:-}" script_dir="${2:-}" dir parent fallback=""
+  if [ -n "${AM_PROJECT_DIR:-}" ] && [ -d "$AM_PROJECT_DIR" ]; then
+    printf '%s' "$AM_PROJECT_DIR"
+    return 0
+  fi
+  dir=$(hook_json_get "$input" "cwd")
+  [ -n "$dir" ] || dir="$PWD"
+  while [ -n "$dir" ] && [ "$dir" != "/" ]; do
+    if [ -d "$dir/.meta-config" ]; then
+      if hook_is_meta_submodule_dir "$dir"; then
+        [ -n "$fallback" ] || fallback="$dir"
+      else
+        printf '%s' "$dir"
+        return 0
+      fi
+    fi
+    parent=$(dirname -- "$dir")
+    # Fixed point: "." stays ".", "foo/bar" ends at ".", and a root stays
+    # itself -- stop instead of looping on the same path forever.
+    [ "$parent" = "$dir" ] && break
+    dir="$parent"
+  done
+  if [ -n "$fallback" ]; then
+    printf '%s' "$fallback"
+    return 0
+  fi
+  if [ -n "$script_dir" ]; then
+    (cd "$script_dir/../.." 2>/dev/null && pwd)
+  fi
 }
 
 # --- Shell statement scanning (issues #943 / #944) -----------------------
@@ -471,453 +705,14 @@ hook_is_meta_submodule_dir() {
 #     thereby blocked -- the accepted false-alarm class (spec RK-1).
 # No exception is swallowed: a failure propagates as a non-zero hook exit
 # (which the guards treat as a block) instead of silently returning False.
+# The implementation lives in hook_shell_scan.py next to this file (#1238a);
+# this shim preserves the source-emitter interface for composite callers.
 hook_shell_scan_py() {
-  cat <<'PY'
-_IDENT_CHARS = frozenset(
-    'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:'
-)
-_WS = ' \t'
-_MAX_FUNC_BODY = 512
-_MAX_SUBST_DEPTH = 32
-
-
-def _skip_quoted(text, j, q):
-    # j is just past the opening quote q; return the index past its closer
-    # (len(text) when unclosed). A backslash escapes inside "..." only.
-    n = len(text)
-    while j < n:
-        c = text[j]
-        if c == '\\' and q == '"':
-            j += 2
-            continue
-        if c == q:
-            return j + 1
-        j += 1
-    return n
-
-
-def command_substitutions(text):
-    # Bodies of the top-level $(...) / `...` substitutions in one statement,
-    # found outside single quotes and ANSI-C strings (so also inside "...",
-    # #1151 F6-03). An unclosed substitution yields the rest of the text:
-    # over-scan, never under-scan. '$((...))' yields '(...)', which is harmless.
-    out = []
-    i, n = 0, len(text)
-    dq = False
-    while i < n:
-        c = text[i]
-        if c == '\\':
-            i += 2
-            continue
-        if c == '"':
-            dq = not dq
-            i += 1
-            continue
-        if not dq and c == "'":
-            i = _skip_quoted(text, i + 1, "'")
-            continue
-        if not dq and c == '$' and text[i + 1:i + 2] == "'":
-            j = i + 2
-            while j < n and text[j] != "'":
-                j += 2 if text[j] == '\\' else 1
-            i = j + 1
-            continue
-        if c == '`':
-            j = i + 1
-            while j < n and text[j] != '`':
-                j += 2 if text[j] == '\\' else 1
-            out.append(text[i + 1:j])
-            i = j + 1
-            continue
-        if c == '$' and text[i + 1:i + 2] == '(':
-            depth = 1
-            j = i + 2
-            while j < n:
-                ch = text[j]
-                if ch == '\\':
-                    j += 2
-                    continue
-                if ch in ("'", '"'):
-                    j = _skip_quoted(text, j + 1, ch)
-                    continue
-                if ch == '(':
-                    depth += 1
-                elif ch == ')':
-                    depth -= 1
-                    if depth == 0:
-                        break
-                j += 1
-            out.append(text[i + 2:j])
-            i = j + 1
-            continue
-        i += 1
-    return out
-
-
-def split_shell_statements_and_clean(command):
-    """Return (statements, code_without_heredoc_bodies).
-
-    The second value keeps the original operators/quotes but drops heredoc
-    body lines and trailing comments (the same comment rule the statement
-    stream uses -- review finding F4), so a fork-bomb-shaped STRING in a
-    heredoc or a comment is not misclassified while ':(){ :|:& };:' (split
-    into statements by the operators) is still seen as one line by the
-    fork-bomb scanner.
-    """
-    statements, bodies, _ops, code = _split_shell_core(command, 0)
-    return list(zip(statements, bodies)), code
-
-
-def split_shell_statements_with_ops(command):
-    statements, bodies, ops, _code = _split_shell_core(command, 0)
-    return list(zip(statements, bodies, ops))
-
-
-def _split_shell_core(command, depth):
-    statements = []
-    bodies = []
-    ops = []
-    pending = []  # (delimiter, strip_leading_tabs, statement_index)
-    kept_lines = []
-    buf = []
-    quote = None
-    subst = 0
-    backtick = False
-    word_start = True
-    lines = command.split('\n')
-    li = 0
-
-    def flush(op):
-        text = ''.join(buf).strip()
-        del buf[:]
-        if text:
-            statements.append(text)
-            bodies.append([])
-            ops.append(op)
-            for inner in command_substitutions(text):
-                if depth >= _MAX_SUBST_DEPTH:
-                    raise ValueError('command substitution nested too deeply')
-                inner_stmts, inner_bodies, _o, _c = _split_shell_core(inner, depth + 1)
-                statements.extend(inner_stmts)
-                bodies.extend(inner_bodies)
-                ops.extend(['subst'] * len(inner_stmts))
-
-    while li < len(lines):
-        line = lines[li]
-        li += 1
-        i = 0
-        continued = False
-        # Index where a trailing comment starts (len(line) = no comment). The
-        # cleaned code keeps only line[:comment_at], matching the statement
-        # stream, which drops the comment text as well (review finding F4).
-        comment_at = len(line)
-        while i < len(line):
-            c = line[i]
-            if quote == "'":
-                buf.append(c)
-                i += 1
-                if c == "'":
-                    quote = None
-                continue
-            if quote == 'ansi':
-                # $'...' (ANSI-C quoting): a backslash escapes the next
-                # character, so \' does not terminate the string (review
-                # finding F1). This is the one shell mode whose escaping
-                # differs from a plain single-quoted string.
-                if c == '\\':
-                    if i + 1 < len(line):
-                        buf.append(line[i:i + 2])
-                        i += 2
-                    else:
-                        continued = True
-                        i += 1
-                    continue
-                buf.append(c)
-                i += 1
-                if c == "'":
-                    quote = None
-                continue
-            if quote == '"' or quote == 'locale':
-                # Plain double quotes and $"..." (locale translation) share
-                # the same delimiter rules. The scanner treats a backslash as
-                # escaping ANY next character (bash only special-cases $, `,
-                # ", \ and newline) -- a superset that keeps the closing quote
-                # correct without changing where the region ends.
-                if c == '\\':
-                    if i + 1 < len(line):
-                        buf.append(line[i:i + 2])
-                        i += 2
-                    else:
-                        continued = True
-                        i += 1
-                    continue
-                buf.append(c)
-                i += 1
-                if c == '"':
-                    quote = None
-                continue
-            # unquoted context
-            if c == '\\':
-                if i + 1 < len(line):
-                    buf.append(line[i:i + 2])
-                    i += 2
-                else:
-                    continued = True
-                    i += 1
-                word_start = False
-                continue
-            if backtick:
-                buf.append(c)
-                i += 1
-                if c == '`':
-                    backtick = False
-                continue
-            if c == '`':
-                backtick = True
-                buf.append(c)
-                i += 1
-                word_start = False
-                continue
-            if c == '$' and i + 1 < len(line) and line[i + 1] == '(':
-                subst += 1
-                buf.append('$(')
-                i += 2
-                word_start = False
-                continue
-            if c == '$' and i + 1 < len(line) and line[i + 1] in ("'", '"'):
-                # $'...' / $"...": the '$' prefixes the quoting mode instead
-                # of being ordinary text. Without this the single quote inside
-                # $'it\'s' was read as a plain quote and closed on the \' .
-                quote = 'ansi' if line[i + 1] == "'" else 'locale'
-                buf.append(line[i:i + 2])
-                i += 2
-                word_start = False
-                continue
-            if subst > 0:
-                if c == '(':
-                    subst += 1
-                elif c == ')':
-                    subst -= 1
-                buf.append(c)
-                i += 1
-                word_start = False
-                continue
-            if c == "'" or c == '"':
-                quote = c
-                buf.append(c)
-                i += 1
-                word_start = False
-                continue
-            if c == '#' and word_start:
-                comment_at = i  # comment runs to end of line
-                i = len(line)
-                break
-            if c in _WS:
-                buf.append(c)
-                i += 1
-                word_start = True
-                continue
-            if c in (';', '|', '&'):
-                if line[i:i + 2] in ('&&', '||'):
-                    op = line[i:i + 2]
-                    i += 2
-                else:
-                    op = c
-                    i += 1
-                flush(op)
-                word_start = True
-                continue
-            if c == '<' and i + 1 < len(line) and line[i + 1] == '<':
-                j = i + 2
-                strip_tabs = False
-                if j < len(line) and line[j] == '-':
-                    strip_tabs = True
-                    j += 1
-                while j < len(line) and line[j] in _WS:
-                    j += 1
-                delim = ''
-                if j < len(line) and line[j] in ("'", '"'):
-                    q = line[j]
-                    j += 1
-                    start = j
-                    while j < len(line) and line[j] != q:
-                        j += 1
-                    delim = line[start:j]
-                    if j < len(line):
-                        j += 1
-                else:
-                    if j < len(line) and line[j] == '\\':
-                        j += 1  # <<\EOF: the backslash escapes the delimiter
-                    start = j
-                    while j < len(line) and line[j] not in ' \t;&|<>()':
-                        j += 1
-                    delim = line[start:j]
-                if delim and '$' not in delim and '`' not in delim:
-                    pending.append((delim, strip_tabs, len(statements)))
-                buf.append(line[i:j])
-                i = j
-                word_start = False
-                continue
-            buf.append(c)
-            i += 1
-            word_start = False
-
-        # Keep only the code part of the physical line (a trailing comment is
-        # NOT code). This is appended before heredoc bodies are consumed below,
-        # so an opening line is kept while its body is dropped.
-        kept_lines.append(line[:comment_at])
-        # End of physical line. A still-open quote / substitution / backtick
-        # keeps accumulating (a newline inside it is literal); a trailing
-        # backslash joins the NEXT line without inserting a newline.
-        if quote is not None or subst > 0 or backtick:
-            buf.append('\n')
-            continue
-        if continued:
-            continue
-        flush('\n')
-        for delim, strip_tabs, idx in pending:
-            body_lines = []
-            while li < len(lines):
-                raw = lines[li]
-                li += 1
-                check = raw.lstrip('\t') if strip_tabs else raw
-                if check.rstrip('\r').rstrip() == delim:
-                    kept_lines.append(raw)  # keep the terminator, drop the body
-                    break
-                body_lines.append(raw)
-            if idx < len(bodies):
-                bodies[idx].append('\n'.join(body_lines))
-        pending = []
-        word_start = True
-
-    if quote is not None or subst > 0 or backtick:
-        buf.append('\n')
-    flush('')
-    return statements, bodies, ops, '\n'.join(kept_lines)
-
-
-def split_shell_statements(command):
-    return split_shell_statements_and_clean(command)[0]
-
-
-def strip_quoted(command):
-    # Remove single/double-quoted spans so a fork-bomb-looking STRING literal
-    # (e.g. an echo argument) is not misclassified (#602/#809). Best-effort:
-    # backslash-escaped quotes are honoured, no full shell parse.
-    out = []
-    quote = None
-    i = 0
-    n = len(command)
-    while i < n:
-        c = command[i]
-        if quote is not None:
-            if c == '\\' and quote == '"' and i + 1 < n:
-                i += 2
-                continue
-            if c == quote:
-                quote = None
-            i += 1
-            continue
-        if c == '"' or c == "'":
-            quote = c
-            i += 1
-            continue
-        if c == '\\' and i + 1 < n:
-            out.append(command[i:i + 2])
-            i += 2
-            continue
-        out.append(c)
-        i += 1
-    return ''.join(out)
-
-
-def _body_calls_itself_piped(body, name):
-    start = 0
-    ln = len(body)
-    nl = len(name)
-    while True:
-        k = body.find(name, start)
-        if k < 0:
-            return False
-        start = k + 1
-        if k > 0 and (body[k - 1].isalnum() or body[k - 1] in '_:'):
-            continue
-        j = k + nl
-        while j < ln and body[j] in _WS:
-            j += 1
-        if j >= ln or body[j] != '|':
-            continue
-        j += 1
-        while j < ln and body[j] in _WS:
-            j += 1
-        if body.startswith(name, j):
-            end = j + nl
-            if end >= ln or not (body[end].isalnum() or body[end] in '_:'):
-                return True
-
-
-def is_fork_bomb(command):
-    # Linear scan for a function definition whose body pipes the function into
-    # itself (':(){ :|:& };:' / 'bomb(){ bomb|bomb& }' / 'bomb ( ) { ... }').
-    n = len(command)
-    i = 0
-    while True:
-        p = command.find('(', i)
-        if p < 0:
-            return False
-        i = p + 1
-        q = p + 1
-        while q < n and command[q] in _WS:
-            q += 1
-        if q >= n or command[q] != ')':
-            continue
-        e = p
-        while e > 0 and command[e - 1] in _WS:
-            e -= 1
-        s = e
-        while s > 0 and command[s - 1] in _IDENT_CHARS:
-            s -= 1
-        name = command[s:e]
-        if not name:
-            continue
-        if not (name[0].isalpha() or name[0] in '_:'):
-            continue
-        j = q + 1
-        while j < n and command[j] in _WS:
-            j += 1
-        if j >= n or command[j] != '{':
-            continue
-        # End the body at the DEPTH-MATCHING '}' inside the window: count the
-        # braces (so '{ ...; }' and '${...}' before the self-call do not cut
-        # the body short). One forward pass over at most _MAX_FUNC_BODY
-        # characters per candidate keeps the scan linear (#1050).
-        close = -1
-        depth = 1
-        end = j + 1 + _MAX_FUNC_BODY
-        if end > n:
-            end = n
-        k = j + 1
-        while k < end:
-            c = command[k]
-            if c == '{':
-                depth += 1
-            elif c == '}':
-                depth -= 1
-                if depth == 0:
-                    close = k
-                    break
-            k += 1
-        if close < 0:
-            # No depth-matching '}' in the first _MAX_FUNC_BODY characters: the
-            # body cannot be inspected, so fail closed (block) instead of
-            # skipping the header -- a skip is an allow (issue #943).
-            return True
-        body = command[j + 1:close]
-        if name in body and _body_calls_itself_piped(body, name):
-            return True
-        i = j + 1
-    return False
-PY
+  local py module_dir
+  py="$(hook_python_bin)"
+  [ -n "$py" ] || return 1
+  module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  "$py" "$module_dir/hook_shell_scan.py" "$@" 2>/dev/null
 }
 
 # hook_shell_resolver_py
@@ -961,143 +756,14 @@ PY
 # the single definition new code should call, and the guard's inline copy is
 # the one duplicate left -- NOT replaced by a third copy inside the
 # containment hook.
+# The implementation lives in hook_shell_resolver.py next to this file (#1238a);
+# this shim preserves the source-emitter interface for composite callers.
 hook_shell_resolver_py() {
-  cat <<'PY'
-# Shell keywords / grouping tokens that may precede the real command word.
-# `in` is a bash reserved word, never a command: it is the separator a `case`
-# list carries when the splitter cuts `case WORD` and `in PATTERN)` onto
-# different statements.
-LEADING_KEYWORDS = {
-    '!', '(', ')', '{', '}', 'if', 'then', 'else', 'elif', 'while', 'until',
-    'do', 'done', 'fi', 'esac', 'in',
-}
-# Command wrappers whose option-before-command form must not hide the real
-# command word. Maps a wrapper to (its short/long options that consume a
-# value token, its count of leading non-option arguments before the wrapped
-# command word).
-WRAPPERS = {
-    'sudo': ({'-u', '-g', '-p', '-C', '-T', '-r', '-t', '--user', '--group',
-              '--prompt', '--chdir'}, 0),
-    'doas': ({'-u', '-C'}, 0),
-    'env': ({'-u', '--unset', '-C', '--chdir', '-S', '--split-string'}, 0),
-    'command': (set(), 0),
-    'builtin': (set(), 0),
-    'nohup': (set(), 0),
-    'exec': ({'-a'}, 0),
-    'time': ({'-f', '-o', '--format', '--output'}, 0),
-    'nice': ({'-n', '--adjustment'}, 0),
-    'ionice': ({'-c', '-n', '-p', '-P', '-u', '--class', '--classdata',
-                '--pid', '--pgid', '--uid'}, 0),
-    'stdbuf': ({'-i', '-o', '-e', '--input', '--output', '--error'}, 0),
-    'xargs': ({'-I', '-n', '-P', '-d', '-L', '-s', '-a', '-E', '-e'}, 0),
-    'timeout': ({'-s', '--signal', '-k', '--kill-after'}, 1),
-    'flock': ({'-w', '--timeout', '-E', '--conflict-exit-code'}, 1),
-    # setsid has NO option that consumes a value (-c/-f/-w are all flags);
-    # listing them as value-taking would swallow the wrapped command word.
-    'setsid': (set(), 0),
-    'watch': ({'-n', '--interval', '-q', '--equexit'}, 0),
-    'strace': ({'-o', '--output', '-p', '--attach', '-e', '--trace',
-                '-s', '--string-limit', '-u', '--user', '-a', '--columns',
-                '-b', '-I', '-O', '-S', '-X', '-E', '-P'}, 0),
-    'chroot': ({'-u', '--userspec', '-g', '--groups'}, 1),
-    'busybox': (set(), 0),
-}
-
-
-def _empty_parens(toks, i):
-    # shlex with punctuation_chars groups ADJACENT punctuation as one token,
-    # so 'f()' yields the pair '()' while '( git' yields '('.
-    if i < len(toks) and toks[i] == '()':
-        return 1
-    if i + 1 < len(toks) and toks[i] == '(' and toks[i + 1] == ')':
-        return 2
-    return 0
-
-
-def _close_paren_run(tok):
-    # A case-pattern terminator. shlex groups ADJACENT punctuation into one
-    # token, so the ')' closing a pattern can arrive as ')' or -- for an
-    # extglob pattern such as `@(a|b))` -- as '))'.
-    return bool(tok) and tok.strip(')') == ''
-
-
-def command_start(toks):
-    i, n = 0, len(toks)
-    while i < n:
-        t = toks[i]
-        base = os.path.basename(t)
-        if t == '--':
-            i += 1
-            continue
-        if t in LEADING_KEYWORDS:
-            i += 1
-            continue
-        if t and t.strip('()') == '':
-            i += 1
-            continue
-        if re.match(r'^[A-Za-z_][A-Za-z0-9_]*=', t):
-            i += 1
-            continue
-        if t == 'case':
-            i += 1
-            if i < n:                      # the case subject word
-                i += 1
-            if i < n and toks[i] == 'in':
-                i += 1
-            while i < n and not _close_paren_run(toks[i]):
-                i += 1
-            if i < n:
-                i += 1                     # the pattern's closing ')' run
-            continue
-        # A later case arm arrives as its own statement
-        # ('PATTERN) command'); a bare word directly followed by a ')' run
-        # is never a command outside `case`.
-        if i + 1 < n and _close_paren_run(toks[i + 1]):
-            i += 2
-            continue
-        parens = _empty_parens(toks, i + 1)
-        if parens and re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', t):
-            i += 1 + parens
-            if i < n and toks[i] == '{':
-                i += 1
-            continue
-        if t == 'function':
-            i += 1
-            if i < n:                      # the function name
-                i += 1
-            i += _empty_parens(toks, i)
-            if i < n and toks[i] == '{':
-                i += 1
-            continue
-        if base in WRAPPERS:
-            value_opts, skip_args = WRAPPERS[base]
-            i += 1
-            while i < n:
-                opt = toks[i]
-                if opt == '--':
-                    i += 1
-                    break
-                if opt.startswith('--'):
-                    name = opt.split('=', 1)[0]
-                    has_value = '=' in opt
-                    i += 1
-                    if not has_value and name in value_opts and i < n:
-                        i += 1
-                    continue
-                if opt.startswith('-') and opt != '-':
-                    i += 1
-                    if opt in value_opts and i < n:
-                        i += 1
-                    continue
-                break
-            # Skip the wrapper's own positional prefix (DURATION, FILE, ROOT).
-            while skip_args > 0 and i < n:
-                i += 1
-                skip_args -= 1
-            continue
-        break
-    return i
-PY
+  local py module_dir
+  py="$(hook_python_bin)"
+  [ -n "$py" ] || return 1
+  module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  "$py" "$module_dir/hook_shell_resolver.py" "$@" 2>/dev/null
 }
 
 # --- Branch-Guard push helpers (issues #949 / #1033) ---------------------
@@ -1137,42 +803,197 @@ hook_protected_branches() {
 # The walk only splits option syntax; deciding whether an option is
 # allowed/known/unknown stays with the callers (tag-only allowlist vs.
 # destination check), which is why both keep their own policy tables.
+# The implementation lives in hook_push_arg_parser.py next to this file (#1238a);
+# this shim preserves the source-emitter interface for composite callers.
 hook_push_arg_parser_py() {
-  cat <<'PY'
-def walk_push_args(args, opts_with_value):
-    pos, opts = [], []
-    i = 0
-    while i < len(args):
-        a = args[i]
-        i += 1
-        if a == "--":
-            pos += args[i:]
-            break
-        if not a.startswith("-") or a == "-":
-            pos.append(a)
-            continue
-        if a.startswith("--"):
-            name, eq, val = a.partition("=")
-            if eq:
-                opts.append((name, val, a))
-            elif name in opts_with_value:
-                opts.append((name, args[i] if i < len(args) else "", a))
-                i += 1
-            else:
-                opts.append((name, None, a))
-            continue
-        # short cluster: one option per character; 'o' takes the rest of
-        # the cluster ('-o<val>') or the next token ('-o <val>') as value
-        rest = a[1:]
-        for k, ch in enumerate(rest):
-            if ch == "o":
-                if k + 1 < len(rest):
-                    opts.append(("-o", rest[k + 1:], a))
-                else:
-                    opts.append(("-o", args[i] if i < len(args) else "", a))
-                    i += 1
-                break
-            opts.append(("-" + ch, None, a))
-    return pos, opts
-PY
+  local py module_dir
+  py="$(hook_python_bin)"
+  [ -n "$py" ] || return 1
+  module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  "$py" "$module_dir/hook_push_arg_parser.py" "$@" 2>/dev/null
+}
+
+# --- Hook kernel adapter surface (issues #1257 / #1528) ------------------
+#
+# The kernel is the provider-neutral Python package next to this file
+# (lib/kernel/: NormEvent -> decide() -> Decision). The two functions below
+# are the ONLY bridge between a Claude-contract hook payload and that kernel:
+#
+#   hook_norm_event      payload JSON -> NormEvent JSON     (migration step 2)
+#   hook_decision_exit   Decision JSON -> Claude exit codes (migration step 3)
+#
+# Provider specifics stay in the provider adapter. For Claude that adapter
+# is the settings command written by scripts/lib/hooks.py (config anchor:
+# config/ai-providers.yaml `hook-command-anchor`): it resolves the harness's
+# project-directory variable and exports AM_PROJECT_DIR. Nothing in this
+# shared library reads a provider variable -- AM_PROJECT_DIR is the whole
+# contract (issue #1251).
+
+# hook_norm_event <payload-json>
+# Emits exactly one NormEvent JSON object on stdout
+# (kernel/model.py::NormEvent: tool_kind, path, command, cwd, project_dir,
+# agent_id, declared_agent, identity_source, event) and returns 0.
+#
+#   * tool_kind: write (Write/Edit/MultiEdit/NotebookEdit), shell
+#     (Bash/PowerShell), dispatch (Agent/Task/SendMessage/SubagentHandback),
+#     read (every other tool -- including UNKNOWN tool names). The unknown
+#     fallback is a deliberate fail-open: this normalizer classifies, it never
+#     blocks; the fail-closed allowlist lives in the consuming guards
+#     (hook_known_tool_name). See the comment at the classification below.
+#   * project_dir: the adapter-owned AM_PROJECT_DIR, or null when unset.
+#   * agent_id: the harness-set payload field, or null.
+#   * declared_agent: the role of a `#agent-meta:agent=<role>` sentinel on the
+#     first non-blank command line, or null. identity_source records which
+#     source is authoritative (harness > sentinel > none).
+#
+# Returns 1 with NO output when python is unavailable or the payload is not a
+# JSON object -- callers decide the fail direction (fail-closed guards block).
+hook_norm_event() {
+  local payload="${1:-}" py
+  py="$(hook_python_bin)"
+  if [ -z "$py" ]; then
+    return 1
+  fi
+  printf '%s' "$payload" | "$py" -c '
+import json, re, sys
+
+project_dir = sys.argv[1]
+
+try:
+    d = json.loads(sys.stdin.buffer.read().decode("utf-8", "surrogateescape"))
+except Exception:
+    sys.exit(1)
+if not isinstance(d, dict):
+    sys.exit(1)
+
+tool = d.get("tool_name")
+tool = tool if isinstance(tool, str) else ""
+ti = d.get("tool_input")
+ti = ti if isinstance(ti, dict) else {}
+
+WRITE = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+SHELL = {"Bash", "PowerShell"}
+DISPATCH = {"Agent", "Task", "SendMessage", "SubagentHandback"}
+
+# Unknown tool name -> "read": DELIBERATE fail-open, not an oversight.
+# Every mutating surface this kernel can judge is named explicitly above, so
+# an unrecognized tool (an MCP tool, a new harness built-in, a plugin tool)
+# normalizes to the non-mutating kind. This normalizer never blocks: the
+# fail-CLOSED decision lives in the guards, which run their own allowlist
+# (hook_known_tool_name) before classifying. Reclassifying the fallback as
+# "write" would drag every unknown/MCP tool through containment, and a
+# deny-on-unknown would need a kernel verdict the adapter cannot express.
+# Pinned by tests/test_hook_common_lib.py::
+# test_norm_event_unknown_tool_fails_open_as_read.
+if tool in WRITE:
+    kind = "write"
+elif tool in SHELL:
+    kind = "shell"
+elif tool in DISPATCH:
+    kind = "dispatch"
+else:
+    kind = "read"
+
+
+def first_str(*values):
+    for value in values:
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+command = ti.get("command") if isinstance(ti.get("command"), str) else None
+agent_id = first_str(d.get("agent_id"))
+
+# Sentinel grammar shared with hook_guard_policy.py: the FIRST non-blank
+# line of the command is exactly `#agent-meta:agent=<role>` plus an
+# optional audit-only ` id=<instance>`.
+declared = None
+if command:
+    line = command.lstrip().split("\n", 1)[0].strip()
+    match = re.match(
+        r"^#agent-meta:agent=([A-Za-z0-9_-]+)(?:\s+id=[A-Za-z0-9._-]+)?$", line
+    )
+    if match:
+        declared = match.group(1)
+
+event = {
+    "tool_kind": kind,
+    "path": first_str(ti.get("file_path"), ti.get("notebook_path"), ti.get("path")),
+    "command": command,
+    "cwd": first_str(d.get("cwd")),
+    "project_dir": project_dir or None,
+    "agent_id": agent_id,
+    "declared_agent": declared,
+    "identity_source": "harness" if agent_id else ("sentinel" if declared else "none"),
+    "event": first_str(d.get("hook_event_name")) or "",
+}
+json.dump(event, sys.stdout, sort_keys=True)
+sys.stdout.write("\n")
+' "${AM_PROJECT_DIR:-}"
+}
+
+# hook_decision_exit <decision-json>
+# The ONE mapper from a kernel Decision to the Claude exit protocol
+# (issue #1528 AC-3). <decision-json> is the JSON form of kernel/model.py
+# Decision: {"outcome": "allow"|"deny"|"ask", "reason": ..., "audit": ...}.
+#
+#   allow -> exit 0
+#   deny  -> reason on stderr, exit 2 (the existing block protocol)
+#   ask   -> exit 0 with the PreToolUse permissionDecision JSON on stdout
+#            ({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+#            "permissionDecision": "ask", "permissionDecisionReason": ...}})
+#            -- the SAME Claude permission protocol, not a second block
+#            protocol.
+#
+# Fail-closed: malformed JSON, a non-object, an unknown outcome or no python
+# interpreter all return 2. Callers run it as a verdict, e.g.
+#   hook_decision_exit "$DECISION"; exit $?
+hook_decision_exit() {
+  local decision="${1:-}" py
+  py="$(hook_python_bin)"
+  if [ -z "$py" ]; then
+    printf '%s\n' "hook_decision_exit: no python interpreter -- failing closed." >&2
+    return 2
+  fi
+  printf '%s' "$decision" | "$py" -c '
+import json, sys
+
+try:
+    d = json.loads(sys.stdin.read())
+except Exception:
+    sys.stderr.write("hook_decision_exit: malformed Decision JSON -- failing closed.\n")
+    sys.exit(2)
+if not isinstance(d, dict):
+    sys.stderr.write("hook_decision_exit: Decision is not a JSON object -- failing closed.\n")
+    sys.exit(2)
+
+outcome = d.get("outcome")
+reason = d.get("reason")
+reason = reason if isinstance(reason, str) else ""
+
+if outcome == "allow":
+    sys.exit(0)
+if outcome == "deny":
+    sys.stderr.write((reason or "denied by the hook kernel") + "\n")
+    sys.exit(2)
+if outcome == "ask":
+    # Prepared Decision variant (#1217): the harness asks the user through
+    # its normal permission prompt -- same protocol, exit 0.
+    json.dump(
+        {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "ask",
+                "permissionDecisionReason": reason or "requires user approval",
+            }
+        },
+        sys.stdout,
+    )
+    sys.stdout.write("\n")
+    sys.exit(0)
+
+sys.stderr.write("hook_decision_exit: unknown outcome -- failing closed.\n")
+sys.exit(2)
+'
 }

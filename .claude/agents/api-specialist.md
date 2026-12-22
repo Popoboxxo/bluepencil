@@ -1,6 +1,6 @@
 ---
 name: api-specialist
-version: 1.7.0
+version: 1.8.1
 description: API design, OpenAPI specifications, contract-first development. Creates
   and maintains API contracts.
 hint: Use this agent for API design, OpenAPI specifications, and contract-first development.
@@ -12,7 +12,7 @@ tools:
 - Bash
 - Glob
 - Grep
-generated-from: 1-generic/api-specialist.md@1.7.0
+generated-from: 1-generic/api-specialist.md@1.8.1
 model: claude-sonnet-5-5
 memory: project
 ---
@@ -79,7 +79,7 @@ Rule: choose protocol per project requirement, document the decision.
 
 ## 6. Interface contracts
 
-Coordinate with `se-interface-mgr` for contracts across system boundaries. Per endpoint: source → target, data payload (schema), protocol, QoS (latency, throughput, availability).
+Coordinate with the interface-management role for contracts across system boundaries. Per endpoint: source → target, data payload (schema), protocol, QoS (latency, throughput, availability).
 
 ## 7. Workflow
 
@@ -133,7 +133,7 @@ CONFORMANCE: valid | drift | invalid
 RECOMMENDATIONS: [count]
 ARTIFACTS: <spec + supporting file paths>
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 

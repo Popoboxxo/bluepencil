@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * T65 `backend.store_parity` — the store backend returns exactly the 0.8 tool responses (FR-16.9).
  *
  * PR 1 moves `ToolContext` from `store` to `McpBackend` without changing what a client sees. This

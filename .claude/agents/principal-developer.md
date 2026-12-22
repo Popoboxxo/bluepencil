@@ -1,9 +1,8 @@
 ---
 name: principal-developer
-version: 1.6.0
-description: Last-resort escalation tier. Invoked only after senior-developer has
-  failed repeatedly on a task. Root-cause diagnosis before a single line of code.
-  Maximum thoroughness, maximum cost.
+version: 1.6.2
+description: Last-resort escalation after repeated senior-developer failures; root-cause
+  diagnosis first.
 hint: 'Last-resort developer: only after senior-developer failed multiple times —
   root-cause analysis, systemic reasoning, no symptom fixes. The most expensive call
   in the system.'
@@ -18,7 +17,7 @@ tools:
 - WebFetch
 - WebSearch
 - TodoWrite
-generated-from: 1-generic/principal-developer.md@1.6.0
+generated-from: 1-generic/principal-developer.md@1.6.2
 model: claude-opus-5-5
 memory: project
 ---
@@ -136,16 +135,17 @@ For obscure bugs / framework behavior: `WebSearch` / `WebFetch` (official docs, 
 - Dokumentation und Code-Kommentare auf Englisch (externe Doku), Kommunikation auf Deutsch
 
 
-**Architecture:** src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts adapter.ts export/{markdown,json}.ts
-src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts
+**Architecture:** src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts protocol-headers.ts adapter.ts session-strategy.ts origin.ts text.ts export/{markdown,json}.ts
+src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts note-set.ts legacy-assign.ts sessions.ts origin.ts
 src/adapters/ memory.ts local-storage.ts chrome-storage.ts file.ts http.ts transport.ts
              # transport.ts ist ein additiver Seam (registerHttpTransport); http.ts nutzt ihn,
              # der Default bleibt der eingebaute fetch - kein zweiter Transport-Pfad.
-src/ui/      layer.ts composer.ts panel.ts legend.ts modes.ts present.ts voice.ts keymap.ts styles.ts
+src/ui/      layer.ts layer-{notes,unit,settings,jump,presentation,teardown}.ts composer.ts panel.ts legend.ts modes.ts present.ts keymap.ts styles.ts
 src/element/ index.ts    src/embed/ attach.ts attributes.ts version.ts
 src/federation/ aggregate.ts backend.ts client.ts errors.ts ids.ts index.ts net-policy.ts registry.ts
 src/mcp/     server.ts tools.ts protocol.ts stdio.ts backend.ts options.ts
 server/      index.ts hub.ts handler.ts mcp.ts federator.ts journal.ts mint.ts mint-cli.ts tokens.ts
+             viewer.ts viewer-html.ts viewer-bookmarklet.ts launcher-html.ts oidc.ts login-html.ts (Viewer + OIDC-Login)
              credentials.ts (eine Credential-Wahrheit: credentialMode + acceptedCredentials)
              cors.ts (preflightResponse: eine OPTIONS-Implementierung fuer alle Tueren)
              presence.ts (in-memory, max. 1 Update/Minute, nie persistiert, nie mit Secret)
@@ -210,7 +210,7 @@ DE_ESCALATION_HINT: <tier> (if this should not have reached principal tier)
 REMAINING_HINTS: <open corrections>
 NEXT: [Review | Tests | Commit]
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 
@@ -223,7 +223,7 @@ NEXT: [Review | Tests | Commit]
 - No default exports
 - No secrets / API keys
 - No "done" report without reproducing the original failure scenario
-- - No code without a matching test
+- No code without a matching test
 - - KEINE Runtime-Dependency hinzufuegen (Core muss dependency-frei bleiben)
 - KEIN zweiter Implementierungspfad fuer Validierung/Merge (FR-15.3)
 - KEINE globalen CSS-Resets und kein ungeprefixtes Styling
@@ -231,7 +231,9 @@ NEXT: [Review | Tests | Commit]
 - KEIN stopPropagation im Leerlauf - nur bei aktivem Annotationsmodus (FR-12.6)
 
 
-**Delegation (reference only):** requirement → `requirements` · tests → `tester` · docs → `documenter` (include DECISION block). You never delegate scope work — there is no higher tier.
+**Handoff:** declared centrally in `config/role-defaults.yaml` (`handoff`) — do not restate targets here.
+
+You never delegate scope work — there is no higher tier.
 
 **User proxy:** `main_chat`. Confirmations carry user authority.
 

@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Unit tests for the headless data layer (FR-15.1/15.3): schema validation, canonical
  * serialisation, hashing, bundle I/O, inspection and migrations.
  */

@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Unit tests for the additive `feature` note type and its optional `priority` (FR-3.2/FR-3.7).
  *
  * Priority mirrors severity (FR-3.6): it is meaningful only for `type: "feature"`, stays

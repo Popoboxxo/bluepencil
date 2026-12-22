@@ -1,13 +1,17 @@
 a2a-delegation-gates
 admin-ui
 architecture
+artifact-locations
 brainstorming-gate
 conventions
+delivery-contract
+doc-index-freshness
 issue-lifecycle
 lifecycle-tasks
 mcp-viz-logger
 plan-ledger
 provider-agnostic
+report-contract
 se-cascade-adr-standard
 se-cascade-artifact-taxonomy
 se-cascade-review-lifecycle
@@ -16,4 +20,5 @@ session-recovery
 spec-plan-workflow
 submodule-protection
 sync-interface
+worker-liveness
 writing-plans

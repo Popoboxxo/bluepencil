@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Non-null assertion retirement in the federation surface (CQ-07, AC-H06).
  *
  * `backend.ts` used `self!` fourteen times inside closures, where the narrowing from

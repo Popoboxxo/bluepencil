@@ -1,57 +1,31 @@
 #!/bin/bash
 # hook: viz-log
-# version: 1.1.0
+# version: 1.2.0
 # event: PreToolUse
 # description: Automatically logs all tool calls to .meta-viz/events.jsonl for session visualization
+# changelog: 1.2.0: issue #1238c2 -- delegate event construction and append logging to the deployed flat hook_gate_viz_log.py module; preserve the event schema, command preview, fail-open error handling and exit code 0
 # enabled_by_default: false
 #
 # This hook is managed by agent-meta sync.py.
-# It is ONLY copied and enabled when viz.mode is "dynamic" or "full".
-# When viz.mode is "off" or "static", sync.py removes this hook automatically.
+# It is ALWAYS copied (and tracked in .claude/hooks/.agent-meta-managed); only
+# its registration in the provider's hook configuration is conditional: sync.py
+# registers it only when viz.enabled is true, viz.mode is "dynamic" or "full",
+# and viz.event_source is "hook". Otherwise it stays on disk, unregistered.
 
 set -uo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HOOK_LIB_DIR="$SCRIPT_DIR/lib"
+
 # Not a security boundary (best-effort session-visualization logging only)
-# — fails open (exit 0) if python3 is unavailable, same as before (issue
-# #595 only hardens the two hooks that are actual security controls).
-command -v python3 &>/dev/null || exit 0
+# — fails open (exit 0) if python is unavailable, same as before (issue
+# #595 only hardens the fail-closed guards, not every hook that uses
+# python). The interpreter comes from the shared hook_python_bin helper so
+# a python-only PATH works too (issue #1593).
+# shellcheck source=lib/hook_common.sh
+source "$HOOK_LIB_DIR/hook_common.sh" 2>/dev/null || exit 0
+hook_have_python || exit 0
+_PY="$(hook_python_bin)"
 
-read -r -d '' _VIZ_LOG <<'PYEOF'
-import json, sys, os
-from datetime import datetime, timezone
-
-try:
-    d = json.load(sys.stdin)
-    tool_name = d.get('tool_name', 'unknown')
-    tool_input = d.get('tool_input', {})
-    
-    # Try to extract agent name from working directory or env
-    agent_name = os.environ.get('AGENT_NAME', 'system')
-    provider = os.environ.get('AGENT_PROVIDER', 'unknown')
-    
-    # Build minimal event
-    event = {
-        "ts": datetime.now(timezone.utc).isoformat(),
-        "event": "tool_call",
-        "agent": agent_name,
-        "tool": tool_name,
-        "provider": provider,
-    }
-    
-    # Add command snippet if Bash tool
-    if tool_name == "Bash" and isinstance(tool_input, dict):
-        cmd = tool_input.get("command", "")
-        if cmd:
-            event["payload"] = {"command_preview": cmd[:120]}
-    
-    viz_dir = ".meta-viz"
-    os.makedirs(viz_dir, exist_ok=True)
-    
-    with open(f"{viz_dir}/events.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(event, ensure_ascii=False) + "\n")
-except Exception:
-    pass
-PYEOF
-
-python3 -c "$_VIZ_LOG" 2>/dev/null
+"$_PY" "$HOOK_LIB_DIR/hook_gate_viz_log.py" 2>/dev/null
 exit 0

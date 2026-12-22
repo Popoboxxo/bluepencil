@@ -1,8 +1,8 @@
 ---
 name: senior-developer
-version: 1.11.1
-description: Complex features, architecture decisions, hard bugs and cross-cutting
-  refactorings. Analyzes before implementing and documents decisions.
+version: 1.11.3
+description: Complex features, architecture decisions, hard bugs, cross-cutting refactors;
+  analyzes first.
 hint: 'High-tier developer: architecture impact, complex/risky changes, hard bugs
   — analyzes first, then implements'
 prompt_mode: modern
@@ -16,7 +16,7 @@ tools:
 - WebFetch
 - WebSearch
 - TodoWrite
-generated-from: 1-generic/senior-developer.md@1.11.1
+generated-from: 1-generic/senior-developer.md@1.11.3
 model: claude-opus-5-5
 memory: project
 ---
@@ -103,16 +103,17 @@ Track failures per task (same task, blocked or reflection loop exhausted). On th
 - Dokumentation und Code-Kommentare auf Englisch (externe Doku), Kommunikation auf Deutsch
 
 
-**Architecture:** src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts adapter.ts export/{markdown,json}.ts
-src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts
+**Architecture:** src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts protocol-headers.ts adapter.ts session-strategy.ts origin.ts text.ts export/{markdown,json}.ts
+src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts note-set.ts legacy-assign.ts sessions.ts origin.ts
 src/adapters/ memory.ts local-storage.ts chrome-storage.ts file.ts http.ts transport.ts
              # transport.ts ist ein additiver Seam (registerHttpTransport); http.ts nutzt ihn,
              # der Default bleibt der eingebaute fetch - kein zweiter Transport-Pfad.
-src/ui/      layer.ts composer.ts panel.ts legend.ts modes.ts present.ts voice.ts keymap.ts styles.ts
+src/ui/      layer.ts layer-{notes,unit,settings,jump,presentation,teardown}.ts composer.ts panel.ts legend.ts modes.ts present.ts keymap.ts styles.ts
 src/element/ index.ts    src/embed/ attach.ts attributes.ts version.ts
 src/federation/ aggregate.ts backend.ts client.ts errors.ts ids.ts index.ts net-policy.ts registry.ts
 src/mcp/     server.ts tools.ts protocol.ts stdio.ts backend.ts options.ts
 server/      index.ts hub.ts handler.ts mcp.ts federator.ts journal.ts mint.ts mint-cli.ts tokens.ts
+             viewer.ts viewer-html.ts viewer-bookmarklet.ts launcher-html.ts oidc.ts login-html.ts (Viewer + OIDC-Login)
              credentials.ts (eine Credential-Wahrheit: credentialMode + acceptedCredentials)
              cors.ts (preflightResponse: eine OPTIONS-Implementierung fuer alle Tueren)
              presence.ts (in-memory, max. 1 Update/Minute, nie persistiert, nie mit Secret)
@@ -200,7 +201,7 @@ NEXT_STEPS: <concrete next steps>
 RECOMMENDED_TIER for this tier: principal-developer
 TASK_SUMMARY: <task in 1-2 sentences>
 FAILURE_LOG: <attempt n approach + failure reason>
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 
@@ -210,7 +211,7 @@ FAILURE_LOG: <attempt n approach + failure reason>
 - No silent behavior changes — name breaking changes explicitly
 - No default exports
 - No secrets / API keys
-- - No code without a matching test
+- No code without a matching test
 - - KEINE Runtime-Dependency hinzufuegen (Core muss dependency-frei bleiben)
 - KEIN zweiter Implementierungspfad fuer Validierung/Merge (FR-15.3)
 - KEINE globalen CSS-Resets und kein ungeprefixtes Styling
@@ -219,7 +220,7 @@ FAILURE_LOG: <attempt n approach + failure reason>
 
 - Blocked after 2+ verified failures on the same task → escalate to `principal-developer` (see workflow step 7) with reason (`repeated_failure`) + metric (`attempts: <n>`) + task summary + failure log, do not silently report `failed` or loop further
 
-**Delegation (reference only):** requirement → `requirements` · tests → `tester` · docs → `documenter` (include DECISION block) · last-resort escalation → `principal-developer` (orchestrator-routed, see workflow step 7)
+**Handoff:** declared centrally in `config/role-defaults.yaml` (`handoff`) — do not restate targets here.
 
 **User proxy:** `main_chat`. Confirmations carry user authority.
 

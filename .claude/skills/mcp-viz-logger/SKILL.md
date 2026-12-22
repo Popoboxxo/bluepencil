@@ -1,6 +1,6 @@
 ---
 name: mcp-viz-logger
-description: "Use when logging agent visualization events via the viz-logger MCP server."
+description: "Use when logging agent start, delegation or end events for agent-meta visualizations — a write-only event logger, not general-purpose storage; details in `config/plugin-catalog.yaml`."
 ---
 
 # MCP: viz-logger

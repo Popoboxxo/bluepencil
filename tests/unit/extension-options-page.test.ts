@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * The options page after B.4/B.5 (AC-B48, SEC-15).
  *
  * The page used to offer *Turn on here* / *Turn off here*: two buttons that asked the worker to

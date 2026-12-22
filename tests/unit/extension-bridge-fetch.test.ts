@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * The bridge's forward-to-worker hop (#116).
  *
  * The page waits 35 s for an answer; a bridge that lets a broken channel throw, reject or return

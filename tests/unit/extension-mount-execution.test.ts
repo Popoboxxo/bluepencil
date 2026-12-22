@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * The mount sequence — what a click actually injects, and what happens when a page refuses (B.5).
  *
  * The worker used to own this sequence, and it owned it in the way that hides failures: the bridge

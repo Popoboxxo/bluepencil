@@ -1,12 +1,10 @@
 ---
 name: design-system-architect
-version: 0.6.1
-description: 'Translates a UI design-system schema into real, project-bound design-token
-  artifacts (CSS custom properties / Tailwind config) plus the underlying systematics:
-  color-harmony rules, a design-time contrast gate, spacing/breakpoint methodology,
-  component-variant contracts, and motion tokens.'
+version: 0.6.2
+description: 'Design-system schema to tokens (CSS/Tailwind): color harmony, contrast,
+  spacing, variants.'
 prompt_mode: modern
-generated-from: 1-generic/design-system-architect.md@0.6.1
+generated-from: 1-generic/design-system-architect.md@0.6.2
 mode: subagent
 permission:
   read: allow
@@ -79,16 +77,17 @@ On `correction_hints` from a critic → fix ONLY the named findings. Track "roun
 **Goal:** Eine kleine, dependency-freie TypeScript-Bibliothek (Overlay + Headless-Datenlayer + CLI + MCP + Referenz-Hub + Federator + MV3-Extension), mit der ein Reviewer jede Web-App annotieren und die Notizen an einen Entwickler oder einen Agenten uebergeben kann.
 **Languages:** TypeScript, CSS, Markdown, JSON
 
-**Architecture:** src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts adapter.ts export/{markdown,json}.ts
-src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts
+**Architecture:** src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts protocol-headers.ts adapter.ts session-strategy.ts origin.ts text.ts export/{markdown,json}.ts
+src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts note-set.ts legacy-assign.ts sessions.ts origin.ts
 src/adapters/ memory.ts local-storage.ts chrome-storage.ts file.ts http.ts transport.ts
              # transport.ts ist ein additiver Seam (registerHttpTransport); http.ts nutzt ihn,
              # der Default bleibt der eingebaute fetch - kein zweiter Transport-Pfad.
-src/ui/      layer.ts composer.ts panel.ts legend.ts modes.ts present.ts voice.ts keymap.ts styles.ts
+src/ui/      layer.ts layer-{notes,unit,settings,jump,presentation,teardown}.ts composer.ts panel.ts legend.ts modes.ts present.ts keymap.ts styles.ts
 src/element/ index.ts    src/embed/ attach.ts attributes.ts version.ts
 src/federation/ aggregate.ts backend.ts client.ts errors.ts ids.ts index.ts net-policy.ts registry.ts
 src/mcp/     server.ts tools.ts protocol.ts stdio.ts backend.ts options.ts
 server/      index.ts hub.ts handler.ts mcp.ts federator.ts journal.ts mint.ts mint-cli.ts tokens.ts
+             viewer.ts viewer-html.ts viewer-bookmarklet.ts launcher-html.ts oidc.ts login-html.ts (Viewer + OIDC-Login)
              credentials.ts (eine Credential-Wahrheit: credentialMode + acceptedCredentials)
              cors.ts (preflightResponse: eine OPTIONS-Implementierung fuer alle Tueren)
              presence.ts (in-memory, max. 1 Update/Minute, nie persistiert, nie mit Secret)
@@ -132,7 +131,7 @@ Delegation:
 - Component implementation → `frontend-component-engineer`
 - Contrast-gate failure → back to `ui-ux-designer` (schema change), never a unilateral color swap
 - Binding WCAG verdict on rendered components → `accessibility-specialist`
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 
@@ -144,7 +143,7 @@ Delegation:
 - No finished UI components — that is `frontend-component-engineer`
 - Motion tokens always carry a `prefers-reduced-motion` policy
 
-**Delegation (reference only):** implement components → `frontend-component-engineer` · screen-spec input/contrast rework → `ui-ux-designer` · WCAG verdict → `accessibility-specialist` · code quality → `code-reviewer`
+**Handoff:** declared centrally in `config/role-defaults.yaml` (`handoff`) — do not restate targets here.
 
 **User proxy:** `main_chat`.
 

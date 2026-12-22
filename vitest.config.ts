@@ -1,4 +1,19 @@
-import { defineConfig } from "vitest/config";
+import { availableParallelism } from "node:os";
+
+import { configDefaults, defineConfig } from "vitest/config";
+
+/**
+ * Worker cap for many-core hosts.
+ *
+ * Vitest's default is `availableParallelism() - 1` workers: 63 on a 64-core box. Each jsdom worker
+ * builds its own window, and several suites spawn child processes (esbuild bundles, the hub, the
+ * CLI) on top, so a full run oversubscribed the CPU — measured: the 20-cycle enable/disable test
+ * went from 1.7 s alone to 14 s in the full run, and the slowest tests crossed the 5 s timeout
+ * whenever other work shared the host. Wall time does not improve past ~16 workers (the suite is
+ * bound by per-file environment set-up, not by test bodies), so more workers only add contention.
+ * `--maxWorkers` on the CLI still overrides this.
+ */
+const MAX_WORKERS = Math.max(1, Math.min(16, Math.floor(availableParallelism() / 2)));
 
 export default defineConfig({
   test: {
@@ -21,6 +36,15 @@ export default defineConfig({
     // only `default`, and a named import is `undefined` there.
     environment: "jsdom",
     include: ["tests/unit/**/*.test.ts"],
+    // `.tmp/` holds scratch checkouts (e.g. `.tmp/main-clone`) with their own `tests/unit`. The
+    // include glob is root-anchored and does not reach them today; the exclude keeps it that way.
+    exclude: [...configDefaults.exclude, ".tmp/**"],
+    maxWorkers: MAX_WORKERS,
+    // Realistic budgets for a shared host. The 5 s default is a desktop-idle number: suites that
+    // spawn a bundled hub or CLI already wait up to 10 s for the child internally, and a jsdom
+    // suite's first test pays the cold module graph. A real hang still fails, just later.
+    testTimeout: 20_000,
+    hookTimeout: 30_000,
     reporters: ["default"],
     restoreMocks: true,
     // Vitest 5 also clears recorded mock calls before every test (`clearMocks: true` is the new

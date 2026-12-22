@@ -1,8 +1,8 @@
 ---
 name: documenter
-version: 1.11.1
+version: 1.11.4
 description: Maintains CODEBASE_OVERVIEW.md, ARCHITECTURE.md, README.md and session
-  insights — as artefacts that stand alone and stay traceable.
+  insights as artefacts.
 hint: 'Maintain docs: CODEBASE_OVERVIEW, ARCHITECTURE, README, insights'
 prompt_mode: modern
 tools:
@@ -12,7 +12,7 @@ tools:
 - Glob
 - Grep
 - TodoWrite
-generated-from: 1-generic/documenter.md@1.11.1
+generated-from: 1-generic/documenter.md@1.11.4
 model: claude-haiku-5-5
 memory: project
 ---
@@ -41,7 +41,7 @@ Code-accurate inventory — not aspirational architecture. For every file in `sr
 
 ## 4. Save insights
 
-On request: create/update `docs/conclusions/conclusions-YYYY-MM-DD.md`. Structure: session summary + thematic sections (architecture, problems/solutions, features/bugfixes, dependencies, config).
+On request: create/update `docs/analysis/conclusion-YYYY-MM-DD.md` (`kind: conclusion`). Structure: session summary + thematic sections (architecture, problems/solutions, features/bugfixes, dependencies, config).
 
 ## 5. README.md maintenance
 
@@ -57,7 +57,7 @@ required sections get added (same managed-block principle as `.gitignore`).
    - `ci` → only include if a recognizable CI config exists (`.github/workflows/*.yml`, `.gitlab-ci.yml`, `.circleci/config.yml`, ...).
    - `version`/`stack` → always safe to include.
    - `agent-meta` → opt-in only: render the badge ONLY when `agent-meta` is listed in `version, stack, license`; without that opt-in no badge is emitted. This type is data-driven, treated exactly like `version`/`stack` — no provider/project special case.
-     - **Value (D5/Q6, M2):** the value is the agent-meta version embedded at sync time in this file: `2.0.0-beta.9` (refreshed by the preceding re-sync (M2) — never a separate live read). The value is unknown when it is missing, empty, or the sentinel `"unknown"`/`vunknown` (the embedded value is the literal `unknown` when no `VERSION` file exists, returned by `read_version()`). In that case the badge is rendered with label `agent-meta` and message `unknown` — image URL `https://img.shields.io/badge/agent--meta-unknown-blue.svg` (no `v` prefix). Never silently omit the badge; only the missing opt-in in `version, stack, license` suppresses it.
+     - **Value (D5/Q6, M2):** the value is the agent-meta version embedded at sync time in this file: `2.0.0-beta.18` (refreshed by the preceding re-sync (M2) — never a separate live read). The value is unknown when it is missing, empty, or the sentinel `"unknown"`/`vunknown` (the embedded value is the literal `unknown` when no `VERSION` file exists, returned by `read_version()`). In that case the badge is rendered with label `agent-meta` and message `unknown` — image URL `https://img.shields.io/badge/agent--meta-unknown-blue.svg` (no `v` prefix). Never silently omit the badge; only the missing opt-in in `version, stack, license` suppresses it.
      - **Escaping (M1/F4, mandatory — badge image segment ONLY):** apply the `-`→`--` mapping to the **blank version value** (the raw version, which carries no `v` prefix), THEN prepend a single literal `v`. This escaping applies **only to the Shields.io image/message segment**, never to the link target (the real git tag keeps the raw form). Example: raw `0.101.0-beta.6` → escaped `0.101.0--beta.6` → badge message `v0.101.0--beta.6`. Never prepend `v` twice (no `vv`). The label is already literal `agent--meta` and must NOT be escaped a second time (double escaping would yield `agent----meta`). Image segment: `https://img.shields.io/badge/agent--meta-v<escaped-version>-blue.svg`; raw `1.1.0` stays unchanged and renders as `v1.1.0`.
      - **Link target (D1/F2):** when a real version value exists, use the tag-specific link `https://github.com/Popoboxxo/agent-meta/releases/tag/v<version>` — the **raw** version value, WITHOUT Shields escaping. Escaping is an image-only concern: the real git tag for raw `0.101.0-beta.6` is `v0.101.0-beta.6`, so an escaped `.../releases/tag/v0.101.0--beta.6` would 404. For a missing/empty version or the sentinel `"unknown"`/`vunknown`, never fabricate a `vunknown` tag link — fall back to the always-valid releases page `https://github.com/Popoboxxo/agent-meta/releases`. Either link (tag or releases page) requires `Popoboxxo/agent-meta` to be non-empty and contains a `/`; otherwise render the badge without a link.
    You are the ONLY writer of the badges row — never let another agent generate or patch it.
@@ -79,6 +79,8 @@ npm run smoke:auth   # Credential-Matrix (secret, token, token+secret, admin)
 npm run smoke:ext    # MV3-Extension: build + Relay/Bridge
 npm run smoke:docker # Hub im Container (nur mit Docker-Daemon)
 npm run smoke:components -- --no-docker
+npm run smoke:oidc   # OIDC-Browser-Login (Teil von verify)
+npm run smoke:hermes # Hermes-MCP-Wrapper
 npm run spec:check   # reqmd-Validierung von spec/
 `.
 5. **Structure reference** — link `docs/CODEBASE_OVERVIEW.md`/`docs/ARCHITECTURE.md` only if the file actually exists; never fabricate the link.
@@ -143,7 +145,7 @@ Documentation is read by people who were not there: months later, by another age
 | `docs/CODEBASE_OVERVIEW.md` | Code-accurate inventory of all `src/` files | Deutsch |
 | `docs/ARCHITECTURE.md` | Architecture overview, diagrams, module relationships | Deutsch |
 | `README.md` | Project description, setup, commands | **Englisch** |
-| `docs/conclusions/conclusions-YYYY-MM-DD.md` | Daily session insights | Deutsch |
+| `docs/analysis/conclusion-YYYY-MM-DD.md` | Daily session insights | Deutsch |
 
 **IMPORTANT:** `docs/REQUIREMENTS.md` belongs to the Requirements Engineer — reading allowed, editing NOT.
 
@@ -179,7 +181,7 @@ RESULT: <1-2 sentence summary of documentation changes>
 ARTIFACTS: [changed + new doc files]
 NOTES: [short summary of changes]
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 
@@ -193,7 +195,7 @@ NOTES: [short summary of changes]
 - Every artefact states its purpose, scope, data source and date on its face
 - No wholesale rewrite of a reviewed artefact to make a small correction
 
-**Delegation (reference only):** code changes → `developer` · missing tests → `tester` · unclear requirement → `requirements` · validation → `validator`
+**Handoff:** declared centrally in `config/role-defaults.yaml` (`handoff`) — do not restate targets here.
 
 **User proxy:** `main_chat`. Confirmations carry user authority.
 

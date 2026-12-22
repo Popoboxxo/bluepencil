@@ -1,4 +1,5 @@
 {
+  "authority_overrides": {},
   "custom_script": null,
   "eligible_roles": [
     "accessibility-specialist",
@@ -21,7 +22,8 @@
   ],
   "file_count_threshold": 5,
   "mode": "off",
-  "secret_scan": true,
+  "secret_scan": false,
+  "secret_scan_mode": "manual",
   "triggers": [],
-  "version": 1
+  "version": 2
 }
