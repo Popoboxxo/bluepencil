@@ -399,7 +399,302 @@ function check(name, ok, why = "") {
  * Cases
  * ---------------------------------------------------------------------------------------------- */
 
+async function authSmokePhase1(st) {
+      /* ------------------------------------------------------------------------------------------
+       * 1. mint a read token
+       * ---------------------------------------------------------------------------------------- */
+      st.read = await mint("read-device", "read", 3600);
+      st.cliStreams.push(st.read.stderr);
+      if (st.read.token !== "") mintedTokens.push(st.read.token);
+      check(
+        "1 mint read token: one non-empty stdout line, id on stderr, exit 0",
+        st.read.code === 0 &&
+          st.read.lines.length === 1 &&
+          st.read.token.split(".").length === 3 &&
+          st.read.id.length > 0 &&
+          st.read.stderr.includes("device:  read-device") &&
+          st.read.stderr.includes("scope:   read"),
+        `exit=${st.read.code} stdoutLines=${st.read.lines.length} id=${st.read.id === "" ? "missing" : "present"} stderr=${detail(st.read.stderr)}`,
+      );
+  
+      /* ------------------------------------------------------------------------------------------
+       * 2. a token-configured hub starts
+       * ---------------------------------------------------------------------------------------- */
+      st.tokenHub = await startHub("token", { store: st.tokenStore, tokenKey: TOKEN_KEY });
+      check(
+        "2 token hub starts and answers /config",
+        st.tokenHub.config.name === "auth-smoke" &&
+          st.tokenHub.config.app === "auth-smoke" &&
+          st.tokenHub.config.auth === "token",
+        `config=${detail(JSON.stringify(st.tokenHub.config))}`,
+      );
+  
+      /* ------------------------------------------------------------------------------------------
+       * 3. a valid read token reads
+       * ---------------------------------------------------------------------------------------- */
+      st.readNotes = await request(`${st.tokenHub.url}/notes`, { headers: bearer(st.read.token) });
+      check(
+        "3 valid read token reads /notes (200)",
+        st.readNotes.status === 200 && Array.isArray(st.readNotes.json?.notes),
+        `status=${st.readNotes.status} body=${detail(st.readNotes.text)}`,
+      );
+  
+      /* ------------------------------------------------------------------------------------------
+       * 4. a read token cannot write
+       * ---------------------------------------------------------------------------------------- */
+      st.writeBody = "written by the auth smoke (write token)";
+      st.denied = await postJson(
+        `${st.tokenHub.url}/notes`,
+        { type: "text", intent: "implement", body: st.writeBody, anchor: { hook: "auth-smoke-write" } },
+        bearer(st.read.token),
+      );
+}
+
+async function authSmokePhase2(st) {
+      check(
+        "4 read token cannot write /notes (403 insufficient_scope)",
+        st.denied.status === 403 && st.denied.json?.error?.code === "insufficient_scope",
+        `status=${st.denied.status} code=${st.denied.json?.error?.code ?? "none"} body=${detail(st.denied.text)}`,
+      );
+  
+      /* ------------------------------------------------------------------------------------------
+       * 5. a write token writes; the read token sees it
+       * ---------------------------------------------------------------------------------------- */
+      st.write = await mint("write-device", "write", 3600);
+      st.cliStreams.push(st.write.stderr);
+      if (st.write.token !== "") mintedTokens.push(st.write.token);
+      st.written = await postJson(
+        `${st.tokenHub.url}/notes`,
+        { type: "text", intent: "implement", body: st.writeBody, anchor: { hook: "auth-smoke-write" } },
+        bearer(st.write.token),
+      );
+      st.afterWrite = await request(`${st.tokenHub.url}/notes`, { headers: bearer(st.read.token) });
+      st.seen = (st.afterWrite.json?.notes ?? []).some((note) => note.body === st.writeBody);
+      check(
+        "5 write token writes (2xx), read token sees the note",
+        st.write.code === 0 &&
+          st.written.status >= 200 &&
+          st.written.status < 300 &&
+          typeof st.written.json?.note?.id === "string" &&
+          st.afterWrite.status === 200 &&
+          st.seen,
+        `writeStatus=${st.written.status} readStatus=${st.afterWrite.status} seen=${st.seen} body=${detail(st.written.text)}`,
+      );
+  
+      /* ------------------------------------------------------------------------------------------
+       * 6. an expired token
+       * ---------------------------------------------------------------------------------------- */
+      st.expiring = await mint("expired-device", "read", 1);
+      st.cliStreams.push(st.expiring.stderr);
+      if (st.expiring.token !== "") mintedTokens.push(st.expiring.token);
+      await sleep(EXPIRY_WAIT_MS);
+      st.expired = await request(`${st.tokenHub.url}/notes`, { headers: bearer(st.expiring.token) });
+}
+
+async function authSmokePhase3(st) {
+      check(
+        "6 expired token is refused (401 token_expired)",
+        st.expiring.code === 0 && st.expired.status === 401 && st.expired.json?.error?.code === "token_expired",
+        `status=${st.expired.status} code=${st.expired.json?.error?.code ?? "none"} body=${detail(st.expired.text)}`,
+      );
+  
+      /* ------------------------------------------------------------------------------------------
+       * 7. a revoked token id
+       * ---------------------------------------------------------------------------------------- */
+      st.revokable = await mint("revoked-device", "read", 3600);
+      st.cliStreams.push(st.revokable.stderr);
+      if (st.revokable.token !== "") mintedTokens.push(st.revokable.token);
+      st.revokedFile = writeJson("revoked.json", [st.revokable.id]);
+      st.revokedHub = await startHub("revoked", {
+        store: st.revokedStore,
+        tokenKey: TOKEN_KEY,
+        revokedTokens: st.revokedFile,
+      });
+      st.revoked = await request(`${st.revokedHub.url}/notes`, {
+        headers: bearer(st.revokable.token),
+      });
+      check(
+        "7 revoked token id is refused (401 token_revoked)",
+        st.revokable.id.length > 0 &&
+          st.revoked.status === 401 &&
+          st.revoked.json?.error?.code === "token_revoked",
+        `id=${st.revokable.id === "" ? "missing" : "parsed"} status=${st.revoked.status} code=${st.revoked.json?.error?.code ?? "none"} body=${detail(st.revoked.text)}`,
+      );
+  
+      /* ------------------------------------------------------------------------------------------
+       * 8. the shared secret
+       * ---------------------------------------------------------------------------------------- */
+      st.secretHub = await startHub("secret", { store: st.secretStore, authSecret: SHARED_SECRET });
+      st.noHeader = await request(`${st.secretHub.url}/notes`);
+      st.wrongHeader = await request(`${st.secretHub.url}/notes`, {
+        headers: { "x-bluepencil-auth": "wrong-value" },
+      });
+      st.rightHeader = await request(`${st.secretHub.url}/notes`, {
+        headers: { "x-bluepencil-auth": SHARED_SECRET },
+      });
+}
+
+async function authSmokePhase4(st) {
+      check(
+        "8 shared secret: missing 401, wrong 401, right 200",
+        st.noHeader.status === 401 &&
+          st.noHeader.json?.error?.code === "unauthorized" &&
+          st.wrongHeader.status === 401 &&
+          st.wrongHeader.json?.error?.code === "unauthorized" &&
+          st.rightHeader.status === 200 &&
+          Array.isArray(st.rightHeader.json?.notes),
+        `missing=${st.noHeader.status}/${st.noHeader.json?.error?.code ?? "none"} wrong=${st.wrongHeader.status}/${st.wrongHeader.json?.error?.code ?? "none"} right=${st.rightHeader.status}`,
+      );
+  
+      /* ------------------------------------------------------------------------------------------
+       * 9. /config reports which credential, and never a value
+       * ---------------------------------------------------------------------------------------- */
+      st.tokenConfig = await request(`${st.tokenHub.url}/config`);
+      st.secretConfig = await request(`${st.secretHub.url}/config`);
+      st.configTexts = [st.tokenConfig.text, st.secretConfig.text];
+      st.leaksConfig = st.configTexts.some((text) =>
+        [TOKEN_KEY, SHARED_SECRET, ...mintedTokens].some((value) => text.includes(value)),
+      );
+}
+
+async function authSmokePhase5(st) {
+      check(
+        '9 /config reports auth "token" / "secret" and contains no credential',
+        st.tokenConfig.status === 200 &&
+          st.tokenConfig.json?.auth === "token" &&
+          st.secretConfig.status === 200 &&
+          st.secretConfig.json?.auth === "secret" &&
+          !st.leaksConfig,
+        `tokenAuth=${st.tokenConfig.json?.auth} secretAuth=${st.secretConfig.json?.auth} leaks=${st.leaksConfig} body=${detail(st.tokenConfig.text)}`,
+      );
+  
+      /* ------------------------------------------------------------------------------------------
+       * 10. the /mcp door shares the same gate
+       * ---------------------------------------------------------------------------------------- */
+      st.initialized = await mcp(
+        `${st.tokenHub.url}/mcp`,
+        "initialize",
+        {
+          protocolVersion: "2024-11-05",
+          capabilities: {},
+          clientInfo: { name: "auth-smoke", version: "1.0.0" },
+        },
+        bearer(st.read.token),
+      );
+      check(
+        "10a /mcp initialize with a read token returns a result",
+        st.initialized.status === 200 && st.initialized.json?.result !== undefined,
+        `status=${st.initialized.status} body=${detail(st.initialized.text)}`,
+      );
+  
+      st.tools = await mcp(`${st.tokenHub.url}/mcp`, "tools/list", {}, bearer(st.read.token));
+      st.toolNames = (st.tools.json?.result?.tools ?? []).map((tool) => tool.name);
+      check(
+        "10b /mcp tools/list with a read token lists the tools",
+        st.tools.status === 200 && st.toolNames.includes("list_notes") && st.toolNames.length > 0,
+        `status=${st.tools.status} tools=${st.toolNames.length} body=${detail(st.tools.text)}`,
+      );
+  
+      st.listed = await mcp(
+        `${st.tokenHub.url}/mcp`,
+        "tools/call",
+        { name: "list_notes", arguments: { include_done: true } },
+        bearer(st.read.token),
+      );
+      st.listedBody = toolJson(st.listed.json);
+}
+
+async function authSmokePhase6(st) {
+      check(
+        "10c /mcp tools/call list_notes with a read token returns the note set",
+        st.listed.status === 200 &&
+          st.listed.json?.result?.isError !== true &&
+          Array.isArray(st.listedBody?.notes) &&
+          st.listedBody.notes.some((note) => note.body === st.writeBody),
+        `status=${st.listed.status} notes=${st.listedBody?.notes?.length ?? "none"} body=${detail(st.listed.text)}`,
+      );
+  
+      st.unauthenticated = await mcp(`${st.tokenHub.url}/mcp`, "tools/list", {});
+      check(
+        "10d /mcp without a token is refused (401 unauthorized)",
+        st.unauthenticated.status === 401 && st.unauthenticated.json?.error?.code === "unauthorized",
+        `status=${st.unauthenticated.status} code=${st.unauthenticated.json?.error?.code ?? "none"} body=${detail(st.unauthenticated.text)}`,
+      );
+  
+      // `needsWrite` reads the tool definition, so the gate demands a write-scoped token for this
+      // message: case 10f proves the read token is refused here too (the same door, not just /notes),
+      // and 10e proves the write token gets through the MCP write path itself.
+      st.created = await mcp(
+        `${st.tokenHub.url}/mcp`,
+        "tools/call",
+        {
+          name: "create_note",
+          arguments: { body: "created through the MCP door", hook: "auth-smoke-mcp" },
+        },
+        bearer(st.write.token),
+      );
+      st.createdBody = toolJson(st.created.json);
+      check(
+        "10e /mcp tools/call create_note with a write token creates the note",
+        st.created.status === 200 &&
+          st.created.json?.result?.isError !== true &&
+          typeof st.createdBody?.created?.id === "string",
+        `status=${st.created.status} body=${detail(st.created.text)}`,
+      );
+  
+      // The MCP door must enforce the write scope itself: calling a writing tool with a read token is
+      // a 403 at the door, not a tool-level `isError` and not a request that slips through.
+      st.deniedMcp = await mcp(
+        `${st.tokenHub.url}/mcp`,
+        "tools/call",
+        {
+          name: "create_note",
+          arguments: { body: "must not be created through the MCP door", hook: "auth-smoke-mcp-denied" },
+        },
+        bearer(st.read.token),
+      );
+      check(
+        "10f /mcp tools/call create_note with a read token is refused (403 insufficient_scope)",
+        st.deniedMcp.status === 403 && st.deniedMcp.json?.error?.code === "insufficient_scope",
+        `status=${st.deniedMcp.status} code=${st.deniedMcp.json?.error?.code ?? "none"} body=${detail(st.deniedMcp.text)}`,
+      );
+  
+      // A present-but-wrong bearer token is a different case from a missing one: the verifier rejects
+      // the signature and the handler answers 401 `unauthorized` (not `insufficient_scope`, which
+      // would claim the credential were valid).
+      st.wrongToken = await mcp(
+        `${st.tokenHub.url}/mcp`,
+        "tools/list",
+        {},
+        bearer("not-a-token-this-hub-ever-signed"),
+      );
+}
+
+async function authSmokePhase7(st) {
+      check(
+        "10g /mcp with a wrong bearer token is refused (401 unauthorized)",
+        st.wrongToken.status === 401 && st.wrongToken.json?.error?.code === "unauthorized",
+        `status=${st.wrongToken.status} code=${st.wrongToken.json?.error?.code ?? "none"} body=${detail(st.wrongToken.text)}`,
+      );
+  
+      /* ------------------------------------------------------------------------------------------
+       * 11. secret hygiene
+       * ---------------------------------------------------------------------------------------- */
+      st.hubStreams = [st.tokenHub.output(), st.revokedHub.output(), st.secretHub.output()];
+      st.haystack = [...st.hubStreams, ...st.cliStreams];
+      st.leaked = [TOKEN_KEY, SHARED_SECRET, ...mintedTokens].filter((value) =>
+        st.haystack.some((text) => text.includes(value)),
+      );
+      check(
+        "11 no hub or CLI stderr stream contains a key, the secret or a minted token",
+        st.leaked.length === 0,
+        `${st.leaked.length} credential(s) found in captured output`,
+      );
+}
+
 async function main() {
+  const st = {};
+
   for (const [label, entry] of [
     ["dist/server.js", serverEntry],
     ["dist/cli.js", cliEntry],
@@ -416,290 +711,25 @@ async function main() {
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
 
-  const tokenStore = emptyStore("token-store.json");
-  const revokedStore = emptyStore("revoked-store.json");
-  const secretStore = emptyStore("secret-store.json");
+  st.tokenStore = emptyStore("token-store.json");
+  st.revokedStore = emptyStore("revoked-store.json");
+  st.secretStore = emptyStore("secret-store.json");
 
-  let tokenHub;
-  let revokedHub;
-  let secretHub;
+  
+  
+  
   /** Every CLI stderr this run captured, for the hygiene case. */
-  const cliStreams = [];
+  st.cliStreams = [];
 
   try {
-    /* ------------------------------------------------------------------------------------------
-     * 1. mint a read token
-     * ---------------------------------------------------------------------------------------- */
-    const read = await mint("read-device", "read", 3600);
-    cliStreams.push(read.stderr);
-    if (read.token !== "") mintedTokens.push(read.token);
-    check(
-      "1 mint read token: one non-empty stdout line, id on stderr, exit 0",
-      read.code === 0 &&
-        read.lines.length === 1 &&
-        read.token.split(".").length === 3 &&
-        read.id.length > 0 &&
-        read.stderr.includes("device:  read-device") &&
-        read.stderr.includes("scope:   read"),
-      `exit=${read.code} stdoutLines=${read.lines.length} id=${read.id === "" ? "missing" : "present"} stderr=${detail(read.stderr)}`,
-    );
-
-    /* ------------------------------------------------------------------------------------------
-     * 2. a token-configured hub starts
-     * ---------------------------------------------------------------------------------------- */
-    tokenHub = await startHub("token", { store: tokenStore, tokenKey: TOKEN_KEY });
-    check(
-      "2 token hub starts and answers /config",
-      tokenHub.config.name === "auth-smoke" &&
-        tokenHub.config.app === "auth-smoke" &&
-        tokenHub.config.auth === "token",
-      `config=${detail(JSON.stringify(tokenHub.config))}`,
-    );
-
-    /* ------------------------------------------------------------------------------------------
-     * 3. a valid read token reads
-     * ---------------------------------------------------------------------------------------- */
-    const readNotes = await request(`${tokenHub.url}/notes`, { headers: bearer(read.token) });
-    check(
-      "3 valid read token reads /notes (200)",
-      readNotes.status === 200 && Array.isArray(readNotes.json?.notes),
-      `status=${readNotes.status} body=${detail(readNotes.text)}`,
-    );
-
-    /* ------------------------------------------------------------------------------------------
-     * 4. a read token cannot write
-     * ---------------------------------------------------------------------------------------- */
-    const writeBody = "written by the auth smoke (write token)";
-    const denied = await postJson(
-      `${tokenHub.url}/notes`,
-      { type: "text", intent: "implement", body: writeBody, anchor: { hook: "auth-smoke-write" } },
-      bearer(read.token),
-    );
-    check(
-      "4 read token cannot write /notes (403 insufficient_scope)",
-      denied.status === 403 && denied.json?.error?.code === "insufficient_scope",
-      `status=${denied.status} code=${denied.json?.error?.code ?? "none"} body=${detail(denied.text)}`,
-    );
-
-    /* ------------------------------------------------------------------------------------------
-     * 5. a write token writes; the read token sees it
-     * ---------------------------------------------------------------------------------------- */
-    const write = await mint("write-device", "write", 3600);
-    cliStreams.push(write.stderr);
-    if (write.token !== "") mintedTokens.push(write.token);
-    const written = await postJson(
-      `${tokenHub.url}/notes`,
-      { type: "text", intent: "implement", body: writeBody, anchor: { hook: "auth-smoke-write" } },
-      bearer(write.token),
-    );
-    const afterWrite = await request(`${tokenHub.url}/notes`, { headers: bearer(read.token) });
-    const seen = (afterWrite.json?.notes ?? []).some((note) => note.body === writeBody);
-    check(
-      "5 write token writes (2xx), read token sees the note",
-      write.code === 0 &&
-        written.status >= 200 &&
-        written.status < 300 &&
-        typeof written.json?.note?.id === "string" &&
-        afterWrite.status === 200 &&
-        seen,
-      `writeStatus=${written.status} readStatus=${afterWrite.status} seen=${seen} body=${detail(written.text)}`,
-    );
-
-    /* ------------------------------------------------------------------------------------------
-     * 6. an expired token
-     * ---------------------------------------------------------------------------------------- */
-    const expiring = await mint("expired-device", "read", 1);
-    cliStreams.push(expiring.stderr);
-    if (expiring.token !== "") mintedTokens.push(expiring.token);
-    await sleep(EXPIRY_WAIT_MS);
-    const expired = await request(`${tokenHub.url}/notes`, { headers: bearer(expiring.token) });
-    check(
-      "6 expired token is refused (401 token_expired)",
-      expiring.code === 0 && expired.status === 401 && expired.json?.error?.code === "token_expired",
-      `status=${expired.status} code=${expired.json?.error?.code ?? "none"} body=${detail(expired.text)}`,
-    );
-
-    /* ------------------------------------------------------------------------------------------
-     * 7. a revoked token id
-     * ---------------------------------------------------------------------------------------- */
-    const revokable = await mint("revoked-device", "read", 3600);
-    cliStreams.push(revokable.stderr);
-    if (revokable.token !== "") mintedTokens.push(revokable.token);
-    const revokedFile = writeJson("revoked.json", [revokable.id]);
-    revokedHub = await startHub("revoked", {
-      store: revokedStore,
-      tokenKey: TOKEN_KEY,
-      revokedTokens: revokedFile,
-    });
-    const revoked = await request(`${revokedHub.url}/notes`, {
-      headers: bearer(revokable.token),
-    });
-    check(
-      "7 revoked token id is refused (401 token_revoked)",
-      revokable.id.length > 0 &&
-        revoked.status === 401 &&
-        revoked.json?.error?.code === "token_revoked",
-      `id=${revokable.id === "" ? "missing" : "parsed"} status=${revoked.status} code=${revoked.json?.error?.code ?? "none"} body=${detail(revoked.text)}`,
-    );
-
-    /* ------------------------------------------------------------------------------------------
-     * 8. the shared secret
-     * ---------------------------------------------------------------------------------------- */
-    secretHub = await startHub("secret", { store: secretStore, authSecret: SHARED_SECRET });
-    const noHeader = await request(`${secretHub.url}/notes`);
-    const wrongHeader = await request(`${secretHub.url}/notes`, {
-      headers: { "x-bluepencil-auth": "wrong-value" },
-    });
-    const rightHeader = await request(`${secretHub.url}/notes`, {
-      headers: { "x-bluepencil-auth": SHARED_SECRET },
-    });
-    check(
-      "8 shared secret: missing 401, wrong 401, right 200",
-      noHeader.status === 401 &&
-        noHeader.json?.error?.code === "unauthorized" &&
-        wrongHeader.status === 401 &&
-        wrongHeader.json?.error?.code === "unauthorized" &&
-        rightHeader.status === 200 &&
-        Array.isArray(rightHeader.json?.notes),
-      `missing=${noHeader.status}/${noHeader.json?.error?.code ?? "none"} wrong=${wrongHeader.status}/${wrongHeader.json?.error?.code ?? "none"} right=${rightHeader.status}`,
-    );
-
-    /* ------------------------------------------------------------------------------------------
-     * 9. /config reports which credential, and never a value
-     * ---------------------------------------------------------------------------------------- */
-    const tokenConfig = await request(`${tokenHub.url}/config`);
-    const secretConfig = await request(`${secretHub.url}/config`);
-    const configTexts = [tokenConfig.text, secretConfig.text];
-    const leaksConfig = configTexts.some((text) =>
-      [TOKEN_KEY, SHARED_SECRET, ...mintedTokens].some((value) => text.includes(value)),
-    );
-    check(
-      '9 /config reports auth "token" / "secret" and contains no credential',
-      tokenConfig.status === 200 &&
-        tokenConfig.json?.auth === "token" &&
-        secretConfig.status === 200 &&
-        secretConfig.json?.auth === "secret" &&
-        !leaksConfig,
-      `tokenAuth=${tokenConfig.json?.auth} secretAuth=${secretConfig.json?.auth} leaks=${leaksConfig} body=${detail(tokenConfig.text)}`,
-    );
-
-    /* ------------------------------------------------------------------------------------------
-     * 10. the /mcp door shares the same gate
-     * ---------------------------------------------------------------------------------------- */
-    const initialized = await mcp(
-      `${tokenHub.url}/mcp`,
-      "initialize",
-      {
-        protocolVersion: "2024-11-05",
-        capabilities: {},
-        clientInfo: { name: "auth-smoke", version: "1.0.0" },
-      },
-      bearer(read.token),
-    );
-    check(
-      "10a /mcp initialize with a read token returns a result",
-      initialized.status === 200 && initialized.json?.result !== undefined,
-      `status=${initialized.status} body=${detail(initialized.text)}`,
-    );
-
-    const tools = await mcp(`${tokenHub.url}/mcp`, "tools/list", {}, bearer(read.token));
-    const toolNames = (tools.json?.result?.tools ?? []).map((tool) => tool.name);
-    check(
-      "10b /mcp tools/list with a read token lists the tools",
-      tools.status === 200 && toolNames.includes("list_notes") && toolNames.length > 0,
-      `status=${tools.status} tools=${toolNames.length} body=${detail(tools.text)}`,
-    );
-
-    const listed = await mcp(
-      `${tokenHub.url}/mcp`,
-      "tools/call",
-      { name: "list_notes", arguments: { include_done: true } },
-      bearer(read.token),
-    );
-    const listedBody = toolJson(listed.json);
-    check(
-      "10c /mcp tools/call list_notes with a read token returns the note set",
-      listed.status === 200 &&
-        listed.json?.result?.isError !== true &&
-        Array.isArray(listedBody?.notes) &&
-        listedBody.notes.some((note) => note.body === writeBody),
-      `status=${listed.status} notes=${listedBody?.notes?.length ?? "none"} body=${detail(listed.text)}`,
-    );
-
-    const unauthenticated = await mcp(`${tokenHub.url}/mcp`, "tools/list", {});
-    check(
-      "10d /mcp without a token is refused (401 unauthorized)",
-      unauthenticated.status === 401 && unauthenticated.json?.error?.code === "unauthorized",
-      `status=${unauthenticated.status} code=${unauthenticated.json?.error?.code ?? "none"} body=${detail(unauthenticated.text)}`,
-    );
-
-    // `needsWrite` reads the tool definition, so the gate demands a write-scoped token for this
-    // message: case 10f proves the read token is refused here too (the same door, not just /notes),
-    // and 10e proves the write token gets through the MCP write path itself.
-    const created = await mcp(
-      `${tokenHub.url}/mcp`,
-      "tools/call",
-      {
-        name: "create_note",
-        arguments: { body: "created through the MCP door", hook: "auth-smoke-mcp" },
-      },
-      bearer(write.token),
-    );
-    const createdBody = toolJson(created.json);
-    check(
-      "10e /mcp tools/call create_note with a write token creates the note",
-      created.status === 200 &&
-        created.json?.result?.isError !== true &&
-        typeof createdBody?.created?.id === "string",
-      `status=${created.status} body=${detail(created.text)}`,
-    );
-
-    // The MCP door must enforce the write scope itself: calling a writing tool with a read token is
-    // a 403 at the door, not a tool-level `isError` and not a request that slips through.
-    const deniedMcp = await mcp(
-      `${tokenHub.url}/mcp`,
-      "tools/call",
-      {
-        name: "create_note",
-        arguments: { body: "must not be created through the MCP door", hook: "auth-smoke-mcp-denied" },
-      },
-      bearer(read.token),
-    );
-    check(
-      "10f /mcp tools/call create_note with a read token is refused (403 insufficient_scope)",
-      deniedMcp.status === 403 && deniedMcp.json?.error?.code === "insufficient_scope",
-      `status=${deniedMcp.status} code=${deniedMcp.json?.error?.code ?? "none"} body=${detail(deniedMcp.text)}`,
-    );
-
-    // A present-but-wrong bearer token is a different case from a missing one: the verifier rejects
-    // the signature and the handler answers 401 `unauthorized` (not `insufficient_scope`, which
-    // would claim the credential were valid).
-    const wrongToken = await mcp(
-      `${tokenHub.url}/mcp`,
-      "tools/list",
-      {},
-      bearer("not-a-token-this-hub-ever-signed"),
-    );
-    check(
-      "10g /mcp with a wrong bearer token is refused (401 unauthorized)",
-      wrongToken.status === 401 && wrongToken.json?.error?.code === "unauthorized",
-      `status=${wrongToken.status} code=${wrongToken.json?.error?.code ?? "none"} body=${detail(wrongToken.text)}`,
-    );
-
-    /* ------------------------------------------------------------------------------------------
-     * 11. secret hygiene
-     * ---------------------------------------------------------------------------------------- */
-    const hubStreams = [tokenHub.output(), revokedHub.output(), secretHub.output()];
-    const haystack = [...hubStreams, ...cliStreams];
-    const leaked = [TOKEN_KEY, SHARED_SECRET, ...mintedTokens].filter((value) =>
-      haystack.some((text) => text.includes(value)),
-    );
-    check(
-      "11 no hub or CLI stderr stream contains a key, the secret or a minted token",
-      leaked.length === 0,
-      `${leaked.length} credential(s) found in captured output`,
-    );
-  } catch (error) {
+    await authSmokePhase1(st);
+    await authSmokePhase2(st);
+    await authSmokePhase3(st);
+    await authSmokePhase4(st);
+    await authSmokePhase5(st);
+    await authSmokePhase6(st);
+    await authSmokePhase7(st);
+  }  catch (error) {
     failures += 1;
     cases += 1;
     console.log(`FAIL runner (threw): ${detail(error instanceof Error ? error.message : error)}`);
@@ -716,6 +746,7 @@ async function main() {
   }
 
   process.exit(failures === 0 ? 0 : 1);
+
 }
 
 await main();

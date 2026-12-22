@@ -1,3 +1,18 @@
+## [0.17.6] - 2026-12-22
+
+### Changed
+
+- **Second code-health refactor pass (audit tail):** the `auth-smoke` runner, the CLI command
+  dispatch (`src/cli/bin.ts`) and the `cli-smoke` case table were split into small phase/command
+  helpers. No CLI behaviour, output or exit code changed; `auth-smoke` passes 17/17 cases.
+- No runtime dependencies added; bundled artifacts unchanged (size guard still within budget).
+
+### Known gaps
+
+- The three bundled UI factories (`createLayer`, `createPanel`, `createPresentation`) remain
+  large; the element bundle has only 0.1 kB gzip of budget headroom, so they need a dedicated
+  size-neutral pass.
+
 ## [0.17.5] - 2026-12-22
 
 ### Changed

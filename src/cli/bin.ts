@@ -453,6 +453,279 @@ BLUEPENCIL_REGISTRY (default for instances --registry).
 Exit codes: 0 ok, 1 usage, 2 conflicts (refused), 3 environment mismatch, 4 invalid input,
 5 federation degraded (instances health: an instance is unreachable or unverified).`;
 
+
+function helpCommand(): void {
+  process.stdout.write(`${HELP}\n`);
+}
+
+function inspectCommand(positionals: string[], flags: Record<string, FlagValue>): void {
+  if (positionals.length === 0) fail("inspect needs at least one file");
+  const summaries = positionals.map((path) => {
+    const set = readSet(path);
+    return { file: path, ...inspectBundle(set.bundle) };
+  });
+  print(
+    summaries,
+    flags.json === true,
+    summaries
+      .map(
+        (s) =>
+          `${s.file}: ${s.notes} note(s), ${s.sessions.length} session(s), environments: ${s.environments.join(", ")}\n` +
+          `  status: ${JSON.stringify(s.byStatus)}  intent: ${JSON.stringify(s.byIntent)}  type: ${JSON.stringify(s.byType)}\n` +
+          `  routes: ${s.routes.join(", ") || "(none)"}`,
+      )
+      .join("\n"),
+  );
+  return;
+}
+
+function validateCommand(positionals: string[]): void {
+  if (positionals.length === 0) fail("validate needs at least one file");
+  let invalid = false;
+  for (const path of positionals) {
+    const text = readText(path);
+    let issues: string[] = [];
+    try {
+      const value = JSON.parse(text) as unknown;
+      if (Array.isArray(value)) {
+        issues = value.flatMap((entry, index) =>
+          validateNote(entry).map((issue) => `notes[${index}]: ${issue}`),
+        );
+      } else {
+        issues = validateBundle(value);
+      }
+    } catch (error) {
+      issues = [messageOf(error)];
+    }
+    if (issues.length === 0) {
+      process.stdout.write(`${path}: valid\n`);
+    } else {
+      invalid = true;
+      process.stdout.write(`${path}: ${issues.length} issue(s)\n${issues.map((i) => `  - ${i}`).join("\n")}\n`);
+    }
+  }
+  process.exit(invalid ? EXIT.invalid : EXIT.ok);
+}
+
+function notesCommand(positionals: string[]): void {
+  const path = positionals[0] ?? fail("notes needs a file");
+  const set = readSet(path);
+  // BP-08: canonical serialisation, not `JSON.stringify` — fixed key order, so the same set
+  // read from a differently formatted file prints the same bytes (NFR-17).
+  process.stdout.write(serializeCanonical(set.notes));
+  return;
+}
+
+function exportCommand(positionals: string[], flags: Record<string, FlagValue>): void {
+  const input = positionals[0] ?? fail("export needs an input file");
+  const set = readSet(input);
+  const includeDone = flags["include-done"] !== false;
+  const format = parseFormat(flags);
+  const filter = parseNoteFilter(flags);
+  const effective: NoteFilter = {
+    ...filter,
+    ...(includeDone ? {} : { includeDone: false }),
+  };
+  // One predicate for UI, CLI, exports and MCP (FR-15.3) — the CLI never filters on its own.
+  const selected = filterNotes(set.notes, effective);
+  const dropped = set.notes.filter((note) => !matchesFilter(note, effective)).length;
+  if (dropped > 0) {
+    const reasons: string[] = [];
+    if (!includeDone) reasons.push(`${set.notes.length - excludeDone(set.notes).length} done`);
+    if (Object.keys(filter).length > 0) reasons.push("explicit filters");
+    process.stderr.write(
+      `bluepencil: ${selected.length} of ${set.notes.length} note(s) exported — ${dropped} hidden (${reasons.join(", ") || "filters"})\n`,
+    );
+  }
+  const output =
+    format === "json"
+      ? bundleToJson(
+          createBundle(selected, {
+            // Only an explicit --environment re-tags the notes (a deliberate promotion,
+            // FR-14.8); without the flag the notes' own tags decide, and a mixed set is
+            // refused with exit 3 instead of being silently flattened to one environment.
+            ...(parseEnvironmentFlag(flags, undefined) === undefined
+              ? {}
+              : { environment: parseEnvironmentFlag(flags, undefined) as Environment }),
+            app: set.app,
+            exportedBy: EXPORTED_BY,
+            sessions: set.bundle.sessions,
+          }),
+          { pretty: true },
+        )
+      : // Selection already happened above, so the renderer must not filter again.
+        toMarkdown(sortForReview(selected), { includeDone: true, title: `${set.app.name} review notes` });
+  if (typeof flags.out === "string") {
+    writeFileOrFail(flags.out, output);
+    process.stderr.write(`bluepencil: wrote ${flags.out}\n`);
+  } else {
+    process.stdout.write(output);
+  }
+  return;
+}
+
+function mergeCommand(command: string, positionals: string[], flags: Record<string, FlagValue>): void {
+  const [basePath, incomingPath] =
+    command === "import" ? [positionals[1], positionals[0]] : [positionals[0], positionals[1]];
+  if (basePath === undefined || incomingPath === undefined) {
+    fail(`${command} needs a base file and an incoming file`);
+  }
+  const base = readSet(basePath);
+  const incoming = readSet(incomingPath);
+  // A merge/import always has a target, so a missing --environment falls back to the base
+  // set's own environment (which readSet derived from the notes, not invented).
+  const targetEnvironment = parseEnvironmentFlag(flags, base.environment) ?? DEFAULT_ENVIRONMENT;
+  const mode = parseMode(flags);
+  const onConflict = parseOnConflict(flags);
+  const allowEnvMismatch = flags["allow-env-mismatch"] === true;
+  const writeTarget =
+    typeof flags.out === "string" ? flags.out : command === "import" ? basePath : null;
+  const wantsWrite = writeTarget !== null && flags["dry-run"] !== true;
+
+  const promotion = promoteIncoming(incoming.notes, targetEnvironment, allowEnvMismatch);
+
+  let result: MergeResult;
+  try {
+    result = mergeNotes(base.notes, promotion.notes, {
+      mode,
+      // A merge that writes nothing only has to report conflicts, not refuse them here.
+      dryRun: !wantsWrite,
+      allowEnvMismatch,
+      targetEnvironment,
+      ...(onConflict !== undefined ? { onConflict } : {}),
+    });
+  } catch (error) {
+    const message = messageOf(error);
+    fail(message, /environment/i.test(message) ? EXIT.envMismatch : EXIT.conflict);
+  }
+
+  // A conflict resolved by an explicit policy no longer blocks the write (F2).
+  const resolvedByPolicy = onConflict === "keep-incoming" || onConflict === "keep-existing";
+  const resolvedConflicts: MergeConflict[] = resolvedByPolicy ? result.conflicts : [];
+  const unresolvedConflicts: MergeConflict[] = resolvedByPolicy ? [] : result.conflicts;
+  const refused = unresolvedConflicts.length > 0;
+
+  let written = false;
+  if (wantsWrite && !refused && writeTarget !== null) {
+    // Built before the file system is touched, so a build error cannot follow a write report.
+    const bundle = canonicalBundle(
+      createBundle(result.notes, {
+        environment: targetEnvironment,
+        app: base.app,
+        exportedBy: EXPORTED_BY,
+      }),
+    );
+    writeFileOrFail(writeTarget, bundleToJson(bundle, { pretty: true }));
+    written = true;
+  }
+
+  const report = {
+    mode,
+    dry_run: !written,
+    applied: written,
+    out: writeTarget,
+    promoted: promotion.promoted,
+    added: result.added,
+    updated: result.updated,
+    skipped: result.skipped,
+    removed: result.removed,
+    conflicts: unresolvedConflicts,
+    resolved_conflicts: resolvedConflicts,
+  };
+  print(
+    report,
+    flags.json === true,
+    `${basePath} <- ${incomingPath}: +${result.added} added, ${result.updated} updated, ` +
+      `${result.skipped} skipped, ${result.removed} removed, ` +
+      `${resolvedConflicts.length} resolved conflict(s), ${unresolvedConflicts.length} unresolved conflict(s)` +
+      `${written ? `, wrote ${String(writeTarget)}` : ", nothing written"}`,
+  );
+
+  if (written && writeTarget !== null) {
+    process.stderr.write(`bluepencil: wrote ${writeTarget} (${result.notes.length} note(s))\n`);
+  }
+  if (refused) {
+    process.exit(EXIT.conflict);
+  }
+  return;
+}
+
+async function mcpCommand(): Promise<void> {
+  // The MCP server owns its own argument parsing (--store, --environment, --allow-write).
+  await import("../mcp/server");
+  return;
+}
+
+async function tokenCommand(): Promise<void> {
+  // Mints a signed device token for a token-configured hub (#36, phase 2). A local command
+  // rather than an HTTP endpoint, so minting a credential never needs an unauthenticated request
+  // against the thing it is protecting.
+  const { runTokenCommand } = await import("../../server/mint-cli");
+  await runTokenCommand(process.argv.slice(3));
+  return;
+}
+
+async function demoCommand(): Promise<void> {
+  // Small self-check used by the docs and CI smoke tests. Headless by construction (BP-06):
+  // the demo drives `createStore` + the memory adapter and renders with `toMarkdown`, so the
+  // CLI bundle never reaches the `src/index` facade (and with it the DOM layer).
+  const store = createStore({ adapter: createMemoryAdapter() });
+  try {
+    await store.create({
+      type: "text",
+      body: "demo note from the CLI",
+      anchor: { hook: "demo" },
+      author: "cli",
+      source: "cli:import",
+    });
+    process.stdout.write(toMarkdown(await store.list()));
+  } finally {
+    await store.destroy();
+  }
+  return;
+}
+
+async function dispatchCommand(
+  command: string,
+  positionals: string[],
+  flags: Record<string, FlagValue>,
+): Promise<void> {
+  switch (command) {
+    case "help":
+    case "--help":
+    case "-h":
+      helpCommand();
+      return;
+    case "inspect":
+      inspectCommand(positionals, flags);
+      return;
+    case "validate":
+      validateCommand(positionals);
+      return;
+    case "notes":
+      notesCommand(positionals);
+      return;
+    case "export":
+      exportCommand(positionals, flags);
+      return;
+    case "merge":
+    case "import":
+      mergeCommand(command, positionals, flags);
+      return;
+    case "mcp":
+      await mcpCommand();
+      return;
+    case "token":
+      await tokenCommand();
+      return;
+    case "demo":
+      await demoCommand();
+      return;
+    default:
+      fail(`unknown command "${command}" — try "bluepencil --help"`);
+  }
+}
+
 async function main(argv: string[]): Promise<void> {
   if (argv.includes("--version") || argv[0] === "version") {
     process.stdout.write(`${VERSION}\n`);
@@ -469,246 +742,7 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   validateOptions(flags);
-
-  switch (command) {
-    case "help":
-    case "--help":
-    case "-h": {
-      process.stdout.write(`${HELP}\n`);
-      return;
-    }
-
-    case "inspect": {
-      if (positionals.length === 0) fail("inspect needs at least one file");
-      const summaries = positionals.map((path) => {
-        const set = readSet(path);
-        return { file: path, ...inspectBundle(set.bundle) };
-      });
-      print(
-        summaries,
-        flags.json === true,
-        summaries
-          .map(
-            (s) =>
-              `${s.file}: ${s.notes} note(s), ${s.sessions.length} session(s), environments: ${s.environments.join(", ")}\n` +
-              `  status: ${JSON.stringify(s.byStatus)}  intent: ${JSON.stringify(s.byIntent)}  type: ${JSON.stringify(s.byType)}\n` +
-              `  routes: ${s.routes.join(", ") || "(none)"}`,
-          )
-          .join("\n"),
-      );
-      return;
-    }
-
-    case "validate": {
-      if (positionals.length === 0) fail("validate needs at least one file");
-      let invalid = false;
-      for (const path of positionals) {
-        const text = readText(path);
-        let issues: string[] = [];
-        try {
-          const value = JSON.parse(text) as unknown;
-          if (Array.isArray(value)) {
-            issues = value.flatMap((entry, index) =>
-              validateNote(entry).map((issue) => `notes[${index}]: ${issue}`),
-            );
-          } else {
-            issues = validateBundle(value);
-          }
-        } catch (error) {
-          issues = [messageOf(error)];
-        }
-        if (issues.length === 0) {
-          process.stdout.write(`${path}: valid\n`);
-        } else {
-          invalid = true;
-          process.stdout.write(`${path}: ${issues.length} issue(s)\n${issues.map((i) => `  - ${i}`).join("\n")}\n`);
-        }
-      }
-      process.exit(invalid ? EXIT.invalid : EXIT.ok);
-    }
-
-    case "notes": {
-      const path = positionals[0] ?? fail("notes needs a file");
-      const set = readSet(path);
-      // BP-08: canonical serialisation, not `JSON.stringify` — fixed key order, so the same set
-      // read from a differently formatted file prints the same bytes (NFR-17).
-      process.stdout.write(serializeCanonical(set.notes));
-      return;
-    }
-
-    case "export": {
-      const input = positionals[0] ?? fail("export needs an input file");
-      const set = readSet(input);
-      const includeDone = flags["include-done"] !== false;
-      const format = parseFormat(flags);
-      const filter = parseNoteFilter(flags);
-      const effective: NoteFilter = {
-        ...filter,
-        ...(includeDone ? {} : { includeDone: false }),
-      };
-      // One predicate for UI, CLI, exports and MCP (FR-15.3) — the CLI never filters on its own.
-      const selected = filterNotes(set.notes, effective);
-      const dropped = set.notes.filter((note) => !matchesFilter(note, effective)).length;
-      if (dropped > 0) {
-        const reasons: string[] = [];
-        if (!includeDone) reasons.push(`${set.notes.length - excludeDone(set.notes).length} done`);
-        if (Object.keys(filter).length > 0) reasons.push("explicit filters");
-        process.stderr.write(
-          `bluepencil: ${selected.length} of ${set.notes.length} note(s) exported — ${dropped} hidden (${reasons.join(", ") || "filters"})\n`,
-        );
-      }
-      const output =
-        format === "json"
-          ? bundleToJson(
-              createBundle(selected, {
-                // Only an explicit --environment re-tags the notes (a deliberate promotion,
-                // FR-14.8); without the flag the notes' own tags decide, and a mixed set is
-                // refused with exit 3 instead of being silently flattened to one environment.
-                ...(parseEnvironmentFlag(flags, undefined) === undefined
-                  ? {}
-                  : { environment: parseEnvironmentFlag(flags, undefined) as Environment }),
-                app: set.app,
-                exportedBy: EXPORTED_BY,
-                sessions: set.bundle.sessions,
-              }),
-              { pretty: true },
-            )
-          : // Selection already happened above, so the renderer must not filter again.
-            toMarkdown(sortForReview(selected), { includeDone: true, title: `${set.app.name} review notes` });
-      if (typeof flags.out === "string") {
-        writeFileOrFail(flags.out, output);
-        process.stderr.write(`bluepencil: wrote ${flags.out}\n`);
-      } else {
-        process.stdout.write(output);
-      }
-      return;
-    }
-
-    case "merge":
-    case "import": {
-      const [basePath, incomingPath] =
-        command === "import" ? [positionals[1], positionals[0]] : [positionals[0], positionals[1]];
-      if (basePath === undefined || incomingPath === undefined) {
-        fail(`${command} needs a base file and an incoming file`);
-      }
-      const base = readSet(basePath);
-      const incoming = readSet(incomingPath);
-      // A merge/import always has a target, so a missing --environment falls back to the base
-      // set's own environment (which readSet derived from the notes, not invented).
-      const targetEnvironment = parseEnvironmentFlag(flags, base.environment) ?? DEFAULT_ENVIRONMENT;
-      const mode = parseMode(flags);
-      const onConflict = parseOnConflict(flags);
-      const allowEnvMismatch = flags["allow-env-mismatch"] === true;
-      const writeTarget =
-        typeof flags.out === "string" ? flags.out : command === "import" ? basePath : null;
-      const wantsWrite = writeTarget !== null && flags["dry-run"] !== true;
-
-      const promotion = promoteIncoming(incoming.notes, targetEnvironment, allowEnvMismatch);
-
-      let result: MergeResult;
-      try {
-        result = mergeNotes(base.notes, promotion.notes, {
-          mode,
-          // A merge that writes nothing only has to report conflicts, not refuse them here.
-          dryRun: !wantsWrite,
-          allowEnvMismatch,
-          targetEnvironment,
-          ...(onConflict !== undefined ? { onConflict } : {}),
-        });
-      } catch (error) {
-        const message = messageOf(error);
-        fail(message, /environment/i.test(message) ? EXIT.envMismatch : EXIT.conflict);
-      }
-
-      // A conflict resolved by an explicit policy no longer blocks the write (F2).
-      const resolvedByPolicy = onConflict === "keep-incoming" || onConflict === "keep-existing";
-      const resolvedConflicts: MergeConflict[] = resolvedByPolicy ? result.conflicts : [];
-      const unresolvedConflicts: MergeConflict[] = resolvedByPolicy ? [] : result.conflicts;
-      const refused = unresolvedConflicts.length > 0;
-
-      let written = false;
-      if (wantsWrite && !refused && writeTarget !== null) {
-        // Built before the file system is touched, so a build error cannot follow a write report.
-        const bundle = canonicalBundle(
-          createBundle(result.notes, {
-            environment: targetEnvironment,
-            app: base.app,
-            exportedBy: EXPORTED_BY,
-          }),
-        );
-        writeFileOrFail(writeTarget, bundleToJson(bundle, { pretty: true }));
-        written = true;
-      }
-
-      const report = {
-        mode,
-        dry_run: !written,
-        applied: written,
-        out: writeTarget,
-        promoted: promotion.promoted,
-        added: result.added,
-        updated: result.updated,
-        skipped: result.skipped,
-        removed: result.removed,
-        conflicts: unresolvedConflicts,
-        resolved_conflicts: resolvedConflicts,
-      };
-      print(
-        report,
-        flags.json === true,
-        `${basePath} <- ${incomingPath}: +${result.added} added, ${result.updated} updated, ` +
-          `${result.skipped} skipped, ${result.removed} removed, ` +
-          `${resolvedConflicts.length} resolved conflict(s), ${unresolvedConflicts.length} unresolved conflict(s)` +
-          `${written ? `, wrote ${String(writeTarget)}` : ", nothing written"}`,
-      );
-
-      if (written && writeTarget !== null) {
-        process.stderr.write(`bluepencil: wrote ${writeTarget} (${result.notes.length} note(s))\n`);
-      }
-      if (refused) {
-        process.exit(EXIT.conflict);
-      }
-      return;
-    }
-
-    case "mcp": {
-      // The MCP server owns its own argument parsing (--store, --environment, --allow-write).
-      await import("../mcp/server");
-      return;
-    }
-
-    case "token": {
-      // Mints a signed device token for a token-configured hub (#36, phase 2). A local command
-      // rather than an HTTP endpoint, so minting a credential never needs an unauthenticated request
-      // against the thing it is protecting.
-      const { runTokenCommand } = await import("../../server/mint-cli");
-      await runTokenCommand(process.argv.slice(3));
-      return;
-    }
-
-    case "demo": {
-      // Small self-check used by the docs and CI smoke tests. Headless by construction (BP-06):
-      // the demo drives `createStore` + the memory adapter and renders with `toMarkdown`, so the
-      // CLI bundle never reaches the `src/index` facade (and with it the DOM layer).
-      const store = createStore({ adapter: createMemoryAdapter() });
-      try {
-        await store.create({
-          type: "text",
-          body: "demo note from the CLI",
-          anchor: { hook: "demo" },
-          author: "cli",
-          source: "cli:import",
-        });
-        process.stdout.write(toMarkdown(await store.list()));
-      } finally {
-        await store.destroy();
-      }
-      return;
-    }
-
-    default:
-      fail(`unknown command "${command}" — try "bluepencil --help"`);
-  }
+  await dispatchCommand(command, positionals, flags);
 }
 
 /**
