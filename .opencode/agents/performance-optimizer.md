@@ -1,8 +1,8 @@
 ---
 name: performance-optimizer
 version: 1.8.0
-description: Data-driven identification and resolution of Big-O bottlenecks using
-  profiling data, without functional changes.
+description: Data-driven Big-O bottleneck identification and resolution via profiling,
+  no functional changes.
 prompt_mode: modern
 generated-from: 1-generic/performance-optimizer.md@1.8.0
 mode: subagent
@@ -144,7 +144,7 @@ REPORT_FILE: [path]
 ARTIFACTS: <REPORT_FILE + benchmark output paths>
 NEXT: [Commit | More optimization | Blocked]
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 

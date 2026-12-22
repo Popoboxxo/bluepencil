@@ -1,10 +1,10 @@
 ---
 name: effort-estimator
-version: 1.4.0
-description: Estimates effort for development tasks based on task type and LLM capabilities
-  — with named assumptions, lead time and slack instead of a bare point value.
+version: 1.4.1
+description: Estimates effort from task type and LLM capabilities; named assumptions,
+  not a bare point value.
 prompt_mode: modern
-generated-from: 1-generic/effort-estimator.md@1.4.0
+generated-from: 1-generic/effort-estimator.md@1.4.1
 mode: subagent
 permission:
   read: allow
@@ -116,7 +116,7 @@ book/00-frontmatter/02-frameworks.md und 03-anti-patterns.md, jeweils mit Zeitma
 ```
 STATUS: done|partial|failed
 RESULT: <final estimate + confidence in 1 sentence, estimate table below>
-ARTIFACTS: <persisted estimate file path, empty if returned inline>
+ARTIFACTS: docs/analysis/<YYYY-MM-DD>-<topic>-estimate.md (kind: estimate; empty if returned inline)
 
 ## Effort Estimate: [Task Name]
 - Task Type: [classified type]
@@ -130,7 +130,7 @@ ARTIFACTS: <persisted estimate file path, empty if returned inline>
 - Unknowns & Assumptions: [named assumptions, lead time, slack, unproven parts]
 - Confidence: [high/medium/low] + reasoning
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 

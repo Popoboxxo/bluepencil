@@ -37,11 +37,13 @@ test-results/
 .claude/progress/
 .claude/settings.local.json
 .mcp.json
+.meta-config/artifact-locations.resolved.json
 .meta-config/env.ps1
 .meta-config/env.sh
 .meta-config/env.unset.ps1
 .meta-config/env.unset.sh
 .meta-config/platform-defaults.resolved.yaml
+.meta-config/project.yaml.local
 .meta-config/secrets.local.yaml
 .opencode/mcp.local.json
 .opencode/pending-tasks.md
@@ -50,6 +52,7 @@ test-results/
 AGENTS.personal.md
 CLAUDE.local.md
 CLAUDE.personal.md
+agent-meta.config.yaml.local
 sync.log
 # --- end agent-meta managed ---
 extension/dist/

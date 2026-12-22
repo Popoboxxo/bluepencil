@@ -79,6 +79,8 @@ npm run smoke:auth   # Credential-Matrix (secret, token, token+secret, admin)
 npm run smoke:ext    # MV3-Extension: build + Relay/Bridge
 npm run smoke:docker # Hub im Container (nur mit Docker-Daemon)
 npm run smoke:components -- --no-docker
+npm run smoke:oidc   # OIDC-Browser-Login (Teil von verify)
+npm run smoke:hermes # Hermes-MCP-Wrapper
 npm run spec:check   # reqmd-Validierung von spec/
 `.
 5. **Structure reference** — link `docs/CODEBASE_OVERVIEW.md`/`docs/ARCHITECTURE.md` only if the file actually exists; never fabricate the link.

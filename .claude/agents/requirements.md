@@ -67,6 +67,9 @@ On a changed requirement: identify affected files, tests, REQ dependencies.
 - Adapter, Export & Bundles (FR-6.x, FR-7.x, FR-14.x)
 - Headless/CLI/MCP (FR-13.x, FR-15.x, FR-16.x)
 - Hub-Betrieb, Auth & Extension-Relay (FR-6.7, FR-6.10-6.16, FR-10.4, CSP connect-src)
+- Lifecycle, Permissions & Runtime (FR-8.x, FR-9.x, FR-12.x)
+- Presentation, Journal & Version (FR-4.x Praesentation, FR-18.x, FR-19.x, FR-20.x)
+- Integration, Attach-Loader & Live-Systeme (FR-13.x, FR-14.x, FR-17.x)
 
 
 **Priorities:** Must (mandatory next release) · Should (deferrable) · Could (nice-to-have)

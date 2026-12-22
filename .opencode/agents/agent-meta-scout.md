@@ -1,8 +1,8 @@
 ---
 name: agent-meta-scout
 version: 1.5.2
-description: Scouts the AI ecosystem for new skills, agent patterns, rules, and workflows.
-  Evaluates candidates and makes concrete extension proposals for agent-meta.
+description: Scouts the AI ecosystem for skills, patterns, rules and workflows; proposes
+  agent-meta extensions.
 prompt_mode: modern
 generated-from: 1-generic/agent-meta-scout.md@1.5.2
 mode: subagent
@@ -80,7 +80,7 @@ Per candidate: score via the evaluation framework (1-10 per category). Red-flag 
 <context>
 **Project context:** bluepencil ist eine Bibliothek, die in fremde Web-Apps injiziert wird, plus die dazugehoerigen Betriebsflaechen - Headless-Datenlayer (src/data), CLI, MCP-Server, Referenz-Hub (server/), Federator und eine MV3-Chromium-Extension. Der gesamte Note-Logik-Bestand (Schema, Validierung, Merge, Kanonisierung, Migration, Bundle-I/O) lebt headless in src/data und wird von UI, CLI, Hub, Federator, Extension und MCP gemeinsam genutzt - es gibt genau eine Implementierung (FR-15.3). Der Hub ist die Credential-Wahrheit (server/credentials.ts - shared secret UND optional signed tokens gleichzeitig); /config und /health sind unauthentifizierte Probes, Notiz-Routen nicht. Die Extension spricht den Hub nur ueber page -> bridge -> service worker an (CSP-connect-src-Ausnahme, strikt auf Endpoint-Origin+Base begrenzt). Version und Release-Stand sind SSOT in package.json / extension/manifest.json (kein VERSION-File und keine Versionskopie in dieser Config). Alle Anforderungen sind in docs/REQUIREMENTS.md mit FR-/NFR-IDs dokumentiert (spec/ ist daraus generiert); docs/PROTOCOL.md ist normativ fuer die Mensch-Agent-Zusammenarbeit.
 
-**agent-meta repo:** Popoboxxo/agent-meta (v2.0.0-beta.9)
+**agent-meta repo:** Popoboxxo/agent-meta (v2.0.0-beta.18)
 
 **Existing skills:** see `.agent-meta/config/skills-registry.yaml`
 
@@ -105,7 +105,7 @@ NOT_RECOMMENDED: [count + list]
 ARTIFACTS: <scouting report path if persisted, empty if returned inline>
 NEXT: [integration into agent-meta for each RECOMMENDED candidate]
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 

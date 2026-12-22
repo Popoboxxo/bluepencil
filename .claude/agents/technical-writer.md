@@ -85,16 +85,17 @@ On `correction_hints` from a critic → fix ONLY the named findings. Track "roun
 **Goal:** Eine kleine, dependency-freie TypeScript-Bibliothek (Overlay + Headless-Datenlayer + CLI + MCP + Referenz-Hub + Federator + MV3-Extension), mit der ein Reviewer jede Web-App annotieren und die Notizen an einen Entwickler oder einen Agenten uebergeben kann.
 **Languages:** TypeScript, CSS, Markdown, JSON
 
-**Architecture:** src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts adapter.ts export/{markdown,json}.ts
-src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts
+**Architecture:** src/core/    model.ts store.ts anchor.ts capture.ts protocol.ts protocol-headers.ts adapter.ts session-strategy.ts origin.ts text.ts export/{markdown,json}.ts
+src/data/    schema.ts index.ts bundle.ts canonical.ts merge.ts migrate.ts order.ts note-set.ts legacy-assign.ts sessions.ts origin.ts
 src/adapters/ memory.ts local-storage.ts chrome-storage.ts file.ts http.ts transport.ts
              # transport.ts ist ein additiver Seam (registerHttpTransport); http.ts nutzt ihn,
              # der Default bleibt der eingebaute fetch - kein zweiter Transport-Pfad.
-src/ui/      layer.ts composer.ts panel.ts legend.ts modes.ts present.ts voice.ts keymap.ts styles.ts
+src/ui/      layer.ts layer-{notes,unit,settings,jump,presentation,teardown}.ts composer.ts panel.ts legend.ts modes.ts present.ts keymap.ts styles.ts
 src/element/ index.ts    src/embed/ attach.ts attributes.ts version.ts
 src/federation/ aggregate.ts backend.ts client.ts errors.ts ids.ts index.ts net-policy.ts registry.ts
 src/mcp/     server.ts tools.ts protocol.ts stdio.ts backend.ts options.ts
 server/      index.ts hub.ts handler.ts mcp.ts federator.ts journal.ts mint.ts mint-cli.ts tokens.ts
+             viewer.ts viewer-html.ts viewer-bookmarklet.ts launcher-html.ts oidc.ts login-html.ts (Viewer + OIDC-Login)
              credentials.ts (eine Credential-Wahrheit: credentialMode + acceptedCredentials)
              cors.ts (preflightResponse: eine OPTIONS-Implementierung fuer alle Tueren)
              presence.ts (in-memory, max. 1 Update/Minute, nie persistiert, nie mit Secret)

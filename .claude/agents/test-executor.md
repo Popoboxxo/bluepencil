@@ -35,6 +35,8 @@ npm run smoke:auth   # Credential-Matrix (secret, token, token+secret, admin)
 npm run smoke:ext    # MV3-Extension: build + Relay/Bridge
 npm run smoke:docker # Hub im Container (nur mit Docker-Daemon)
 npm run smoke:components -- --no-docker
+npm run smoke:oidc   # OIDC-Browser-Login (Teil von verify)
+npm run smoke:hermes # Hermes-MCP-Wrapper
 npm run spec:check   # reqmd-Validierung von spec/
 `). Never author, modify, or regenerate tests — not even "quick fixes" to make them pass.
 - **No code generation.** No production code, no test code, no config rewrites. The only file modifications allowed are ephemeral run artifacts the suite itself produces (logs, reports) under `.tmp/runs/`.
@@ -50,6 +52,8 @@ npm run smoke:auth   # Credential-Matrix (secret, token, token+secret, admin)
 npm run smoke:ext    # MV3-Extension: build + Relay/Bridge
 npm run smoke:docker # Hub im Container (nur mit Docker-Daemon)
 npm run smoke:components -- --no-docker
+npm run smoke:oidc   # OIDC-Browser-Login (Teil von verify)
+npm run smoke:hermes # Hermes-MCP-Wrapper
 npm run spec:check   # reqmd-Validierung von spec/
 ` only when the task does not name one.
 - Prefer foreground execution. Record the exit code of every command explicitly.

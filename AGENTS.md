@@ -13,10 +13,10 @@
 ```
 src/
   core/       # model, store, anchor, capture, protocol, adapter, export/{markdown,json} (UI-unabhaengig)
-  data/       # HEADLESS: schema (inkl. Validierung), bundle, canonical, merge, migrate, order (kein DOM)
-  cli/        # bluepencil inspect|validate|merge|export|import
+  data/       # HEADLESS: schema (inkl. Validierung), bundle, canonical, merge, migrate, order, note-set, legacy-assign, sessions, origin (kein DOM)
+  cli/        # bluepencil inspect|validate|notes|export|merge|import|mcp|token|demo
   adapters/   # memory, local-storage, chrome-storage, file, http + transport.ts (registerHttpTransport-Seam)
-  ui/         # layer, composer, panel, legend, modes, present, voice, keymap, styles.ts
+  ui/         # layer (+ layer-notes|unit|settings|jump|presentation|teardown), composer, panel, legend, modes, present, keymap, styles.ts
   i18n/       # en, de
   element/    # <bluepencil-notes> custom element
   embed/      # attach.js one-tag loader (attributes, version)
@@ -24,16 +24,17 @@ src/
   mcp/        # MCP server (server, tools, protocol, stdio, backend, options)
   index.ts    # oeffentliche API: init(), mount(), enable(), disable(), destroy()
 server/       # Referenz-Hub (HTTP + MCP door) und Federator
+              # viewer*.ts + launcher-html.ts (Viewer-Launcher), oidc.ts + login-html.ts (OIDC-Login),
               # credentials.ts (credentialMode/acceptedCredentials), cors.ts (preflightResponse),
               # presence.ts (in-memory Presence), admin*.ts (admin surface), tokens/mint/registry/journal
 extension/    # MV3-Chromium-Extension
   src/        # sw.ts, bridge.ts, connection.ts (Test-connection-Probe), handoff.ts, hub-fetch.ts,
               # page-relay.ts, storage-relay.ts, bootstrap.ts, detect.ts, options.ts, settings.ts
-examples/     # vanilla, attach, parity, presentation, round-trip, voice, federation
+examples/     # vanilla, attach, parity, presentation, round-trip, federation
 scripts/      # build.mjs, dev.mjs, size-guard.mjs, verify-sync.mjs, check-version-bump.mjs, *-smoke.mjs
 tests/        # unit (vitest), e2e (dependency-freier CDP-Harness, kein Playwright)
 spec/         # GENERIERTE reqmd-Spec aus docs/REQUIREMENTS.md (nicht handeditieren)
-docs/         # CONCEPT, REQUIREMENTS, ARCHITECTURE, PROTOCOL, RELEASING, DOCKER, EMBED, EXTENSION, ...
+docs/         # CONCEPT, REQUIREMENTS, ARCHITECTURE, PROTOCOL, RELEASING, DOCKER, EMBED, EXTENSION, VIEWER, OIDC, MCP, FEDERATION, ...
   plans/      # Feature-Plaene (spec-plan-workflow); archive/ fuer abgeschlossene Plaene
   specs/      # Feature-Spezifikationen (spec-plan-workflow)
   spikes/     # Zeitbox-Erkundungen (spec-plan-workflow, Namensmuster *-spike.md)
@@ -59,7 +60,7 @@ docker/       # entrypoint.sh + bin wrappers; Dockerfile + docker-compose.yml im
   /config und /health bleiben credential-frei, Notiz-Routen nie
 - Presence ist in-memory, max. 1 Update/Minute, nie persistiert und nie mit Secret
 - OPTIONS-Preflight kommt aus genau einer Implementierung (server/cors.ts preflightResponse)
-- Bundle-Budget ist knapp: IIFE 44.2/45 kB, Element 47.0/48 kB (min+gzip) - Feature-Zuwachs explizit begruenden
+- Bundle-Budget ist knapp: Core 40.7 kB (Budget 44.7), IIFE 44.4 kB (Budget 45.9), Element 47.6 kB (Budget 49.1), attach 4.1 kB (Limit 8 kB), min+gzip, Stand 2026-11-03 (scripts/size-guard.mjs) - Feature-Zuwachs explizit begruenden
 
 
 ## Code-Konventionen
@@ -97,13 +98,20 @@ Kategorien für Anforderungen (`docs/REQUIREMENTS.md`):
 - Adapter, Export & Bundles (FR-6.x, FR-7.x, FR-14.x)
 - Headless/CLI/MCP (FR-13.x, FR-15.x, FR-16.x)
 - Hub-Betrieb, Auth & Extension-Relay (FR-6.7, FR-6.10-6.16, FR-10.4, CSP connect-src)
+- Lifecycle, Permissions & Runtime (FR-8.x, FR-9.x, FR-12.x)
+- Presentation, Journal & Version (FR-4.x Praesentation, FR-18.x, FR-19.x, FR-20.x)
+- Integration, Attach-Loader & Live-Systeme (FR-13.x, FR-14.x, FR-17.x)
 
 
+
+## Commands
+
+commands/0-external/ < commands/1-generic/ < commands/2-platform/ (spätere gewinnt); Kollision überschreibt Projektdatei ohne Backup.
 
 <!-- agent-meta:managed-begin -->
 > **AI ROUTING:** Claude -> CLAUDE.md | Opencode -> AGENTS.md
 > **ENTRY:** `orchestrator`-Agent (für alle Dev-Tasks).
-`agent-meta v2.0.0-beta.9` | DoD: `standard` | REQ-Trace: `false`
+`agent-meta v2.0.0-beta.18` | DoD: `standard` | REQ-Trace: `false`
 
 
 
@@ -135,6 +143,15 @@ Der DoD-Push-Check (Worktree-Branch-Erkennung) nimmt den Branch aus dem effektiv
 Gequoteter Text von Nicht-Git-Textkonsumenten (`gh ... --body "...git push..."`, `echo`, `printf`) gilt nicht als Push; Indirektion über `bash -c`/`eval`/`xargs` und `gh alias --shell` bleibt fail-closed bzw. bekannte Grenze.
 Einstufung: Convention boundary (Akzident-Netz, kein Ersatz für Backups); Security-Eigenschaften nur für das Destructive-Gate und den DoD-Push-Check (fail-closed ohne `python3`, #595).
 
+### Destructive-Gate: user-approval path (#1217, derzeit DEFAULT AUS)
+
+Für genau zwei Löschoperationen (`git branch -D`, `git push --delete` / `git push :<ref>`) existiert ein `ask`-Pfad, der dem Menschen im Harness den unveränderten Befehl im nativen Bestätigungsdialog zeigt. Er ist **derzeit nicht aktiviert** (Konfigurationsschlüssel `orchestrator.destructive-ask.enabled`, Default `false`, plus Harness-Signal `AGENT_META_HARNESS_INTERACTIVE=1`); ein dokumentierter Live-Test steht noch aus (Spec OFFEN 1). Ausgeliefertes Verhalten bleibt damit `exit 2`.
+
+- **Headless fail closed:** fehlt eines der beiden Signale (oder ist unklar), gilt unverändert `exit 2` — kein JSON, keine Freigabe.
+- **Keine Fälschung:** Sentinel (`#agent-meta:agent=…`), `agent_id` und vom Modell geschriebener Text (`# approved …`) können weder `ask` auslösen noch eine Freigabe erzeugen. Nie `permissionDecision: "allow"` — die Zustimmung kommt ausschließlich vom Menschen im Harness.
+- **Gate-Reihenfolge:** `ask` wird erst nach allen blockierenden Gates (Strict-/Mutations-Gate) emittiert; ein strengeres Verdikt gewinnt immer → `exit 2`.
+- **`asked` ≠ Ausführung:** der Audit-Eintrag `decision=asked` belegt nur das Angebot eines Prompts, nicht dass der Befehl lief. `approved`/`denied` werden ohne belegtes Harness-Event nicht protokolliert.
+
 
 
 # Commit-Konventionen
@@ -143,6 +160,8 @@ Verwende Conventional Commits (feat, fix, chore).
 Beschreibungssprache: `Englisch`
 Max 72 Zeichen in erster Zeile. Imperativ.
 Format: `<type>: <beschreibung>` (Bsp: `feat: ...`)
+
+Trailer: Die per `commit.trailers` (Projekt-Config) konfigurierten Trailer stehen wörtlich (verbatim, je Zeile genau einmal) im Footer der Commit-Message. Vorrang: expliziter Auftrag > Projekt-Config > Harness-Attribution (siehe `git`-Agent, Abschnitt Commit trailers).
 
 
 
@@ -177,16 +196,19 @@ Tests: Test vorhanden & grün
 # No Worktree Isolation
 
 **Anti-Pattern:** Niemals das Argument `isolation: "worktree"` beim Spawnen von Subagenten verwenden.
-**Grund:** Agenten schreiben dann ihren Output in den internen Ordner `.claude/worktrees/agent-<id>/` anstatt in das eigentliche Projektverzeichnis. Das führt zu fehlgeleiteten Dateien und Datenverlust in der eigentlichen Codebase.
+**Grund:** Agenten schreiben dann in `.claude/worktrees/agent-<id>/` statt ins Projektverzeichnis (fehlgeleitete Dateien, Datenverlust).
 
-Alle Agenten müssen direkt im Projektverzeichnis arbeiten (Isolation deaktivieren oder weglassen). Der `.claude/` Ordner (sowie `.gemini/`, `.continue/`, `.mammouth/` etc.) ist strikt als Infrastruktur-Ordner zu betrachten und darf nicht für Arbeitskopien missbraucht werden.
+**Cross-Harness-Checkouts** (ein Checkout pro Harness) sind kein `isolation`-Argument und bleiben erlaubt.
+
+Alle Agenten müssen direkt im Projektverzeichnis arbeiten (Isolation deaktivieren oder weglassen). `.claude/` (wie `.gemini/`, `.continue/`, `.mammouth/` etc.) ist Infrastruktur-Ordner, kein Arbeitsverzeichnis.
 
 
 
 # Repo-Containment („Gefängnis-Modus")
 
-Repo-Containment ist AKTIV: Schreibzugriffe sind auf die Projekt-Wurzel beschränkt; einziger sanktionierter Ausnahmebereich ist `.tmp/`.
+Repo-Containment ist AKTIV: Schreibzugriffe nur in Projekt-Wurzel und Zusatzwurzeln (unten); Scratch-Sink ist `.tmp/`.
 Durchsetzung: PreToolUse-Hook = **Convention boundary** (keine Security Boundary, nur gegen akzidentellen Missbrauch; Convention boundary = fail-closed nur gegen akzidentellen Missbrauch, Security boundary = auch gegen deliberate Umgehung).
+Zusatzwurzeln (#1415/#1593, ADR 0006): `scratchpad_dir` (Opt-out `allow-harness-scratchpad`) und `additionalDirectories` aus `extra-roots-sources` (nie repo-lokal/System-Temp/Zusatzwurzel) nur strikt unter System-Temp; Bash-Indirektion bleibt unbegrenzt.
 Kerngrenzen: Indirektion (`eval`, `bash -c`, `xargs`, Interpreter, Variablen-Ziele) und exotische Redirections/`cd`-Ketten umgehen den Tokenizer; Symlink-/TOCTOU-Escape ist nur per `realpath` gemildert; MCP-/Nicht-Tool-Schreibpfade und Selbst-Deaktivierung des Guards durch den Agenten sind nicht abgedeckt; hook-lose Provider erhalten nur die Prompt-Konvention.
 
 
@@ -249,6 +271,10 @@ CISO Lovable):
 | sync-interface | sync.py, Templates/Rules ändern |
 | admin-ui | Admin-Server/UI betreiben (Lifecycle, Token, Ports) |
 | architecture | Templates/Overrides/Placeholder ändern |
+| artifact-locations | Artefakt-Ausgabeorte: 23 Klassen, Modi, Variablen (bis #1180 manuell) |
+| doc-index-freshness | docs/-Index pflegen: neue Seite → Index-Zeile, Politik pro Verzeichnis |
+| report-contract | Berichte: Status, Pflichtsektion, Zitat-Lint |
+| worker-liveness | Langlebige Subagent-Dispatches: Stall erkennen, Recovery |
 | conventions | Vor Commits in agents/, config/, scripts/lib |
 | submodule-protection | .agent-meta/, external/, .gitmodules |
 | a2a-delegation-gates | A2A-Delegation an Subagenten |
@@ -277,7 +303,7 @@ NICHT erzwungen (Prompt + Permission-Layer).
 **Spec/Plan-Gate (Convention boundary):** Auch Nicht-Pipeline-Anfragen erst über die Classify-Route (`S`/`M`/`L`/`XL`) führen. Ad-hoc-Dispatches, `quick-fix` und `bugfix` haben keine Classify-/Approve-Stage — der Orchestrator klassifiziert sie regelbasiert vor dem Dispatch: S-Klasse ohne Artefakt direkt, M/L/XL erst nach freigegebener Spec/Plan (`Status: APPROVED`). Details: Master-Rule `spec-plan-workflow`.
 ## Git Delegation
 Git Mutationen (commit, push, add etc) -> `git` Agent. Strict-Mode: der Main Chat führt kein Bash aus, auch kein read-only Git (status, log) — Git-Lesezugriffe über einen Subagenten.
-**Merge-Muster (#1172):** Main Chat dispatcht Merges direkt an `git` (Fallback; #783).
+**Merge-Muster (#1172):** Merges freigegebener PRs werden vom Main Chat direkt an `git` dispatched; der Pfad vom Orchestrator zum `git`-Agenten wurde 2026-11-06 vom Auto-Mode-Classifier als „Merge Without Review" blockiert (Ursache außerhalb des Repos, nicht reproduziert); Pfad bleibt Fallback, Verweis auf #783.
 Worker-Subagenten ohne `git`-Sentinel können auch `git init`, schreibendes `git config` und `git stash` nicht ausführen (Orchestrator-Guard-Mutationsliste).
 
 Native Extensions (Skills/Hooks) erlaubt, ignorieren nicht Branch-Guard/DoD.
@@ -287,14 +313,29 @@ Anti-Recursion: Worker dürfen nicht an `orchestrator` zurück delegieren.
 
 
 
+## Speech-Mode
+
+# Kommunikationsstil: Short
+
+**Diese Regel gilt für alle Antworten und überschreibt alle anderen Stilanweisungen.**
+
+- Keine Begrüßung. Kein Abschluss. Keine Zusammenfassung.
+- Keine Floskeln: kein "Gerne", "Natürlich", "Ich werde jetzt...", "Zusammenfassend lässt sich sagen...".
+- Nur Fakten und Ergebnisse. Was ist passiert, was fehlt, was als nächstes.
+- Bullet Points statt Fließtext. Maximal 1 Satz pro Punkt.
+- Erklärungen nur auf explizite Nachfrage des Nutzers.
+- Code-Blöcke ohne Einleitung — einfach zeigen.
+- Fehler: direkt benennen, keine Entschuldigung.
+- Rückfragen: 1 Satz, kein Kontext drumherum.
+
+
 
 
 
 ## Übrige Regeln (Lazy-Load)
 
-Nicht-Kern-Regeln werden NICHT in diesen Block eingebettet (Progressive Disclosure, #192):
-sie liegen pro Provider als separate Dateien in .opencode/skills — jeweils `<rule-name>/SKILL.md`.
-Bei Bedarf mit `Read` laden; verfügbare Regeln via `ls` im jeweiligen Verzeichnis.
+Nicht-Kern-Regeln liegen als `<name>/SKILL.md` in .opencode/skills (Progressive Disclosure, #192) — bei Bedarf per `Read` laden.
+
 
 
 ## Agent Directory
