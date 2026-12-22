@@ -318,11 +318,11 @@ A loader that injects the IIFE build into the current page:
 
 ```
 javascript:(()=>{const s=document.createElement('script');s.src='https://<host>/bluepencil.iife.js';
-s.onload=()=>bluepencil.init({adapter:bluepencil.adapters.localStorage(),
+s.onload=()=>bluepencil.init({adapter:'localStorage',
 getUser:()=>({name:'reviewer'}),getRoute:()=>location.pathname});document.head.appendChild(s)})()
 ```
 
-* Default adapter is `localStorage`; export writes a JSON/Markdown file (FR-6.2).
+* The loader passes the `localStorage` adapter (`memory` if none is passed); export writes a JSON/Markdown file (FR-6.2).
 * Pages with a strict CSP that forbids external scripts will block the loader, and a page that reaches
   a hub additionally needs the hub origin in `connect-src` — `script-src` does not govern `fetch()`.
   Documented limitation with the workaround (self-hosted mode or extension) (NFR-6,

@@ -48,7 +48,7 @@ unless it is marked *manual*.
 | Quality → Minimum Functionality | Real, working functionality | ✅ the extension smoke in a real Chrome |
 | Marketing → Ads / Affiliate | No ads, no affiliate injection | ✅ none, and no permission that could inject |
 | Marketing → Impersonation | No Chrome/OS mimicry, no fake badges | ✅ name and listing copy avoid both |
-| Listing → Requirements | Icon, screenshots, accurate metadata | *manual* — dashboard upload, not code |
+| Listing → Requirements | Icon, screenshots, accurate metadata | ✅ 16/32/48/128 icons in the package; screenshots and category are *manual* dashboard uploads |
 | Technical → 2-Step Verification | 2SV enabled on the publisher account | *manual* — account setting |
 
 ## Decisions taken
@@ -77,9 +77,9 @@ the settings are not written.
 
 **What is injected, and when.** The manifest declares no `content_scripts` and no
 `web_accessible_resources`; the overlay is injected on demand through `chrome.scripting` after an
-explicit gesture — the toolbar click or Alt+Shift+B. Two packaged files are injected as files (the
-isolated-world bridge and the MAIN-world bootstrap) and the element is mounted in the page's own
-world. There is no persistent content-script registration to survive a navigation, and no string
+explicit gesture — the toolbar click or Alt+Shift+B — or a mount request from the page of a tab the
+extension can already access. Two packaged files are injected as files (the isolated-world bridge and
+the MAIN-world bootstrap) and the element is mounted in the page's own world. There is no persistent content-script registration to survive a navigation, and no string
 evaluation.
 
 **What the permission does not buy.** The overlay is **not** kept alive across a navigation in this
@@ -105,8 +105,8 @@ test.
 - The hub origin's optional grant already covers the URL of every tab that matters; nothing reads a
   tab URL outside it.
 
-It is not needed by the on/off switch either: the toolbar button and Alt+Shift+B go through the
-worker, and the options page never touches `chrome.tabs`. `npm run smoke:webstore` fails if `tabs` comes back,
+It is not needed by mounting or by the on/off message either: the toolbar button and Alt+Shift+B go
+through the worker, and the options page never touches `chrome.tabs`. `npm run smoke:webstore` fails if `tabs` comes back,
 and `sw.ts` records the reasoning next to the `chrome.tabs` declaration, so the decision is visible
 where a future reader would look.
 
@@ -181,7 +181,7 @@ note about its content or its appearance.
 
 When you click the toolbar button (or press Alt+Shift+B) on a page, the extension injects an
 annotation overlay into that page only. You click an element and type a note; the note is anchored to
-that element and kept in your browser profile, so a set of notes can later be exported as Markdown or
+that element and kept in your browser profile, separately per site, so a set of notes can later be exported as Markdown or
 JSON and handed to a developer or an AI agent to work off.
 
 That is the extension's entire purpose: taking and organising review notes on a page you are already
@@ -206,9 +206,10 @@ Two files and one function are injected, all into the active tab only:
 2. a small relay script that carries messages between the page and the extension's service worker;
 3. a function that hands the layer the user's settings.
 
-chrome.scripting is also what switches the overlay off again on the same tab. Both injection calls run
-only after an explicit user action — the toolbar button or the Alt+Shift+B keyboard shortcut. No other
-tab and no other page is touched.
+chrome.scripting is also what switches a mounted overlay off and on again on the same tab, when the
+page asks for it. The overlay is injected only after the toolbar button, the Alt+Shift+B keyboard
+shortcut, or a mount request from the page of a tab the extension can already access. No other tab and
+no other page is touched.
 ```
 
 #### **Justification — `storage`**
@@ -219,7 +220,8 @@ chrome.storage.local holds two things, both inside the user's own browser profil
 1. the extension's settings — interface language, the environment badge, which notes store to use, and
    (only if the user opts into the hub mode) the hub URL and the credential the user entered;
 2. the review notes the user creates, in the default store mode, so that notes taken on a page are
-   still there on the next visit and are visible across tabs.
+   still there on the next visit. They are stored separately per site (origin) and shared across that
+   site's tabs; the extension's own review page lists all of them.
 
 Nothing in chrome.storage.local is transmitted anywhere unless the user explicitly switches the notes
 store to a hub URL they supply themselves. There is no server, no account and no telemetry.
@@ -229,8 +231,9 @@ store to a hub URL they supply themselves. There is no server, no account and no
 
 ```
 activeTab is the extension's core privacy property. The annotation overlay is injected only into the
-tab the user is actively looking at, and only as the result of an explicit action — a toolbar click or
-the Alt+Shift+B keyboard shortcut. The grant expires when the user navigates away.
+tab the user invoked it on: after a toolbar click, the Alt+Shift+B keyboard shortcut, or a mount
+request from the page of a tab the extension can already access. The grant expires when the user
+navigates away.
 
 Without activeTab the extension would have to hold standing access to every tab in order to decide on
 its own when to annotate. It deliberately does not work that way: access is per-tab, granted by the
@@ -250,16 +253,14 @@ tab that matters anyway. See **D2**.
 
 ```
 http://*/* and https://*/* are optional host permissions, not an install-time grant. Nothing is
-requested when the extension is installed. The browser asks for a hub's origin the first time the user
-saves that HTTP endpoint in the options page, inside the click that pressed Save; the grant is per
-origin and is remembered for that origin. The extension never runs on a page until the user invokes it
-there.
+requested at install. The browser asks for a hub's origin the first time the user saves that HTTP
+endpoint in the options page, inside the click that pressed Save; the grant is per origin and is
+remembered. The grant alone never puts the extension on a page.
 
-Injection runs through chrome.scripting on demand — only after an explicit user gesture (the toolbar
-button or Alt+Shift+B), and only into the tab the user is looking at. Two packaged files are injected
-as files into that page (a bridge in the isolated world and the bootstrap in the page's own world);
-no code is fetched or evaluated at runtime. The overlay is not kept alive across a navigation: a
-freshly loaded document has no overlay until the user invokes the extension again.
+Injection runs through chrome.scripting on demand — only after the toolbar button, Alt+Shift+B, or a
+mount request from the page of a tab the extension can already access, and only into that tab. Two
+packaged files are injected (a bridge in the isolated world and the bootstrap in the page's own
+world); no code is fetched or evaluated at runtime. The overlay does not survive a navigation.
 
 Access is limited to http and https — file://, ftp:// and chrome:// are never requested, and
 <all_urls> is not used.
@@ -328,7 +329,7 @@ be clear before installation ("Deceptive Installation Tactics" §1).
 **Short description** (the manifest `description`, ≤132 characters):
 
 ```
-Annotate and review any page: design and text notes, kept across tabs and sites.
+Annotate and review any page: design and text notes, stored per site and shared across its tabs.
 ```
 
 **Detailed description:**
@@ -354,8 +355,9 @@ WHAT IT DOES NOT DO
 • No browsing history: it never records the pages you visit, only the page a note was made on.
 • Nothing runs until you click — the extension does not touch a page you have not invoked it on.
 
-The default store keeps your notes in the browser profile. Nothing leaves your machine unless you
-configure a hub yourself.
+The default store keeps your notes in the browser profile, separately for each site: the overlay shows
+the notes of the site you are on, and the extension's review page lists all of them. Nothing leaves
+your machine unless you configure a hub yourself.
 
 Privacy policy: https://popoboxxo.github.io/bluepencil/privacy/
 ```
@@ -379,7 +381,7 @@ Policy, including the Limited Use requirements.
 - [ ] **D5** Pages serving `https://popoboxxo.github.io/bluepencil/privacy/` (it is, as of 2026-10-02)
 - [ ] `npm run build:ext` and `npm run smoke:ext` green on the exact zip that is uploaded
 - [ ] `npm run smoke:webstore` green (manifest ↔ dashboard copy ↔ shipped code ↔ options page in step)
-- [ ] Icon, screenshots and category filled in the dashboard ("Listing Requirements" §1)
+- [ ] Store icon (`extension/icons/icon128.png`), screenshots and category filled in the dashboard ("Listing Requirements" §1)
 - [ ] The short-description field matches the manifest's `description` (the block in "Listing copy")
 - [ ] 2-Step Verification enabled on the publisher account ("2-Step Verification" §1)
 - [ ] Contact e-mail address in the developer account is correct and reachable (Best Practices §7)

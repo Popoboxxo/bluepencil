@@ -219,11 +219,12 @@ notes without a session, as before.
 
 ### Switching the layer on and off
 
-The layer follows the toolbar button and the Alt+Shift+B keyboard shortcut. The options page no
-longer carries *Turn on here* / *Turn off here* buttons; it links the **review page** instead, and
-mounting is done from the toolbar or the shortcut on the tab you are looking at. Toggling off sets
-the element's `enabled` attribute rather than removing it, so your open notes survive and the layer
-can be brought back without a second injection. A page can ask for the same toggle over the bridge:
+The toolbar button and the Alt+Shift+B keyboard shortcut **mount** the layer on the tab you are
+looking at; they do not switch it off again. The options page no longer carries *Turn on here* /
+*Turn off here* buttons; it links the **review page** instead. Switching a mounted layer off and on is
+done by the page over the bridge. Switching off sets the element's `enabled` attribute rather than
+removing it, so your open notes survive and the layer can be brought back without a second injection
+(by the same bridge message with `enabled: true`; the toolbar does not re-enable it):
 
 ```js
 window.postMessage({ source: "bluepencil-page", kind: "toggle", enabled: false, requestId: "1" },
@@ -284,7 +285,8 @@ options page asks for a hub's origin the first time an HTTP endpoint is saved, i
 pressed Save, because `chrome.permissions.request` only answers while the user gesture is live. The
 grant is per origin (`scheme://host/*`; Chrome patterns have no port), a second hub asks for its own
 origin, and a granted origin is not prompted again. Injection itself is on demand under `activeTab`:
-the overlay enters a page only after an explicit gesture (toolbar click or Alt+Shift+B).
+the overlay enters a page only after an explicit gesture (toolbar click or Alt+Shift+B), or a mount
+request from the page of a tab the extension can already access.
 
 The overlay does **not** survive a navigation in this release: a fresh document has no
 `<bluepencil-notes>` until the user invokes the extension again. `file:///*` is deliberately **not**
@@ -300,7 +302,7 @@ three steps are manual and every release depends on them:
   asks for that origin and accepts the save.
 - **RC-2 — toolbar mount on a real profile page.** Click the toolbar button on an ordinary page and
   confirm the overlay mounts.
-- **RC-3 — Alt+Shift+B.** Press the shortcut on the same page and confirm the overlay toggles.
+- **RC-3 — Alt+Shift+B.** On a freshly reloaded page, press the shortcut and confirm the overlay mounts.
 
 The `release` job is bound to the protected GitHub `release` environment; that environment is
 approved only after RC-1…RC-3 are confirmed, and the approval confirms the steps rather than proving

@@ -1,3 +1,18 @@
+## [0.17.7] - 2026-12-22
+
+### Added
+
+- **Extension icons** (16/32/48/128 px, source `extension/icons/icon.svg`), declared as `icons` and
+  `action.default_icon`. `npm run smoke:webstore` fails on a missing or wrongly sized icon.
+
+### Fixed
+
+- **Listing and UI copy no longer claim notes are shared across sites.** The default store keeps one
+  note set per origin (since 0.12); the manifest description, options page, store listing, privacy
+  policy and README now say so. No behaviour changed.
+- README: removed references to the *Turn on here* / *Turn off here* buttons and the non-existent
+  "take it from the page" author option.
+
 ## [0.17.6] - 2026-12-22
 
 ### Changed

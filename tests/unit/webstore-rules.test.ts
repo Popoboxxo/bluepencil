@@ -16,14 +16,20 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+interface IconManifest {
+  icons?: Record<string, string>;
+  action?: { default_icon?: Record<string, string> };
+}
+
 interface WebstoreRules {
   injectsCodeString(source: string): boolean;
+  iconProblems(manifest: IconManifest, read: (path: string) => Uint8Array | undefined): string[];
 }
 
 // The rule ships as plain, untyped ESM next to the CLI. Resolving it by URL at run time keeps this
 // suite honest without a hand-maintained `.d.mts` that would drift from the implementation.
 const rulesModuleUrl: string = new URL("../../scripts/lib/webstore-rules.mjs", import.meta.url).href;
-const { injectsCodeString } = (await import(rulesModuleUrl)) as WebstoreRules;
+const { injectsCodeString, iconProblems } = (await import(rulesModuleUrl)) as WebstoreRules;
 
 describe("webstore rules — executeScript code injection", () => {
   it("flags an inline code string", () => {
@@ -111,5 +117,31 @@ describe("worker — no persistent MAIN-world registration (AC-B54, AC-B56(a))",
     expect(WORKER_SOURCE).not.toContain("registerContentScripts");
     expect(WORKER_SOURCE).not.toContain("unregisterContentScripts");
     expect(WORKER_SOURCE).not.toContain("ensureBootstrapRegistered");
+  });
+});
+
+describe("webstore rules — extension icons", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "../../extension");
+  const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")) as IconManifest;
+  const read = (path: string): Uint8Array | undefined => {
+    try {
+      return readFileSync(join(root, path));
+    } catch {
+      return undefined;
+    }
+  };
+
+  it("accepts the shipped icons", () => {
+    expect(iconProblems(manifest, read)).toEqual([]);
+  });
+
+  it("flags undeclared icons", () => {
+    expect(iconProblems({}, read)).toHaveLength(8);
+  });
+
+  it("flags a missing file, a non-PNG and a wrong size", () => {
+    expect(iconProblems(manifest, () => undefined)[0]).toMatch(/is missing/);
+    expect(iconProblems(manifest, () => new Uint8Array(32))[0]).toMatch(/is not a PNG/);
+    expect(iconProblems(manifest, () => read("icons/icon16.png"))[0]).toMatch(/32.*is 16x16/);
   });
 });

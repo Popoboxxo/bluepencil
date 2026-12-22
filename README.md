@@ -14,7 +14,7 @@ shared by UI, CLI, hub and MCP.
 
 | Section | What you find |
 |---|---|
-| [Status](#status) | What `0.17.4` contains — and what it honestly does not |
+| [Status](#status) | What `0.17.7` contains — and what it honestly does not |
 | [Which way do I need?](#which-way-do-i-need) | **Start here:** one row per usage mode × what it requires |
 | [Why the name](#why-the-name) | Where the metaphor comes from |
 | [Quick start](#quick-start) | Build, artifact table, one `init()` call, the runtime handle |
@@ -36,7 +36,9 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.17.4`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+**`0.17.7`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.17.7 prepares the extension for the Chrome Web Store (icons, listing copy that matches per-site
+storage). 0.17.5 and 0.17.6 were internal refactors.
 0.17.4 fixes two operator-facing defects: the viewer page now puts the live session token into the
 bookmarklet (#170), and the OIDC login page names a missing secure context instead of failing with
 `Cannot read properties of undefined (reading 'digest')` (#172). 0.17.3 fixed the OIDC admin page
@@ -197,7 +199,7 @@ application instead of a screenshot.
 There is no npm release yet — build it from the repository. The library itself has **no runtime
 dependencies**; the dev dependencies are for the build and the tests only.
 
-The toolchain needs **Node 22.22.2+, 24.15+ or 26+** — that is the range `jsdom` 30 declares
+The toolchain needs **Node 22.22.2+, 24.15+ or 26+** — that is the range `jsdom` 31 declares
 (`^22.22.2 || ^24.15.0 || >=26.0.0`). On an older release `npm ci` prints `EBADENGINE` warnings for
 the test dependencies, and the suite may die inside one of them with a message that names neither
 Node nor Vitest.
@@ -251,6 +253,7 @@ On your own page it is one call — with the classic build from the table above 
 <script>
   bluepencil.init({
     enabled: () => me.roles.includes("admin"),   // re-checked on every enable(); fail closed
+    autoEnable: true,                             // with a gate, init() alone does not mount
     adapter: "localStorage",                     // or createHttpAdapter({ endpoint: "/api/v1/bluepencil" })
     getRoute: () => location.pathname + location.search,
   });
@@ -360,7 +363,7 @@ flowchart LR
 | `init()` in your page script | the adapter you pass (`memory` by default) | none, or the one endpoint that adapter names | only when that store is a hub, or a file an agent can read |
 | `<bluepencil-notes>` element | the same adapters, selected by attributes | same as above | same as above |
 | `attach.js` (one tag) | the element it creates, so the same adapters | same as above | same as above |
-| bookmarklet / IIFE build | `localStorage` by default | none by default | only after an export |
+| bookmarklet / IIFE build | `localStorage` with the documented loader (`memory` if none is passed) | none by default | only after an export |
 | MV3 extension | `chromeStorage`, the page, the tab, or one hub | the hub only when selected | the hub, yes; the local stores, no |
 | `bluepencil mcp` (stdio) | one store file | none | it *is* the agent surface |
 | `bluepencil` CLI | a store file or a bundle | none | writes the file or bundle an agent later reads |
@@ -636,7 +639,7 @@ Where the notes land is a separate switch, the adapter:
 |---|---|---|
 | `memory` | nothing — it is the default | the layer is an overlay, not a store |
 | `localStorage` | a reload, in that browser | namespaced `bluepencil:<host>:<instance>:v1` (`<instance>` is a store key, not a browser attribute); the bookmarklet's default; partitioned per origin |
-| `chromeStorage` | a reload, in that browser profile, across every site | the extension's default, and the reason that adapter exists |
+| `chromeStorage` | a reload, in that browser profile | the extension's default; one note set per origin, all listed on the extension's review page |
 | `file` | whatever the host's I/O does | needs an injected `{ read, write }` — `createFileAdapter({ … })`, because there is no sensible default file to write to |
 | `http` | a server | speaks the documented contract, so *any* backend works; `bluepencil-hub` implements it |
 
@@ -899,11 +902,11 @@ content of `extension/dist`, which is exactly what *Load unpacked* takes — see
 
 * The toolbar button (**Alt+Shift+B** by default, rebindable under `chrome://extensions/shortcuts`)
   mounts the layer on the tab you are looking at. Nothing runs on a page you did not ask for.
-* The options page has *Turn on here* / *Turn off here* for the current tab. Switching off sets the
-  element's `enabled="false"` rather than removing it, so open notes survive and the layer comes back
-  without a second injection.
-* A page can drive the same path instead of the toolbar, which is how a host app offers its own
-  "annotate this page" button:
+* The options page has no on/off buttons. A page can switch a mounted layer off and on again with the
+  `toggle` message below; switching off sets the element's `enabled="false"` rather than removing it,
+  so open notes survive and the layer comes back without a second injection.
+* On a tab where the extension has already been activated (its relay script is only injected by that
+  first toolbar or shortcut mount), a page can drive the same path over `postMessage`:
 
 ```js
 window.postMessage({ source: "bluepencil-page", kind: "request-mount" }, window.location.origin);
@@ -932,8 +935,8 @@ value is replaced by the documented default rather than stored.
 | Environment | `dev`, `staging`, `live` | the badge the layer shows on each note. A stored `prod` is migrated to `live` on load — `prod` was never a value the layer accepted (and is not offered in the options page) |
 | App name | free text | what the layer calls the app; empty falls back to the page's own title |
 | Language | `auto`, `en`, `de` | `auto` follows the browser |
-| Author | "ask me once, then remember", "take it from the page" | how the note's author is established. Neither is verified — the store has no authentication of its own |
-| Where notes are kept | in the extension (shared across all sites), in the page (per site), in this tab only (lost on reload), on a hub (shared with an agent) | which adapter the layer uses |
+| Author | "ask me once, then remember", "leave the notes anonymous" | how the note's author is established. Neither is verified — the store has no authentication of its own |
+| Where notes are kept | in the extension (per site; the review page lists all), in the page (per site), in this tab only (lost on reload), on a hub (shared with an agent) | which adapter the layer uses |
 | Hub URL | a URL | read only when the store is *on a hub* |
 
 The two credential fields appear only for a hub, and the page describes what you selected as you
@@ -980,7 +983,7 @@ phases, the revocation file and why the environment variable beats the flag — 
 | `activeTab` | inject only into the tab you asked for; the grant expires when you leave |
 | `scripting` | inject the layer and the bridge |
 | `storage` | `chrome.storage.local` |
-| `http://*/*`, `https://*/*` | host access, granted up front |
+| `http://*/*`, `https://*/*` | optional host access: not granted at install, requested only for the hub origin you configure |
 
 `file:///*` is deliberately **not** requested, and `<all_urls>` is not used.
 

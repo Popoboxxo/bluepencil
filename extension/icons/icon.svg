@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bluepencil extension icon, original artwork (MIT, same as the project).
+     The PNGs next to this file are renders of it: 128 px uses this viewBox as is (96 px art plus
+     16 px padding, per the store's icon guidance); 16/32/48 px use viewBox "14 14 100 100". -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <g transform="translate(64 64) rotate(-45)">
+    <!-- white halo keeps the pencil readable on a dark toolbar -->
+    <path d="M-54 0 L-28 -16 H46 Q54 -16 54 -8 V8 Q54 16 46 16 H-28 Z"
+          fill="#ffffff" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M-54 0 L-28 -16 V16 Z" fill="#f2c48d"/>
+    <path d="M-54 0 L-41 -8 V8 Z" fill="#12327a"/>
+    <rect x="-28" y="-16" width="58" height="32" fill="#2563eb"/>
+    <rect x="-28" y="-16" width="58" height="10" fill="#5b8dff"/>
+    <rect x="-28" y="6" width="58" height="10" fill="#1d4ed8"/>
+    <rect x="30" y="-16" width="10" height="32" fill="#cbd5e1"/>
+    <path d="M40 -16 H46 Q54 -16 54 -8 V8 Q54 16 46 16 H40 Z" fill="#12327a"/>
+  </g>
+</svg>

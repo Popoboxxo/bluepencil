@@ -47,9 +47,9 @@ export interface Adapter {
 /**
  * Built-in adapter names.
  *
- * `chromeStorage` is the extension's own store: `chrome.storage.local` is partitioned per
- * extension rather than per host page, so one store is shared across every site and tab — which
- * `localStorage` (partitioned per origin) cannot provide.
+ * `chromeStorage` is the extension's own store: the blob lives in `chrome.storage.local`, out of
+ * the page's own storage, under one key per page origin — unlike `localStorage`, the extension
+ * itself can list every origin's notes (the review page).
  */
 export type AdapterName = "memory" | "localStorage" | "chromeStorage" | "file" | "http";
 

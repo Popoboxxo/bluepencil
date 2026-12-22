@@ -1,7 +1,7 @@
 # Privacy policy
 
 **Bluepencil** — the browser extension, the embeddable library, and the optional hub server.
-Last updated: 2026-10-02.
+Last updated: 2026-12-22.
 
 Bluepencil is a review tool. It lets a person point at an element on a web page and leave a note about
 that element's wording or its appearance, and it lets the set of notes be exported and handed to a
@@ -58,16 +58,21 @@ URL you typed, and the note content is the only thing sent. The developer operat
 receives nothing. No data is sold, transferred or disclosed to advertisers, data brokers or any other
 third party.
 
-You can point Bluepencil at a local hub (the default, `http://127.0.0.1:8787`), in which case
+You can point Bluepencil at a local hub (for example `http://127.0.0.1:8787`), in which case
 nothing leaves your computer at all, or at a remote one, in which case the note data travels to that
 host. Traffic to a remote host should use HTTPS; a hub on the same computer is not affected by
 that requirement.
 
 ## Where the data lives, and for how long
 
-Notes and settings are kept in your browser's own storage for the extension, in your browser profile.
-They stay there until you delete them: uninstalling the extension removes them, and the notes panel
-lets you remove individual notes. If you use the hub mode, the notes also live in the hub's
+By default, notes and settings are kept in your browser's own storage for the extension, in your
+browser profile. Notes are stored separately for each site (origin): the overlay shows those of the
+site you are on, and the extension's review page lists all of them. They stay there until you delete
+them: uninstalling the extension removes them, and the notes panel lets you remove individual notes.
+If you choose "in the page (per site)", notes are kept in that site's own browser storage instead,
+where the site's scripts can read them and uninstalling the extension does not remove them. In the
+default mode, too, scripts on a page where you have activated Bluepencil can access (read, change or
+delete) the notes stored for that site, but never those stored for another site. If you use the hub mode, the notes also live in the hub's
 own store, on a machine you control, for as long as you keep them there.
 
 ## Your choices
@@ -80,7 +85,7 @@ own store, on a machine you control, for as long as you keep them there.
 
 ## Security
 
-Note data is kept inside the browser profile. When a hub is used, transmissions to a remote host
+Note data is kept inside the browser profile (in the default and per-page storage modes). When a hub is used, transmissions to a remote host
 are expected to run over HTTPS; a loopback hub needs no transport encryption because the data does
 not leave the machine. Credentials are stored in the extension's own storage, are never rendered into
 a page, and are sent only to the hub URL you configured. No authentication, payment or financial
