@@ -343,12 +343,12 @@ describe("probeConnection", () => {
         url.endsWith("/config") ? response(200, CONFIG) : response(200, { notes: [] }),
       );
       const result = await probeConnection(
-        { endpoint: BASE, credential: { auth: "token", token: "signed-token-abc" } },
+        { endpoint: BASE, credential: { auth: "token", token: "signed-abc" } },
         { fetchImpl },
       );
 
       expect(calls.map((call) => call.url)).toEqual([`${BASE}/config`, `${BASE}/notes`]);
-      expect(headersOf(calls[1]).Authorization).toBe("Bearer signed-token-abc");
+      expect(headersOf(calls[1]).Authorization).toBe("Bearer signed-abc");
       expect(headersOf(calls[0]).Authorization).toBeUndefined();
       expect(result.status).toBe("reachable");
       expect(result.ok).toBe(true);
@@ -362,11 +362,11 @@ describe("probeConnection", () => {
         url.endsWith("/config") ? response(200, { ...CONFIG, auth: "secret" }) : response(200, { notes: [] }),
       );
       const result = await probeConnection(
-        { endpoint: BASE, credential: { auth: "secret", token: "shared-secret-xyz" } },
+        { endpoint: BASE, credential: { auth: "secret", token: "shared-xyz" } },
         { fetchImpl },
       );
 
-      expect(headersOf(calls[1])["x-bluepencil-auth"]).toBe("shared-secret-xyz");
+      expect(headersOf(calls[1])["x-bluepencil-auth"]).toBe("shared-xyz");
       expect(headersOf(calls[1]).Authorization).toBeUndefined();
       expect(result.credential).toBe("accepted");
       expect(result.status).toBe("reachable");
@@ -377,7 +377,7 @@ describe("probeConnection", () => {
         url.endsWith("/config") ? response(200, CONFIG) : response(401, { error: "bad token" }),
       );
       const result = await probeConnection(
-        { endpoint: BASE, credential: { auth: "token", token: "expired-TOPSECRET-token" } },
+        { endpoint: BASE, credential: { auth: "token", token: "expired-xyz" } },
         { fetchImpl },
       );
 
@@ -396,7 +396,7 @@ describe("probeConnection", () => {
         url.endsWith("/config") ? response(200, CONFIG) : response(403, { error: "scope" }),
       );
       const result = await probeConnection(
-        { endpoint: BASE, credential: { auth: "token", token: "read-only-token" } },
+        { endpoint: BASE, credential: { auth: "token", token: "read-only-1" } },
         { fetchImpl },
       );
 
@@ -441,7 +441,7 @@ describe("probeConnection", () => {
     it("does not make a credential request when the mode is none, even if a stale token is stored", async () => {
       const { fetchImpl, calls } = stubFetch(() => response(200, { ...CONFIG, auth: "none" }));
       const result = await probeConnection(
-        { endpoint: BASE, credential: { auth: "none", token: "left-over-token" } },
+        { endpoint: BASE, credential: { auth: "none", token: "left-over-1" } },
         { fetchImpl },
       );
 
@@ -743,8 +743,8 @@ describe("probeConnection", () => {
   describe("the one credential mapping (FR-15.3, AC-B36)", () => {
     it("sends exactly the headers authHeadersFor builds, for both modes", async () => {
       const cases = [
-        { auth: "token" as const, token: "signed-token-abc" },
-        { auth: "secret" as const, token: "shared-secret-xyz" },
+        { auth: "token" as const, token: "signed-abc" },
+        { auth: "secret" as const, token: "shared-xyz" },
       ];
       for (const credential of cases) {
         const { fetchImpl, calls } = stubFetch((url) =>

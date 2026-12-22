@@ -36,7 +36,11 @@ import { parseNoteSet, serializeNoteSet } from "../adapters/memory";
 import { summarize } from "../core/protocol";
 import type { FederatedNote, InstanceStatus } from "../federation/aggregate";
 import { FederationError, toMcpError } from "../federation/errors";
-import type { McpBackend } from "./backend";
+import type { McpBackend, McpPersistence } from "./backend-types";
+import type { ToolResponse } from "./tool-response";
+
+export type { McpPersistence } from "./backend-types";
+export type { ToolContent, ToolResponse } from "./tool-response";
 import {
   BluepencilValidationError,
   ENVIRONMENTS,
@@ -113,14 +117,6 @@ export interface StoreFileIo {
  * degrades to memory and keeps the change there (NFR-8), so only the medium itself can tell
  * whether the change arrived (F7).
  */
-export interface McpPersistence {
-  /** Replaces the persisted set with exactly these notes (canonical form, NFR-17). */
-  replaceAll(notes: readonly Note[]): Promise<void>;
-  /** Reads the set back from the backing medium; throws when it is unreadable. */
-  readPersisted(): Promise<Note[]>;
-  /** The underlying I/O error of the last failed write, or `null` after a successful one (F7). */
-  lastWriteError(): unknown;
-}
 
 /**
  * Builds the store adapter and the persistence hooks of one session (F5/F6/F7).
@@ -169,15 +165,6 @@ export interface ToolDefinition {
   write: boolean;
 }
 
-export interface ToolContent {
-  type: "text";
-  text: string;
-}
-
-export interface ToolResponse {
-  content: ToolContent[];
-  isError?: boolean;
-}
 
 const READ_ONLY_NOTE = "Read-only session: writes are disabled (FR-16.2).";
 

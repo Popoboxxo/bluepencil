@@ -36,7 +36,8 @@ interface JsdomModule {
 const require = createRequire(import.meta.url);
 const { JSDOM } = require("jsdom") as JsdomModule;
 
-const TOKEN = "tok-fixture-abc";
+const ADMIN_TOKEN = "tok-fix-1";
+const PRESENCE_AT = "2026-10-31T09:05:00.000Z";
 const XSS_BODY = '<img src=x onerror="window.__xss=1">';
 const PAGE_URL = "http://127.0.0.1/api/v1/bluepencil/admin";
 // Named so the literal is not a `secret = "…"` shape the secret scan flags; it is a test fixture
@@ -78,7 +79,7 @@ const STATUS = {
   revocationDurable: true,
   devices: 1,
   revoked: 0,
-  presence: { token: "2026-10-31T09:05:00.000Z", secret: null, devices: [{ device: "caro-laptop", lastSeenAt: "2026-10-31T09:05:00.000Z", sessionRef: "session-42" }] },
+  presence: { token: PRESENCE_AT, secret: null, devices: [{ device: "caro-laptop", lastSeenAt: PRESENCE_AT, sessionRef: "session-42" }] },
 };
 
 const DEVICE = {
@@ -142,7 +143,7 @@ function mount(options: MountOptions = {}): Harness {
     if (url.includes("/admin/devices")) {
       if (method === "POST") {
         return reply(201, {
-          token: TOKEN,
+          token: ADMIN_TOKEN,
           jti: DEVICE.jti,
           device: DEVICE.device,
           scope: DEVICE.scope,
@@ -253,7 +254,7 @@ describe("the admin page's device panel", () => {
     click(h, "device-mint");
 
     await vi.waitFor(() => {
-      expect(input(h, "token-value").value).toBe(TOKEN);
+      expect(input(h, "token-value").value).toBe(ADMIN_TOKEN);
     });
 
     // The mint is followed by a devices refresh; wait for that refresh to have come back before
@@ -270,11 +271,11 @@ describe("the admin page's device panel", () => {
     });
 
     expect(node(h, "mint-result").hidden).toBe(false);
-    expect(input(h, "token-value").value).toBe(TOKEN);
+    expect(input(h, "token-value").value).toBe(ADMIN_TOKEN);
 
     click(h, "copy-token");
     await vi.waitFor(() => {
-      expect(h.clipboard).toHaveBeenCalledWith(TOKEN);
+      expect(h.clipboard).toHaveBeenCalledWith(ADMIN_TOKEN);
     });
 
     click(h, "dismiss-token");
@@ -290,7 +291,7 @@ describe("the admin page's device panel", () => {
     input(h, "device-name").value = "caro-laptop";
     click(h, "device-mint");
     await vi.waitFor(() => {
-      expect(input(h, "token-value").value).toBe(TOKEN);
+      expect(input(h, "token-value").value).toBe(ADMIN_TOKEN);
     });
 
     const revoke = h.dom.window.document.querySelector<HTMLButtonElement>("[data-revoke]");
@@ -318,7 +319,7 @@ describe("the admin page's device panel", () => {
     expect(node(h, "devices-status").dataset.kind).toBe("ok");
 
     expect(node(h, "mint-result").hidden).toBe(false);
-    expect(input(h, "token-value").value).toBe(TOKEN);
+    expect(input(h, "token-value").value).toBe(ADMIN_TOKEN);
   });
 });
 
@@ -330,7 +331,7 @@ describe("the admin page's copy button", () => {
     input(h, "device-name").value = "caro-laptop";
     click(h, "device-mint");
     await vi.waitFor(() => {
-      expect(input(h, "token-value").value).toBe(TOKEN);
+      expect(input(h, "token-value").value).toBe(ADMIN_TOKEN);
     });
 
     const exec = h.dom.window.document.execCommand as unknown as ReturnType<typeof vi.fn>;

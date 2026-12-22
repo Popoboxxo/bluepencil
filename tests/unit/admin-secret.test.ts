@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
 import { verifyOperatorSecret } from "../../server/admin";
 import type { AdminThrottle, HandlerContext, ThrottleKind } from "../../server/handler";
 
-const SECRET = "operator-fixture-secret-1";
+const OPERATOR_SECRET = "operator-fixture-secret-1";
 const REMOTE = "192.0.2.10";
 
 function context(overrides: Partial<HandlerContext> = {}): HandlerContext {
@@ -29,7 +29,7 @@ function context(overrides: Partial<HandlerContext> = {}): HandlerContext {
     store: { notes: [] },
     base: "/api/v1/bluepencil",
     environment: "dev",
-    adminSecret: SECRET,
+    adminSecret: OPERATOR_SECRET,
     ...overrides,
   };
 }
@@ -61,7 +61,7 @@ describe("verifyOperatorSecret: the four verdicts (UT-16)", () => {
   it("returns ok for the matching secret and resets that peer's admin budget", () => {
     const { throttle, calls } = fakeThrottle();
 
-    const verdict = verifyOperatorSecret({ remote: REMOTE }, context({ adminThrottle: throttle }), SECRET);
+    const verdict = verifyOperatorSecret({ remote: REMOTE }, context({ adminThrottle: throttle }), OPERATOR_SECRET);
 
     expect(verdict).toEqual({ kind: "ok" });
     // Budget is consulted before the comparison, success only after it.
@@ -93,7 +93,7 @@ describe("verifyOperatorSecret: the four verdicts (UT-16)", () => {
     const verdict = verifyOperatorSecret(
       { remote: REMOTE },
       context({ adminThrottle: throttle, adminSecret: undefined }),
-      SECRET,
+      OPERATOR_SECRET,
     );
 
     expect(verdict).toEqual({ kind: "invalid", missing: true });
@@ -104,7 +104,7 @@ describe("verifyOperatorSecret: the four verdicts (UT-16)", () => {
     const { throttle, calls, state } = fakeThrottle();
     state.allowed = false;
 
-    const correct = verifyOperatorSecret({ remote: REMOTE }, context({ adminThrottle: throttle }), SECRET);
+    const correct = verifyOperatorSecret({ remote: REMOTE }, context({ adminThrottle: throttle }), OPERATOR_SECRET);
     const wrong = verifyOperatorSecret({ remote: REMOTE }, context({ adminThrottle: throttle }), "not-the-secret");
 
     expect(correct).toEqual({ kind: "throttled", retryAfterSeconds: 300 });
@@ -158,7 +158,7 @@ describe("verifyOperatorSecret: keyword collision in the comparison input (R2-F1
   it("never authorizes a non-empty value against an empty configured secret", () => {
     const { throttle, calls } = countingThrottle();
 
-    const verdict = verifyOperatorSecret({ remote: REMOTE }, context({ adminThrottle: throttle, adminSecret: "" }), SECRET);
+    const verdict = verifyOperatorSecret({ remote: REMOTE }, context({ adminThrottle: throttle, adminSecret: "" }), OPERATOR_SECRET);
 
     expect(verdict).toEqual({ kind: "invalid", missing: true });
     expect(calls).toEqual([]);
@@ -239,7 +239,7 @@ describe("verifyOperatorSecret: budget before and after the comparison (UT-16)",
     }
     expect(failures()).toBe(9);
 
-    expect(verifyOperatorSecret({ remote: REMOTE }, ctx, SECRET)).toEqual({ kind: "ok" });
+    expect(verifyOperatorSecret({ remote: REMOTE }, ctx, OPERATOR_SECRET)).toEqual({ kind: "ok" });
     expect(failures()).toBe(0);
   });
 
@@ -262,6 +262,6 @@ describe("verifyOperatorSecret: budget before and after the comparison (UT-16)",
       retryAfterSeconds: 300,
     });
     // A different peer is unaffected: the brake is per peer, never global.
-    expect(verifyOperatorSecret({ remote: "203.0.113.9" }, ctx, SECRET)).toEqual({ kind: "ok" });
+    expect(verifyOperatorSecret({ remote: "203.0.113.9" }, ctx, OPERATOR_SECRET)).toEqual({ kind: "ok" });
   });
 });

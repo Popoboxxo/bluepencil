@@ -34,7 +34,7 @@ describe("normalizeSettings", () => {
       identity: "anonymous",
       endpoint: "https://notes.example.test",
       auth: "token",
-      token: "shared-secret",
+      token: "shared-1",
       tokenExpiresAt: "2026-10-01T12:00:00.000Z",
       deviceName: "work-laptop",
       mountAlongsideHost: true,
@@ -91,14 +91,14 @@ describe("normalizeSettings", () => {
       environment: "nonsense",
       language: "nonsense",
       endpoint: "https://notes.example.test",
-      token: "shared-secret",
+      token: "shared-1",
       store: "http",
     });
     expect(result.environment).toBe("dev");
     expect(result.language).toBe("auto");
     expect(result.store).toBe("http");
     expect(result.endpoint).toBe("https://notes.example.test");
-    expect(result.token).toBe("shared-secret");
+    expect(result.token).toBe("shared-1");
   });
 
   it("treats the free-text fields as strings or not at all", () => {

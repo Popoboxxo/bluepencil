@@ -44,7 +44,7 @@ import { readFileSync } from "node:fs";
 import { ADMIN_HEADER } from "../src/core/protocol-headers";
 import { dirname, join } from "node:path";
 
-import type { HandlerContext, ServerErrorCode, ServerRequest, ServerResponse } from "./handler";
+import type { HandlerContext, ServerErrorCode, ServerRequest, ServerResponse } from "./handler-types";
 import { corsHeaders, preflightResponse } from "./cors";
 import { writeAtomic } from "./atomic-write";
 import { renderAdminHtml } from "./admin-html";

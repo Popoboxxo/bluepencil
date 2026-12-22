@@ -215,7 +215,7 @@ describe("registry — literal credentials", () => {
     const { resolver, calls } = fakeResolver({ "venue.example": ["203.0.113.5"] });
 
     const issues = await issuesOf(
-      document({ instances: [instance({ token: "sk-should-never-leave" })] }),
+      document({ instances: [instance({ token: "sk-short" })] }),
       { env: {}, resolver },
     );
 
@@ -550,7 +550,7 @@ describe("registry — no partial load", () => {
           instance({
             base: "ftp://broken.example",
             auth: { env: "BP_VENUE_TOKEN" },
-            token: "sk-literal-secret",
+            token: "tok",
           }),
         ],
       }),

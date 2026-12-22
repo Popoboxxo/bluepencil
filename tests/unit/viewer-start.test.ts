@@ -34,7 +34,7 @@ import {
   type ViewerFixture,
 } from "./helpers/viewer-harness";
 
-const SECRET = "operator-secret-123456";
+const OPERATOR_SECRET = "operator-secret-123456";
 const PUBLIC = "93.184.216.34";
 
 /** A viewer fixture with a shared ticket store, so the hub can mint what the viewer redeems. */
@@ -49,7 +49,7 @@ function sharedTickets(overrides: Parameters<typeof viewerContext>[0] = {}): {
   return { hub, viewer, tickets };
 }
 
-function mintTicket(hub: ViewerFixture, headers: Record<string, string> = { "x-bluepencil-admin": SECRET }): string {
+function mintTicket(hub: ViewerFixture, headers: Record<string, string> = { "x-bluepencil-admin": OPERATOR_SECRET }): string {
   const started = handleViewerStart(request(`${BASE}/viewer/start`, headers), hub);
   expect(started?.status).toBe(302);
   const location = new URL(String(started?.headers.location));
@@ -113,11 +113,11 @@ describe("isViewerStartRequest (UT-20)", () => {
 describe("handleViewerStart — surface and start window (UT-32)", () => {
   it("answers null on the viewer surface and for any other path", () => {
     const viewer = viewerContext({ surface: "viewer" });
-    expect(handleViewerStart(request(`${BASE}/viewer/start`, { "x-bluepencil-admin": SECRET }), viewer)).toBeNull();
+    expect(handleViewerStart(request(`${BASE}/viewer/start`, { "x-bluepencil-admin": OPERATOR_SECRET }), viewer)).toBeNull();
 
     const hub = viewerContext({ surface: "hub" });
-    expect(handleViewerStart(request(`${BASE}/viewer`, { "x-bluepencil-admin": SECRET }), hub)).toBeNull();
-    expect(handleViewerStart(request(`${BASE}/viewer/start`, { "x-bluepencil-admin": SECRET }), {
+    expect(handleViewerStart(request(`${BASE}/viewer`, { "x-bluepencil-admin": OPERATOR_SECRET }), hub)).toBeNull();
+    expect(handleViewerStart(request(`${BASE}/viewer/start`, { "x-bluepencil-admin": OPERATOR_SECRET }), {
       ...hub,
       viewer: undefined,
     })).toBeNull();
@@ -127,7 +127,7 @@ describe("handleViewerStart — surface and start window (UT-32)", () => {
     const base = viewerContext({ surface: "hub" });
     const hub: ViewerFixture = { ...base, viewer: { ...base.viewer, origin: undefined } };
 
-    const answer = handleViewerStart(request(`${BASE}/viewer/start`, { "x-bluepencil-admin": SECRET }), hub);
+    const answer = handleViewerStart(request(`${BASE}/viewer/start`, { "x-bluepencil-admin": OPERATOR_SECRET }), hub);
     expect(answer?.status).toBe(503);
     expect(answer?.headers.location).toBeUndefined();
     expect(answer?.headers["set-cookie"]).toBeUndefined();
@@ -157,7 +157,7 @@ describe("handleViewerStart — surface and start window (UT-32)", () => {
 describe("handleViewerStart — operator secret to ticket (AC-5.4)", () => {
   it("mints a ticket and redirects onto the viewer origin with the documented headers", () => {
     const hub = viewerContext({ surface: "hub" });
-    const answer = handleViewerStart(request(`${BASE}/viewer/start`, { "x-bluepencil-admin": SECRET }), hub);
+    const answer = handleViewerStart(request(`${BASE}/viewer/start`, { "x-bluepencil-admin": OPERATOR_SECRET }), hub);
 
     expect(answer?.status).toBe(302);
     expect(answer?.headers["set-cookie"]).toBeUndefined();
@@ -172,7 +172,7 @@ describe("handleViewerStart — operator secret to ticket (AC-5.4)", () => {
 
   it("accepts ?k= as the second form of the same credential", () => {
     const hub = viewerContext({ surface: "hub" });
-    const answer = handleViewerStart(request(`${BASE}/viewer/start?k=${SECRET}`), hub);
+    const answer = handleViewerStart(request(`${BASE}/viewer/start?k=${OPERATOR_SECRET}`), hub);
     expect(answer?.status).toBe(302);
     expect(String(answer?.headers.location)).toContain("?ticket=");
   });
@@ -182,7 +182,7 @@ describe("handleViewerStart — operator secret to ticket (AC-5.4)", () => {
     const cases: Record<string, string>[] = [
       {},
       { "x-bluepencil-admin": "wrong" },
-      { "x-bluepencil-admin": SECRET.slice(0, -1) },
+      { "x-bluepencil-admin": OPERATOR_SECRET.slice(0, -1) },
     ];
     for (const headers of cases) {
       const answer = handleViewerStart(request(`${BASE}/viewer/start`, headers), hub);
@@ -196,19 +196,19 @@ describe("handleViewerStart — operator secret to ticket (AC-5.4)", () => {
   it("lets x-bluepencil-admin win over ?k=, including an empty header", () => {
     const hub = viewerContext({ surface: "hub" });
     const headerWins = handleViewerStart(
-      request(`${BASE}/viewer/start?k=wrong`, { "x-bluepencil-admin": SECRET }),
+      request(`${BASE}/viewer/start?k=wrong`, { "x-bluepencil-admin": OPERATOR_SECRET }),
       hub,
     );
     expect(headerWins?.status).toBe(302);
 
     const noFallback = handleViewerStart(
-      request(`${BASE}/viewer/start?k=${SECRET}`, { "x-bluepencil-admin": "wrong" }),
+      request(`${BASE}/viewer/start?k=${OPERATOR_SECRET}`, { "x-bluepencil-admin": "wrong" }),
       hub,
     );
     expect(noFallback?.status).toBe(401);
 
     const emptyHeader = handleViewerStart(
-      request(`${BASE}/viewer/start?k=${SECRET}`, { "x-bluepencil-admin": "" }),
+      request(`${BASE}/viewer/start?k=${OPERATOR_SECRET}`, { "x-bluepencil-admin": "" }),
       hub,
     );
     expect(emptyHeader?.status).toBe(401);
@@ -217,7 +217,7 @@ describe("handleViewerStart — operator secret to ticket (AC-5.4)", () => {
   it("answers 429 with Retry-After when the admin budget is exhausted", () => {
     const hub = viewerContext({ surface: "hub" });
     hub.adminThrottle = { allow: () => false, failure: () => undefined, success: () => undefined };
-    const answer = handleViewerStart(request(`${BASE}/viewer/start`, { "x-bluepencil-admin": SECRET }), hub);
+    const answer = handleViewerStart(request(`${BASE}/viewer/start`, { "x-bluepencil-admin": OPERATOR_SECRET }), hub);
     expect(answer?.status).toBe(429);
     expect(answer?.headers["retry-after"]).toBe("300");
     expect(answer?.body).toContain("too_many_attempts");
@@ -233,7 +233,7 @@ describe("handleViewerStart — method gate (spec §5.1 rule 6)", () => {
 
     for (const method of ["PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]) {
       const answer = handleViewerStart(
-        request(`${BASE}/viewer/start`, { "x-bluepencil-admin": SECRET }, method),
+        request(`${BASE}/viewer/start`, { "x-bluepencil-admin": OPERATOR_SECRET }, method),
         hub,
       );
       expect(answer?.status, method).toBe(405);
@@ -255,7 +255,7 @@ describe("handleViewerStart — method gate (spec §5.1 rule 6)", () => {
 
     for (const method of ["PUT", "DELETE"]) {
       const answer = handleViewerStart(
-        request(`${BASE}/viewer/start`, { "x-bluepencil-admin": SECRET }, method),
+        request(`${BASE}/viewer/start`, { "x-bluepencil-admin": OPERATOR_SECRET }, method),
         hub,
       );
       expect(answer?.status, method).toBe(405);
@@ -270,7 +270,7 @@ describe("handleViewerStart — method gate (spec §5.1 rule 6)", () => {
     const answer = handleViewerStart(
       request(
         `${BASE}/viewer/start`,
-        { "x-bluepencil-admin": SECRET, accept: "text/html" },
+        { "x-bluepencil-admin": OPERATOR_SECRET, accept: "text/html" },
         "POST",
       ),
       hub,
@@ -284,7 +284,7 @@ describe("handleViewerStart — method gate (spec §5.1 rule 6)", () => {
     const base = viewerContext({ surface: "hub" });
     const hub: ViewerFixture = { ...base, viewer: { ...base.viewer, origin: undefined } };
     const answer = handleViewerStart(
-      request(`${BASE}/viewer/start`, { "x-bluepencil-admin": SECRET }, "POST"),
+      request(`${BASE}/viewer/start`, { "x-bluepencil-admin": OPERATOR_SECRET }, "POST"),
       hub,
     );
     expect(answer?.status).toBe(503);
@@ -302,7 +302,7 @@ describe("handleViewerStart — empty operator secret (R2-F1)", () => {
     const cases = [
       request(`${BASE}/viewer/start`, { "x-bluepencil-admin": "" }),
       request(`${BASE}/viewer/start?k=`),
-      request(`${BASE}/viewer/start?k=${SECRET}`, { "x-bluepencil-admin": "" }),
+      request(`${BASE}/viewer/start?k=${OPERATOR_SECRET}`, { "x-bluepencil-admin": "" }),
       request(`${BASE}/viewer/start`),
     ];
     for (const req of cases) {
@@ -324,8 +324,8 @@ describe("handleViewerStart — empty operator secret (R2-F1)", () => {
     hub.adminThrottle = throttle;
 
     for (const req of [
-      request(`${BASE}/viewer/start`, { "x-bluepencil-admin": SECRET }),
-      request(`${BASE}/viewer/start?k=${SECRET}`),
+      request(`${BASE}/viewer/start`, { "x-bluepencil-admin": OPERATOR_SECRET }),
+      request(`${BASE}/viewer/start?k=${OPERATOR_SECRET}`),
     ]) {
       const answer = handleViewerStart(req, hub);
       expect(answer?.status).toBe(401);
@@ -390,7 +390,7 @@ describe("ticket redemption (UT-20 / AC-5.5)", () => {
     expect(ticketWins?.status).toBe(302);
     expect(ticketWins?.headers["set-cookie"]).toBeDefined();
 
-    const invalidWins = await handleViewer(request(`${BASE}/viewer?ticket=nope&k=${SECRET}`), viewer);
+    const invalidWins = await handleViewer(request(`${BASE}/viewer?ticket=nope&k=${OPERATOR_SECRET}`), viewer);
     expect(invalidWins?.status).toBe(401);
     expect(invalidWins?.headers["set-cookie"]).toBeUndefined();
   });
@@ -435,7 +435,7 @@ describe("assets before session (AC-5.14)", () => {
 describe("?k= on the viewer surface (R1 F-01 / AC-5.12)", () => {
   it("is the same 401 dead end for a right and a wrong value, on shell, bookmarklet and /view", async () => {
     const context = viewerContext();
-    const tokens = [SECRET, "wrong"];
+    const tokens = [OPERATOR_SECRET, "wrong"];
     const paths = [
       `${BASE}/viewer`,
       `${BASE}/viewer/bookmarklet.txt`,
@@ -459,7 +459,7 @@ describe("?k= on the viewer surface (R1 F-01 / AC-5.12)", () => {
   it("falls back to the url-less launcher hint when no public hub origin is set", async () => {
     const base = viewerContext();
     const context: ViewerFixture = { ...base, viewer: { ...base.viewer, hubOrigin: undefined } };
-    const answer = await handleViewer(request(`${BASE}/viewer?k=${SECRET}`), context);
+    const answer = await handleViewer(request(`${BASE}/viewer?k=${OPERATOR_SECRET}`), context);
     expect(answer?.status).toBe(401);
     expect(answer?.body).toContain("open the hub launcher");
     expect(answer?.body).not.toContain("http://");

@@ -156,7 +156,7 @@ function setUpWorkspace() {
     ],
   });
   chmodSync(files.registryInsecure, 0o600);
-  writeFileSync(files.registryBad, "{ this is not a registry", "utf8");
+  writeFileSync(files.registryBad, "this is not a registry", "utf8");
   chmodSync(files.registryBad, 0o600);
   writeJson(files.registryShape, { schemaVersion: 2 });
   chmodSync(files.registryShape, 0o600);

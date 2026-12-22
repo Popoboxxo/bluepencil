@@ -242,7 +242,7 @@ function note(id: string, body: string): ReturnType<typeof createNote> {
 
 describe("security.tool_output_no_secret (T35)", () => {
   it("keeps the token and auth fields out of list_instances and list_notes", async () => {
-    const token = "bp-sec35-token-7f31a9";
+    const token = "bp-sec35-1";
     process.env["BP_SEC_35_TOKEN"] = token;
 
     /* A real authenticated hub as the peer: the combined hub must authenticate to read it. */
@@ -288,7 +288,7 @@ describe("security.tool_output_no_secret (T35)", () => {
 
 describe("security.error_no_secret (T36)", () => {
   it("redacts the token from a 401 answer", async () => {
-    const token = "bp-sec36-token-2d8c44";
+    const token = "bp-sec36-1";
     const base = await startPeer((req, res) => {
       const url = req.url ?? "/";
       if (req.method === "GET" && url === "/config") {
@@ -324,7 +324,7 @@ describe("security.error_no_secret (T36)", () => {
   });
 
   it("redacts the token from a non-object /config answer", async () => {
-    const token = "bp-sec36-html-9a1e02";
+    const token = "bp-sec36-2";
     const base = await startPeer((_req, res) => {
       res.writeHead(200, { "content-type": "text/html" });
       res.end("<html>this is not a config</html>");

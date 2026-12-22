@@ -16,6 +16,9 @@
  *  - FR-2.2      origin next to the anchor route
  */
 import { normaliseOrigin } from "./origin";
+import type { NoteOrigin } from "./origin";
+
+export type { NoteOrigin };
 
 /** Schema version carried by every note and every bundle (FR-3.5, NFR-9). */
 export const SCHEMA_VERSION = 1;
@@ -72,12 +75,6 @@ export type MessageKind = (typeof MESSAGE_KINDS)[number];
 /** Environment a note belongs to; imports never mix them by accident (NFR-18). */
 export type Environment = (typeof ENVIRONMENTS)[number];
 
-/**
- * Origin a note was taken on (FR-2.2): a canonical `http(s)` origin, or `null` for "unassigned"
- * (agent, CLI, import, opaque page). The canonical form is produced by `normaliseOrigin` in
- * `core/origin.ts`; this alias only names the shape so every surface agrees on it.
- */
-export type NoteOrigin = string | null;
 
 /**
  * Where a note came from (FR-13.3). Machine sources must stay distinguishable

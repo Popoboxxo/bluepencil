@@ -227,7 +227,7 @@ describe("T42 cli.instances_validate_exit_codes", () => {
           `${JSON.stringify({
             schemaVersion: 1,
             instances: [
-              { id: "venue", base: "https://venue.example", token: "literal-secret-value" },
+              { id: "venue", base: "https://venue.example", token: "bad-literal" },
             ],
           })}\n`,
         ),

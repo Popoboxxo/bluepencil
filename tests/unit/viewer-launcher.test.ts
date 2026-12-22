@@ -34,7 +34,7 @@ import {
   type ViewerFixture,
 } from "./helpers/viewer-harness";
 
-const SECRET = "operator-secret-123456";
+const OPERATOR_SECRET = "operator-secret-123456";
 const HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 const FORM = "application/x-www-form-urlencoded";
 const LOCATION = new RegExp(`^${VIEWER_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${BASE}/viewer\\?ticket=[0-9a-f]{48}$`);
@@ -422,14 +422,14 @@ describe("launcherHeadRefusal — Origin / Sec-Fetch-Site gate (AC-L10/L11/L33)"
     ];
     for (const headers of topologies) {
       const browserContext = hub();
-      const browser = handleViewerStart(formPost(`secret=${SECRET}`, headers), browserContext);
+      const browser = handleViewerStart(formPost(`secret=${OPERATOR_SECRET}`, headers), browserContext);
       expect(browser?.status, headers.origin).toBe(303);
       expect(String(browser?.headers.location), headers.origin).toMatch(LOCATION);
       expect(browser?.headers["set-cookie"], headers.origin).toBeUndefined();
       expect(browserContext.viewer.tickets.size(), headers.origin).toBe(1);
 
       const script = handleViewerStart(
-        request(`${BASE}/viewer/start`, { accept: "application/json", ...headers }, "POST", `secret=${SECRET}`),
+        request(`${BASE}/viewer/start`, { accept: "application/json", ...headers }, "POST", `secret=${OPERATOR_SECRET}`),
         hub(),
       );
       expect(script?.status, headers.origin).toBe(200);
@@ -611,8 +611,8 @@ describe("handleViewerStart — the form page (AC-L01/L02)", () => {
 describe("handleViewerStart — GET with a secret (AC-L04/L05)", () => {
   it("answers 302 with a 48-hex ticket for a valid query, and for a valid header", () => {
     for (const req of [
-      request(`${BASE}/viewer/start?k=${SECRET}`, { accept: HTML_ACCEPT }),
-      request(`${BASE}/viewer/start`, { accept: HTML_ACCEPT, "x-bluepencil-admin": SECRET }),
+      request(`${BASE}/viewer/start?k=${OPERATOR_SECRET}`, { accept: HTML_ACCEPT }),
+      request(`${BASE}/viewer/start`, { accept: HTML_ACCEPT, "x-bluepencil-admin": OPERATOR_SECRET }),
     ]) {
       const answer = handleViewerStart(req, hub());
       expect(answer?.status).toBe(302);
@@ -647,7 +647,7 @@ describe("handleViewerStart — GET with a secret (AC-L04/L05)", () => {
     const context = hub();
     context.adminThrottle = throttle;
     const answer = handleViewerStart(
-      request(`${BASE}/viewer/start?k=wrong`, { accept: HTML_ACCEPT, "x-bluepencil-admin": SECRET }),
+      request(`${BASE}/viewer/start?k=wrong`, { accept: HTML_ACCEPT, "x-bluepencil-admin": OPERATOR_SECRET }),
       context,
     );
     expect(answer?.status).toBe(302);
@@ -663,7 +663,7 @@ describe("handleViewerStart — GET with a secret (AC-L04/L05)", () => {
 describe("handleViewerStart — a valid form body (AC-L06/L07)", () => {
   it("answers 303 with one mint and no set-cookie for html", () => {
     const context = hub();
-    const answer = handleViewerStart(formPost(`secret=${SECRET}`), context);
+    const answer = handleViewerStart(formPost(`secret=${OPERATOR_SECRET}`), context);
     expect(answer?.status).toBe(303);
     expect(String(answer?.headers.location)).toMatch(LOCATION);
     expect(answer?.headers["referrer-policy"]).toBe("no-referrer");
@@ -677,7 +677,7 @@ describe("handleViewerStart — a valid form body (AC-L06/L07)", () => {
   it("mints exactly once per request", () => {
     const context = hub();
     const mint = vi.spyOn(context.viewer.tickets, "mint");
-    handleViewerStart(formPost(`secret=${SECRET}`), context);
+    handleViewerStart(formPost(`secret=${OPERATOR_SECRET}`), context);
     expect(mint).toHaveBeenCalledTimes(1);
     mint.mockRestore();
   });
@@ -689,7 +689,7 @@ describe("handleViewerStart — a valid form body (AC-L06/L07)", () => {
         `${BASE}/viewer/start`,
         { accept: "application/json", "content-type": FORM },
         "POST",
-        `secret=${SECRET}`,
+        `secret=${OPERATOR_SECRET}`,
       ),
       context,
     );
@@ -703,7 +703,7 @@ describe("handleViewerStart — a valid form body (AC-L06/L07)", () => {
 
   it("keeps the ticket single-use", async () => {
     const context = hub();
-    const answer = handleViewerStart(formPost(`secret=${SECRET}`), context);
+    const answer = handleViewerStart(formPost(`secret=${OPERATOR_SECRET}`), context);
     const ticket = new URL(String(answer?.headers.location)).searchParams.get("ticket") ?? "";
     expect(context.viewer.tickets.consume(ticket)).toBe(true);
     expect(context.viewer.tickets.consume(ticket)).toBe(false);
@@ -748,7 +748,7 @@ describe("handleViewerStart — missing / empty / query-only secret (AC-L09)", (
       formPost("secret="),
       formPost(""),
       formPost(undefined),
-      request(`${BASE}/viewer/start?k=${SECRET}`, { accept: HTML_ACCEPT, "content-type": FORM }, "POST", ""),
+      request(`${BASE}/viewer/start?k=${OPERATOR_SECRET}`, { accept: HTML_ACCEPT, "content-type": FORM }, "POST", ""),
       request(`${BASE}/viewer/start`, { accept: "application/json" }, "POST"),
     ];
     for (const req of cases) {
@@ -769,7 +769,7 @@ describe("handleViewerStart — precedence and decoding (AC-L15/L16)", () => {
     const context = hub();
     context.adminThrottle = throttle;
     const answer = handleViewerStart(
-      formPost("secret=wrong-value", { "x-bluepencil-admin": SECRET }),
+      formPost("secret=wrong-value", { "x-bluepencil-admin": OPERATOR_SECRET }),
       context,
     );
     expect(answer?.status).toBe(303);
@@ -779,8 +779,8 @@ describe("handleViewerStart — precedence and decoding (AC-L15/L16)", () => {
 
   it("uses the first duplicate field", () => {
     const context = hub();
-    expect(handleViewerStart(formPost(`secret=wrong&secret=${SECRET}`), context)?.status).toBe(401);
-    expect(handleViewerStart(formPost(`secret=${SECRET}&secret=wrong`), context)?.status).toBe(303);
+    expect(handleViewerStart(formPost(`secret=wrong&secret=${OPERATOR_SECRET}`), context)?.status).toBe(401);
+    expect(handleViewerStart(formPost(`secret=${OPERATOR_SECRET}&secret=wrong`), context)?.status).toBe(303);
   });
 
   it("decodes + as a space and keeps %zz literal (no 500)", () => {
@@ -807,7 +807,7 @@ describe("handleViewerStart — one shared admin budget (AC-L30)", () => {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       expect(handleViewerStart(formPost(`secret=wrong-${attempt}`), context)?.status).toBe(401);
     }
-    const throttled = handleViewerStart(formPost(`secret=${SECRET}`), context);
+    const throttled = handleViewerStart(formPost(`secret=${OPERATOR_SECRET}`), context);
     expect(throttled?.status).toBe(429);
     expect(throttled?.headers["retry-after"]).toBe("300");
     expect(throttled?.headers["content-type"]).toBe("text/html; charset=utf-8");
@@ -825,7 +825,7 @@ describe("handleViewerStart — one shared admin budget (AC-L30)", () => {
         `${BASE}/viewer/start`,
         { accept: "application/json", "content-type": FORM },
         "POST",
-        `secret=${SECRET}`,
+        `secret=${OPERATOR_SECRET}`,
       ),
       context,
     );
@@ -844,7 +844,7 @@ describe("handleViewerStart — one shared admin budget (AC-L30)", () => {
       handleViewerStart(formPost(`secret=wrong-${attempt}`), fromLauncher);
     }
     const admin = adminGate(
-      request(`${BASE}/admin/status`, { "x-bluepencil-admin": SECRET }),
+      request(`${BASE}/admin/status`, { "x-bluepencil-admin": OPERATOR_SECRET }),
       fromLauncher,
     );
     expect(admin.kind).toBe("response");
@@ -857,7 +857,7 @@ describe("handleViewerStart — one shared admin budget (AC-L30)", () => {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       adminGate(request(`${BASE}/admin/status`, { "x-bluepencil-admin": `wrong-${attempt}` }), fromAdmin);
     }
-    expect(handleViewerStart(formPost(`secret=${SECRET}`), fromAdmin)?.status).toBe(429);
+    expect(handleViewerStart(formPost(`secret=${OPERATOR_SECRET}`), fromAdmin)?.status).toBe(429);
   });
 });
 
@@ -865,14 +865,14 @@ describe("handleViewerStart — no secret in any answer (AC-L28)", () => {
   it("puts no secret into any location, response body or set-cookie", () => {
     const requests = [
       request(`${BASE}/viewer/start`, { accept: HTML_ACCEPT }),
-      request(`${BASE}/viewer/start?k=${SECRET}`, { accept: HTML_ACCEPT }),
+      request(`${BASE}/viewer/start?k=${OPERATOR_SECRET}`, { accept: HTML_ACCEPT }),
       request(`${BASE}/viewer/start?k=wrong`, { accept: HTML_ACCEPT }),
       request(`${BASE}/viewer/start`, { accept: "*/*" }),
-      request(`${BASE}/viewer/start`, { accept: HTML_ACCEPT, "x-bluepencil-admin": SECRET }),
-      formPost(`secret=${SECRET}`),
+      request(`${BASE}/viewer/start`, { accept: HTML_ACCEPT, "x-bluepencil-admin": OPERATOR_SECRET }),
+      formPost(`secret=${OPERATOR_SECRET}`),
       formPost("secret=wrong"),
-      request(`${BASE}/viewer/start`, { accept: "application/json", "content-type": FORM }, "POST", `secret=${SECRET}`),
-      request(`${BASE}/viewer/start?k=${SECRET}&secret=${SECRET}`, { accept: HTML_ACCEPT, "content-type": FORM }, "POST", ""),
+      request(`${BASE}/viewer/start`, { accept: "application/json", "content-type": FORM }, "POST", `secret=${OPERATOR_SECRET}`),
+      request(`${BASE}/viewer/start?k=${OPERATOR_SECRET}&secret=${OPERATOR_SECRET}`, { accept: HTML_ACCEPT, "content-type": FORM }, "POST", ""),
     ];
     const answers: ServerResponse[] = [];
     for (const req of requests) {
@@ -883,8 +883,8 @@ describe("handleViewerStart — no secret in any answer (AC-L28)", () => {
     for (const answer of answers) {
       const location = answer.headers.location;
       if (location !== undefined) expect(location).toMatch(LOCATION);
-      expect(answer.body).not.toContain(SECRET);
-      expect(answer.headers["set-cookie"] ?? "").not.toContain(SECRET);
+      expect(answer.body).not.toContain(OPERATOR_SECRET);
+      expect(answer.headers["set-cookie"] ?? "").not.toContain(OPERATOR_SECRET);
     }
   });
 });
