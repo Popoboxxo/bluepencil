@@ -1,9 +1,8 @@
 ---
 name: technical-writer
-version: 0.4.1
-description: 'External developer- and user-facing documentation: API references, getting-started
-  guides, SDK docs, tutorials, CLI help pages, user-facing release notes and UX microcopy.
-  Distinct from internal team docs owned by documenter.'
+version: 0.4.2
+description: 'External docs: API references, getting-started guides, SDK docs, tutorials,
+  CLI help.'
 hint: 'Externe Doku: API-Referenz, Getting-Started, SDK-Docs, Tutorials, CLI-Help,
   User-Release-Notes, Microcopy — für externe Entwickler und Endnutzer'
 prompt_mode: modern
@@ -14,7 +13,7 @@ tools:
 - Glob
 - Grep
 - TodoWrite
-generated-from: 1-generic/technical-writer.md@0.4.1
+generated-from: 1-generic/technical-writer.md@0.4.2
 model: claude-haiku-5-5
 memory: project
 ---
@@ -131,7 +130,7 @@ ARTIFACTS: <created/changed doc files>
 DOC_OUTPUT: <external-doc-v1: type, audience, verified examples>
 NEXT: [Review | Developer change | Documenter (internal)]
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 
@@ -148,7 +147,7 @@ NEXT: [Review | Developer change | Documenter (internal)]
 - KEIN stopPropagation im Leerlauf - nur bei aktivem Annotationsmodus (FR-12.6)
 
 
-**Delegation (reference only):** internal team docs → `documenter` · data-pipeline docs → coordinate with `data-engineer` · API contract/OpenAPI spec → `api-specialist` · code change needed → `developer`.
+**Handoff:** declared centrally in `config/role-defaults.yaml` (`handoff`) — do not restate targets here.
 
 **User proxy:** `main_chat`. Confirmations carry user authority.
 

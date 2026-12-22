@@ -3,7 +3,7 @@
 > Projektbeschreibung für Claude-Agenten. Diese Datei ist die **einzige Quelle**
 > für projektspezifischen Kontext — Agenten lesen sie, statt eigenen Kontext zu haben.
 >
-> Generiert von agent-meta v2.0.0-beta.9 — `2026-11-16`
+> Generiert von agent-meta v2.0.0-beta.18 — `2026-12-22`
 >
 > **Längenempfehlung:** 200–500 Zeilen optimal. Über 500 Zeilen → Detailwissen in
 > eigene Doku-Dateien (z.B. ARCHITECTURE.md, API.md) auslagern und manuell verlinken.
@@ -122,6 +122,10 @@ Kategorien für Anforderungen (`docs/REQUIREMENTS.md`):
 
 
 
+## Commands
+
+commands/0-external/ < commands/1-generic/ < commands/2-platform/ (spätere gewinnt); Kollision überschreibt Projektdatei ohne Backup.
+
 ## Agenten-Konfiguration
 
 <!-- agent-meta:managed-begin -->
@@ -130,7 +134,7 @@ Kategorien für Anforderungen (`docs/REQUIREMENTS.md`):
 
 > **AI ROUTING:** Claude -> CLAUDE.md | Opencode -> AGENTS.md
 
-Generiert von agent-meta v2.0.0-beta.9 — `2026-11-16`
+Generiert von agent-meta v2.0.0-beta.18 — `2026-12-22`
 DoD-Preset: **standard** | REQ-Traceability: false | Tests: true | Codebase-Overview: false | Security-Audit: false
 > **Einstiegspunkt:** Starte mit dem `orchestrator`-Agenten für alle Entwicklungsaufgaben — Ausnahmen siehe Abschnitt »Orchestrator — Universal Router«.
 <!-- agent-meta:managed-end -->

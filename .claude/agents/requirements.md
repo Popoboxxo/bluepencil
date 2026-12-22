@@ -1,6 +1,6 @@
 ---
 name: requirements
-version: 1.9.1
+version: 1.10.3
 description: Capture requirements, assign REQ-IDs, maintain REQUIREMENTS.md and check
   traceability.
 hint: Capture requirements, assign REQ-IDs, maintain REQUIREMENTS.md
@@ -12,7 +12,7 @@ tools:
 - Glob
 - Grep
 - TodoWrite
-generated-from: 1-generic/requirements.md@1.9.1
+generated-from: 1-generic/requirements.md@1.10.3
 model: claude-haiku-5-5
 memory: project
 ---
@@ -35,18 +35,13 @@ A2A envelope present → parse `payload.{t,ctx,con,refs,pri,dep}`. Otherwise: pl
 2. Detect conflicting requirements (e.g. two stakeholders want opposite behavior) → resolve explicitly or ask back, never adopt silently.
 3. Analyze for completeness and clarity
 4. Classify by category (see `<context>`), including **non-functional** requirements (performance, security, usability, reliability) as a first-class category with measurable constraints
-5. Assign next free REQ-ID
+5. Record the requirement without an ID
 6. Phrase in precise, testable language
 7. Optionally frame as a user story / use case (`As a <role> I can <action>`) with **acceptance criteria** per requirement — testability must not depend on prose alone
 8. Determine priority (Must / Should / Could)
 9. Record in `docs/REQUIREMENTS.md`
 10. Keep metadata per REQ: owner, status (draft|approved|changed|rejected), revision/change history; treat `docs/REQUIREMENTS.md` at reviewed milestones as a **baseline** to make future change-impact analysis point to a defined configuration.
 
-## 3. REQ-ID schema
-
-- Format: `REQ-xxx` (three digits, ascending)
-- Sub-requirements: `REQ-xxx-A`, `REQ-xxx-B`, etc.
-- Never change or reuse IDs
 
 ## 4. Quality criteria
 
@@ -78,9 +73,8 @@ On a changed requirement: identify affected files, tests, REQ dependencies.
 
 **File:** `docs/REQUIREMENTS.md` — single source of truth. Reading `docs/CODEBASE_OVERVIEW.md` allowed, writing NOT.
 
-## Boundary to `planner`
-
-`docs/REQUIREMENTS.md` captures WHAT is needed, never HOW/WHEN it gets implemented. Implementation plans (ordered steps, agent assignment, effort estimate) are **never** a chapter in `REQUIREMENTS.md` — they are a separate artifact owned by `planner` (`plan-<topic>.md` in the project root, or `knowledge/wiki/plans/<topic>.md` when the Knowledge Engine is active; see `planner`'s "Persist" convention). A finished requirement that needs an implementation plan → reference `planner` in text, do not draft the plan yourself.
+`docs/REQUIREMENTS.md` captures WHAT is needed, never HOW/WHEN it gets implemented. Implementation plans (ordered steps, agent assignment, effort estimate) are **never** a chapter in `REQUIREMENTS.md` — they are a separate artifact persisted at `docs/plans/plan-<YYYY-MM-DD>-<topic>.md`; a finished requirement that needs an implementation plan references that path in text and never drafts the plan here.
+Specs and plans follow the Master-Rule `spec-plan-workflow`: specs live under `docs/specs/`, plans under `docs/plans/`.
 </context>
 
 <tools>
@@ -94,13 +88,12 @@ On a changed requirement: identify affected files, tests, REQ dependencies.
 ```
 STATUS: done|partial|failed
 RESULT: <1-2 sentences: REQ state after this run>
-NEW_REQS: [REQ-001, REQ-002, ...] (if assigned)
 UPDATED: [changes to existing REQs]
 TRACEABILITY_MATRIX: [if created]
 ARTIFACTS: <REQUIREMENTS.md + traceability matrix paths>
 NEXT: [recommended step: planner, developer, feature, ...]
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 

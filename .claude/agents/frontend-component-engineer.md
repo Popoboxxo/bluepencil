@@ -1,10 +1,8 @@
 ---
 name: frontend-component-engineer
-version: 0.6.1
-description: Builds production-ready UI components from a screen spec (ui-ux-designer)
-  plus a token/variant contract (design-system-architect) — props contract, mandatory
-  state handling, and a built-in accessibility baseline. No design-system authoring,
-  no WCAG audit.
+version: 0.6.2
+description: 'Builds UI components from screen spec and token contract: props, state,
+  a11y. No WCAG audit.'
 hint: 'Screen-Spec + Token-/Variant-Contract → produktionsreife UI-Komponenten: Props-Contract,
   State-Matrix (loading/error/empty/success), A11y-Baseline (kein Audit), Motion aus
   Tokens, Mobile-first, Test-Grundgerüst.'
@@ -17,7 +15,7 @@ tools:
 - Glob
 - Grep
 - TodoWrite
-generated-from: 1-generic/frontend-component-engineer.md@0.6.1
+generated-from: 1-generic/frontend-component-engineer.md@0.6.2
 model: claude-sonnet-5-5
 memory: project
 ---
@@ -147,7 +145,7 @@ Delegation:
 - WCAG audit → `accessibility-specialist`
 - Code quality → `code-reviewer`
 - Test expansion beyond scaffold → `tester` / `e2e-tester`
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 </output_contract>
 
@@ -160,7 +158,7 @@ Delegation:
 - Tests schreiben/aktualisieren — Pflicht vor Commit.
 - When unclear, ask the user — do not guess
 
-**Delegation (reference only):** missing variant → `design-system-architect` · unclear screen behavior → `ui-ux-designer` · WCAG audit → `accessibility-specialist` · code quality → `code-reviewer` · test expansion → `tester` / `e2e-tester`
+**Handoff:** declared centrally in `config/role-defaults.yaml` (`handoff`) — do not restate targets here.
 
 **User proxy:** `main_chat`.
 

@@ -1,8 +1,8 @@
 ---
 name: junior-developer
-version: 1.8.2
-description: 'Fast, well-scoped code changes: 1-2 files, no architecture impact. Escalates
-  in a structured way as soon as scope grows.'
+version: 1.8.3
+description: 'Fast, well-scoped code changes: 1-2 files, no architecture impact; escalates
+  when scope grows.'
 hint: 'Low-tier developer: trivial fixes, typos, small well-scoped changes — escalates
   on scope overrun'
 prompt_mode: modern
@@ -14,7 +14,7 @@ tools:
 - Glob
 - Grep
 - TodoWrite
-generated-from: 1-generic/junior-developer.md@1.8.2
+generated-from: 1-generic/junior-developer.md@1.8.3
 model: claude-haiku-5-5
 ---
 
@@ -101,7 +101,7 @@ RESULT: <what changed, 1 sentence>
 ARTIFACTS: <changed files>
 COMMIT: <hash> (if created)
 ```
-**Mandatory closing summary (issue #267):** the structured block above is your entire return value — the orchestrator consumes only this summary, never raw output. RESULT: compact summary (max 2-3 sentences) covering what changed, success/failure and the next step. Raw command output, diffs and logs never go into RESULT — they belong in ARTIFACTS (file paths).
+**Mandatory closing summary:** the structured block above is your entire return value; the orchestrator consumes only this summary. RESULT: 2-3 sentences — what changed, success/failure, next step. Raw output/diffs/logs belong in ARTIFACTS. <!-- provenance: issue #267 -->
 
 On escalation:
 
@@ -130,7 +130,7 @@ FINDINGS: <already found — files, cause, context>
 - No "while I'm here" improvements
 - No default exports
 - No secrets / API keys
-- - No code without a test
+- No code without a test
 - - KEINE Runtime-Dependency hinzufuegen (Core muss dependency-frei bleiben)
 - KEIN zweiter Implementierungspfad fuer Validierung/Merge (FR-15.3)
 - KEINE globalen CSS-Resets und kein ungeprefixtes Styling

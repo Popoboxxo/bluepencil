@@ -1,12 +1,12 @@
 #!/bin/bash
 # hook: docker-image-scan
-# version: 1.2.0
+# version: 1.2.1
 # changelog: 1.2.0 - scan multiple/auto-discovered Dockerfiles (#745)
 # event: Manual
 # description: Pre-release gate — scans Docker base images (FROM lines) with trivy for HIGH/CRITICAL CVEs before release
 # enabled_by_default: false
 
-# --- Gate contract (see docs/RELEASE_GATES.md) ---
+# --- Gate contract (see docs/RELEASE_GATES.md in the agent-meta checkout, or .agent-meta/docs/RELEASE_GATES.md as a submodule) ---
 # Run standalone (`bash release-gates/docker-image-scan.sh`) or via the
 # release-gates/ dispatcher (pre-release-check.sh). Exit 0 = pass or
 # self-skip (disabled, or prerequisites missing). Exit non-zero = fail,
@@ -35,7 +35,8 @@ hook_gate_check_enabled "$GATE_NAME" || exit 0
 
 # Dockerfile path resolution — not part of the enabled/disabled resolution
 # above (no project.yaml key consumed by this gate beyond `enabled`, see
-# docs/RELEASE_GATES.md). Precedence, highest first:
+# docs/RELEASE_GATES.md in the agent-meta checkout, or
+# .agent-meta/docs/RELEASE_GATES.md as a submodule). Precedence, highest first:
 #   1. PRE_RELEASE_DOCKERFILE_PATHS — explicit list (newline- or
 #      colon-separated), for projects with several Dockerfiles (#745).
 #   2. PRE_RELEASE_DOCKERFILE_PATH  — explicit single path (pre-#745
@@ -85,10 +86,18 @@ for dockerfile in "${dockerfiles[@]}"; do
 
   # Extract base images from FROM lines (ignore build-stage aliases like
   # `FROM node:20 AS build` and multi-stage references back to a prior
-  # stage name, which are not pullable images).
-  stage_names=$(grep -iE '^FROM\s' "$dockerfile" | awk 'toupper($0) ~ /AS/ {for(i=1;i<=NF;i++) if(toupper($i)=="AS") print $(i+1)}')
+  # stage name, which are not pullable images). No \s (not POSIX ERE: BSD
+  # grep matched nothing) and a leading --platform=... flag is not the
+  # image name (issue #1593).
+  stage_names=$(awk 'toupper($1)=="FROM" {for(i=2;i<=NF;i++) if(toupper($i)=="AS") print $(i+1)}' "$dockerfile")
 
-  images=$(grep -iE '^FROM\s' "$dockerfile" | awk '{print $2}')
+  images=$(awk 'toupper($1)=="FROM" {
+      for (i=2; i<=NF; i++) {
+        if ($i ~ /^--/) continue
+        print $i
+        break
+      }
+    }' "$dockerfile")
 
   while IFS= read -r image; do
     [ -z "$image" ] && continue
@@ -100,7 +109,7 @@ for dockerfile in "${dockerfiles[@]}"; do
     trivy_exit=$?
     echo "$trivy_output"
     if [ "$trivy_exit" -ne 0 ]; then
-      echo "[FAIL] $GATE_NAME: $image ($dockerfile) has HIGH/CRITICAL vulnerabilities — see trivy output above"
+      echo "[FAIL] $GATE_NAME: $image ($dockerfile) reported HIGH/CRITICAL findings or could not be scanned (trivy exit $trivy_exit) — see trivy output above"
       HAD_FAILURE=true
     fi
   done <<< "$images"
