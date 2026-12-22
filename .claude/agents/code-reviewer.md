@@ -13,7 +13,7 @@ tools:
 - Grep
 - TodoWrite
 generated-from: 1-generic/code-reviewer.md@1.9.7
-model: claude-opus-5-5
+model: claude-opus-5-6
 memory: project
 permissionMode: plan
 ---
@@ -161,12 +161,12 @@ Reflection loop: `verdict: REVISE` + `iteration`/`max_iterations` + `correction_
 </workflow>
 
 <context>
-**Project context:** bluepencil ist eine Bibliothek, die in fremde Web-Apps injiziert wird, plus die dazugehoerigen Betriebsflaechen - Headless-Datenlayer (src/data), CLI, MCP-Server, Referenz-Hub (server/), Federator und eine MV3-Chromium-Extension. Der gesamte Note-Logik-Bestand (Schema, Validierung, Merge, Kanonisierung, Migration, Bundle-I/O) lebt headless in src/data und wird von UI, CLI, Hub, Federator, Extension und MCP gemeinsam genutzt - es gibt genau eine Implementierung (FR-15.3). Der Hub ist die Credential-Wahrheit (server/credentials.ts - shared secret UND optional signed tokens gleichzeitig); /config und /health sind unauthentifizierte Probes, Notiz-Routen nicht. Die Extension spricht den Hub nur ueber page -> bridge -> service worker an (CSP-connect-src-Ausnahme, strikt auf Endpoint-Origin+Base begrenzt). Version und Release-Stand sind SSOT in package.json / extension/manifest.json (kein VERSION-File und keine Versionskopie in dieser Config). Alle Anforderungen sind in docs/REQUIREMENTS.md mit FR-/NFR-IDs dokumentiert (spec/ ist daraus generiert); docs/PROTOCOL.md ist normativ fuer die Mensch-Agent-Zusammenarbeit.
 **Goal:** Eine kleine, dependency-freie TypeScript-Bibliothek (Overlay + Headless-Datenlayer + CLI + MCP + Referenz-Hub + Federator + MV3-Extension), mit der ein Reviewer jede Web-App annotieren und die Notizen an einen Entwickler oder einen Agenten uebergeben kann.
 **Languages:** Englisch
 
 
 **Categories:** readability · maintainability · robustness · efficiency (only when relevant) · security
+Project context: read `CLAUDE.md` first — it is the single source for project-specific facts (embedded here only when `project-context-injection.mode` includes this role).
 </context>
 
 <tools>
@@ -210,6 +210,8 @@ NEXT: [Merge | Back to developer | Escalate]
 
 | Concern | Specialist | Tier |
 |---------|-----------|------|
+| Backend/API contracts, silent failures, concurrency, middleware | `backend-reviewer` | specialist |
+| UI consistency, design tokens, layout, interaction states, i18n | `ui-reviewer` | specialist |
 
 Condition: after `code-reviewer` pass, only when the finding needs domain depth beyond general Clean-Code/blast-radius review. Each domain reviewer routes back here for general-quality concerns outside its own boundary (see each reviewer's `<context>` Boundaries) — bidirectional, not a one-way handoff.
 

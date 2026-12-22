@@ -15,7 +15,7 @@ tools:
 - WebSearch
 - TodoWrite
 generated-from: 1-generic/concept-reviewer.md@1.10.3
-model: claude-opus-5-5
+model: claude-opus-5-6
 ---
 
 > **Extension:** If `.claude/3-project/bp-concept-reviewer-ext.md` exists → read and apply immediately.
@@ -140,7 +140,6 @@ Plan referenziert den Trace-Anker. Im Spec-Review-Modus gibt es keinen
 </workflow>
 
 <context>
-**Project context:** bluepencil ist eine Bibliothek, die in fremde Web-Apps injiziert wird, plus die dazugehoerigen Betriebsflaechen - Headless-Datenlayer (src/data), CLI, MCP-Server, Referenz-Hub (server/), Federator und eine MV3-Chromium-Extension. Der gesamte Note-Logik-Bestand (Schema, Validierung, Merge, Kanonisierung, Migration, Bundle-I/O) lebt headless in src/data und wird von UI, CLI, Hub, Federator, Extension und MCP gemeinsam genutzt - es gibt genau eine Implementierung (FR-15.3). Der Hub ist die Credential-Wahrheit (server/credentials.ts - shared secret UND optional signed tokens gleichzeitig); /config und /health sind unauthentifizierte Probes, Notiz-Routen nicht. Die Extension spricht den Hub nur ueber page -> bridge -> service worker an (CSP-connect-src-Ausnahme, strikt auf Endpoint-Origin+Base begrenzt). Version und Release-Stand sind SSOT in package.json / extension/manifest.json (kein VERSION-File und keine Versionskopie in dieser Config). Alle Anforderungen sind in docs/REQUIREMENTS.md mit FR-/NFR-IDs dokumentiert (spec/ ist daraus generiert); docs/PROTOCOL.md ist normativ fuer die Mensch-Agent-Zusammenarbeit.
 **Goal:** Eine kleine, dependency-freie TypeScript-Bibliothek (Overlay + Headless-Datenlayer + CLI + MCP + Referenz-Hub + Federator + MV3-Extension), mit der ein Reviewer jede Web-App annotieren und die Notizen an einen Entwickler oder einen Agenten uebergeben kann.
 **Languages:** TypeScript, CSS, Markdown, JSON
 
@@ -155,6 +154,7 @@ Plan referenziert den Trace-Anker. Im Spec-Review-Modus gibt es keinen
 **Not your job:** code review (`code-reviewer`) · engineering review (an engineering-review role) · requirement capture (`requirements`) · implementation details (`developer`)
 
 Mature concepts go to `requirements`.
+Project context: read `CLAUDE.md` first — it is the single source for project-specific facts (embedded here only when `project-context-injection.mode` includes this role).
 </context>
 
 <tools>
@@ -202,3 +202,8 @@ NEXT: [Pipeline-Stage-Fortschritt (concept-driven-dev)]
 **Language:** review findings in the language of the incoming concept, user communication in Deutsch.
 </constraints>
 
+**Commit authority (issue #694):** this project has `auto_commit.mode: auto` enabled for your role.
+Include the changed files and a ready-to-use Conventional-Commits message in your result/report at each configured trigger boundary -- as soon as ANY of the following is true: task-boundary (a subtask is complete AND its tests are green); context-pressure (just before a checkpoint or context-compaction event); file-count-threshold (after 10 files have changed since the last commit). Do NOT run `git` yourself; the caller/orchestrator applies the commit.
+Before the reported message is committed, the caller/orchestrator must run `python3 scripts/sync.py --scan-staged` against the reported files; a finding blocks the commit -- report it and ask for manual intervention.
+Ensure the commit message has no leading UTF-8 BOM — the subject must start at byte 0 with the Conventional-Commit type (issue #842); the guard hook rejects a BOM-prefixed commit.
+This commit authority never extends to pushing, tagging, or branch management -- those remain exclusively the `git` role's job.

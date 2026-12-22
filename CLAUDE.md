@@ -31,39 +31,6 @@ Hier kannst du eigene, projektspezifische Notizen eintragen. Dieser Bereich wird
 
 > Struktur: siehe Verzeichnisstruktur im Repo (`ls`/`find`); deklarativ: `.meta-config/project.yaml` → `variables.PROJECT_STRUCTURE`.
 
-**Verzeichnisstruktur:**
-```
-src/
-  core/       # model, store, anchor, capture, protocol, adapter, export/{markdown,json} (UI-unabhaengig)
-  data/       # HEADLESS: schema (inkl. Validierung), bundle, canonical, merge, migrate, order, note-set, legacy-assign, sessions, origin (kein DOM)
-  cli/        # bluepencil inspect|validate|notes|export|merge|import|mcp|token|demo
-  adapters/   # memory, local-storage, chrome-storage, file, http + transport.ts (registerHttpTransport-Seam)
-  ui/         # layer (+ layer-notes|unit|settings|jump|presentation|teardown), composer, panel, legend, modes, present, keymap, styles.ts
-  i18n/       # en, de
-  element/    # <bluepencil-notes> custom element
-  embed/      # attach.js one-tag loader (attributes, version)
-  federation/ # federator: aggregate, backend, registry, client, net-policy
-  mcp/        # MCP server (server, tools, protocol, stdio, backend, options)
-  index.ts    # oeffentliche API: init(), mount(), enable(), disable(), destroy()
-server/       # Referenz-Hub (HTTP + MCP door) und Federator
-              # viewer*.ts + launcher-html.ts (Viewer-Launcher), oidc.ts + login-html.ts (OIDC-Login),
-              # credentials.ts (credentialMode/acceptedCredentials), cors.ts (preflightResponse),
-              # presence.ts (in-memory Presence), admin*.ts (admin surface), tokens/mint/registry/journal
-extension/    # MV3-Chromium-Extension
-  src/        # sw.ts, bridge.ts, connection.ts (Test-connection-Probe), handoff.ts, hub-fetch.ts,
-              # page-relay.ts, storage-relay.ts, bootstrap.ts, detect.ts, options.ts, settings.ts
-examples/     # vanilla, attach, parity, presentation, round-trip, federation
-scripts/      # build.mjs, dev.mjs, size-guard.mjs, verify-sync.mjs, check-version-bump.mjs, *-smoke.mjs
-tests/        # unit (vitest), e2e (dependency-freier CDP-Harness, kein Playwright)
-spec/         # GENERIERTE reqmd-Spec aus docs/REQUIREMENTS.md (nicht handeditieren)
-docs/         # CONCEPT, REQUIREMENTS, ARCHITECTURE, PROTOCOL, RELEASING, DOCKER, EMBED, EXTENSION, VIEWER, OIDC, MCP, FEDERATION, ...
-  plans/      # Feature-Plaene (spec-plan-workflow); archive/ fuer abgeschlossene Plaene
-  specs/      # Feature-Spezifikationen (spec-plan-workflow)
-  spikes/     # Zeitbox-Erkundungen (spec-plan-workflow, Namensmuster *-spike.md)
-docker/       # entrypoint.sh + bin wrappers; Dockerfile + docker-compose.yml im Root
-
-```
-
 > Runtime & Abhängigkeiten: siehe Projekt-Manifest (`pyproject.toml` / `requirements.txt` / `package.json` / `manifest.json`).
 
 **Entry-Point:** `src/index.ts (Bibliothek) / src/cli/bin.ts (CLI) / src/mcp/server.ts (MCP)`
@@ -94,21 +61,7 @@ docker/       # entrypoint.sh + bin wrappers; Dockerfile + docker-compose.yml im
 - Dokumentation und Code-Kommentare auf Englisch (externe Doku), Kommunikation auf Deutsch
 
 
-## Build & Development
-
-```bash
-# Build
-npm run build
-
-# Tests
-npm test
-
-# Dev-Stack starten
-npm run dev
-
-# Nach Änderungen neu laden
-automatisch via esbuild watch
-```
+> Build: `npm run build` · Test: `npm test` · Dev: `npm run dev` · Reload: `automatisch via esbuild watch`
 
 ## Anforderungs-Kategorien
 
@@ -139,6 +92,6 @@ commands/0-external/ < commands/1-generic/ < commands/2-platform/ (spätere gewi
 > **AI ROUTING:** Claude -> CLAUDE.md | Opencode -> AGENTS.md
 
 Generiert von agent-meta v2.0.0-beta.18 — `2026-12-22`
-DoD-Preset: **standard** | REQ-Traceability: false | Tests: true | Codebase-Overview: false | Security-Audit: false
+DoD-Preset: **rapid-prototyping** | REQ-Traceability: false | Tests: false | Codebase-Overview: false | Security-Audit: false
 > **Einstiegspunkt:** Starte mit dem `orchestrator`-Agenten für alle Entwicklungsaufgaben — Ausnahmen siehe Abschnitt »Orchestrator — Universal Router«.
 <!-- agent-meta:managed-end -->

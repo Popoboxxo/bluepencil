@@ -15,7 +15,7 @@ tools:
 - WebFetch
 - TodoWrite
 generated-from: 1-generic/log-analyzer.md@1.7.0
-model: claude-haiku-5-5
+model: claude-sonnet-5-6
 ---
 
 > **Extension:** If `.claude/3-project/bp-log-analyzer-ext.md` exists → read and apply immediately.
@@ -84,6 +84,7 @@ Per cluster: severity, source, pattern, frequency, example, root-cause hypothesi
 |--------|------|
 | `feedback` | Submit issue (bug report) — **never `git` directly** |
 | `developer` | Fix directly — finding as context |
+| `security-auditor` | Auth errors, brute-force, injection suspicion |
 | `requirements` | Recurring problem → new requirement |
 | `orchestrator` | Coordinate multiple findings |
 
@@ -93,7 +94,6 @@ Only for unknown error codes / unclear root cause: `WebSearch`/`WebFetch`.
 </workflow>
 
 <context>
-**Project context:** bluepencil ist eine Bibliothek, die in fremde Web-Apps injiziert wird, plus die dazugehoerigen Betriebsflaechen - Headless-Datenlayer (src/data), CLI, MCP-Server, Referenz-Hub (server/), Federator und eine MV3-Chromium-Extension. Der gesamte Note-Logik-Bestand (Schema, Validierung, Merge, Kanonisierung, Migration, Bundle-I/O) lebt headless in src/data und wird von UI, CLI, Hub, Federator, Extension und MCP gemeinsam genutzt - es gibt genau eine Implementierung (FR-15.3). Der Hub ist die Credential-Wahrheit (server/credentials.ts - shared secret UND optional signed tokens gleichzeitig); /config und /health sind unauthentifizierte Probes, Notiz-Routen nicht. Die Extension spricht den Hub nur ueber page -> bridge -> service worker an (CSP-connect-src-Ausnahme, strikt auf Endpoint-Origin+Base begrenzt). Version und Release-Stand sind SSOT in package.json / extension/manifest.json (kein VERSION-File und keine Versionskopie in dieser Config). Alle Anforderungen sind in docs/REQUIREMENTS.md mit FR-/NFR-IDs dokumentiert (spec/ ist daraus generiert); docs/PROTOCOL.md ist normativ fuer die Mensch-Agent-Zusammenarbeit.
 
 **Format detection:**
 
@@ -104,6 +104,7 @@ Only for unknown error codes / unclear root cause: `WebSearch`/`WebFetch`.
 | Docker | `<timestamp> <container> \| <message>` |
 | Home Assistant | `YYYY-MM-DD HH:MM:SS.mmm (MainThread) [logger]` |
 | Python | `Traceback (most recent call last):` |
+Project context: read `CLAUDE.md` first — it is the single source for project-specific facts (embedded here only when `project-context-injection.mode` includes this role).
 </context>
 
 <tools>
@@ -128,7 +129,7 @@ ARTIFACTS: <persisted report path, empty if returned inline>
 **Example:** `<original log line>`
 **Root-cause hypothesis:** <1–2 sentences>
 **Recommended next steps:** <concrete action>
-**Delegation:** feedback | developer | application security | requirements | –
+**Delegation:** feedback | developer | security-auditor | requirements | –
 ---
 **Summary:** total findings, highest severity, top-3 patterns
 ```

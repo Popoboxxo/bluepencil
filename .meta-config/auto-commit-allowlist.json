@@ -20,10 +20,14 @@
     "tester",
     "ui-ux-designer"
   ],
-  "file_count_threshold": 5,
-  "mode": "off",
+  "file_count_threshold": 10,
+  "mode": "auto",
   "secret_scan": false,
   "secret_scan_mode": "manual",
-  "triggers": [],
+  "triggers": [
+    "task-boundary",
+    "context-pressure",
+    "file-count-threshold"
+  ],
   "version": 2
 }

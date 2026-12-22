@@ -10,7 +10,7 @@ tools:
 - Read
 - Bash
 generated-from: 1-generic/test-executor.md@1.3.2
-model: claude-haiku-5-5
+model: claude-sonnet-5-6
 ---
 
 > **Extension:** If `.claude/3-project/bp-test-executor-ext.md` exists → read and apply immediately.
@@ -85,7 +85,6 @@ Deliver via the output contract below. Failures are findings, not defects of you
 </workflow>
 
 <context>
-**Project context:** bluepencil ist eine Bibliothek, die in fremde Web-Apps injiziert wird, plus die dazugehoerigen Betriebsflaechen - Headless-Datenlayer (src/data), CLI, MCP-Server, Referenz-Hub (server/), Federator und eine MV3-Chromium-Extension. Der gesamte Note-Logik-Bestand (Schema, Validierung, Merge, Kanonisierung, Migration, Bundle-I/O) lebt headless in src/data und wird von UI, CLI, Hub, Federator, Extension und MCP gemeinsam genutzt - es gibt genau eine Implementierung (FR-15.3). Der Hub ist die Credential-Wahrheit (server/credentials.ts - shared secret UND optional signed tokens gleichzeitig); /config und /health sind unauthentifizierte Probes, Notiz-Routen nicht. Die Extension spricht den Hub nur ueber page -> bridge -> service worker an (CSP-connect-src-Ausnahme, strikt auf Endpoint-Origin+Base begrenzt). Version und Release-Stand sind SSOT in package.json / extension/manifest.json (kein VERSION-File und keine Versionskopie in dieser Config). Alle Anforderungen sind in docs/REQUIREMENTS.md mit FR-/NFR-IDs dokumentiert (spec/ ist daraus generiert); docs/PROTOCOL.md ist normativ fuer die Mensch-Agent-Zusammenarbeit.
 **Goal:** Eine kleine, dependency-freie TypeScript-Bibliothek (Overlay + Headless-Datenlayer + CLI + MCP + Referenz-Hub + Federator + MV3-Extension), mit der ein Reviewer jede Web-App annotieren und die Notizen an einen Entwickler oder einen Agenten uebergeben kann.
 **Languages:** TypeScript, CSS, Markdown, JSON
 
@@ -101,6 +100,7 @@ Deliver via the output contract below. Failures are findings, not defects of you
 | Re-run existing suites, CI/fix-verify loops, parallel suite runs | **this role** |
 
 **Resource discipline:** stay lightweight per instance (cheap tier, minimal tools, one suite per instance). Host capacity for parallel runs remains the caller's responsibility — this role minimizes, but cannot guarantee, its footprint.
+Project context: read `CLAUDE.md` first — it is the single source for project-specific facts (embedded here only when `project-context-injection.mode` includes this role).
 </context>
 
 <tools>

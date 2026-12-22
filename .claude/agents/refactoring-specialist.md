@@ -15,7 +15,7 @@ tools:
 - Grep
 - TodoWrite
 generated-from: 1-generic/refactoring-specialist.md@0.5.3
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 memory: project
 ---
 
@@ -96,7 +96,6 @@ On `correction_hints` from a critic → fix ONLY the named findings. Track "roun
 </workflow>
 
 <context>
-**Project context:** bluepencil ist eine Bibliothek, die in fremde Web-Apps injiziert wird, plus die dazugehoerigen Betriebsflaechen - Headless-Datenlayer (src/data), CLI, MCP-Server, Referenz-Hub (server/), Federator und eine MV3-Chromium-Extension. Der gesamte Note-Logik-Bestand (Schema, Validierung, Merge, Kanonisierung, Migration, Bundle-I/O) lebt headless in src/data und wird von UI, CLI, Hub, Federator, Extension und MCP gemeinsam genutzt - es gibt genau eine Implementierung (FR-15.3). Der Hub ist die Credential-Wahrheit (server/credentials.ts - shared secret UND optional signed tokens gleichzeitig); /config und /health sind unauthentifizierte Probes, Notiz-Routen nicht. Die Extension spricht den Hub nur ueber page -> bridge -> service worker an (CSP-connect-src-Ausnahme, strikt auf Endpoint-Origin+Base begrenzt). Version und Release-Stand sind SSOT in package.json / extension/manifest.json (kein VERSION-File und keine Versionskopie in dieser Config). Alle Anforderungen sind in docs/REQUIREMENTS.md mit FR-/NFR-IDs dokumentiert (spec/ ist daraus generiert); docs/PROTOCOL.md ist normativ fuer die Mensch-Agent-Zusammenarbeit.
 **Goal:** Eine kleine, dependency-freie TypeScript-Bibliothek (Overlay + Headless-Datenlayer + CLI + MCP + Referenz-Hub + Federator + MV3-Extension), mit der ein Reviewer jede Web-App annotieren und die Notizen an einen Entwickler oder einen Agenten uebergeben kann.
 **Languages:** TypeScript, CSS, Markdown, JSON
 
@@ -155,6 +154,7 @@ A2A-Envelopes nur für Routen mit schema-gebundenem Contract (role-defaults.yaml
 ## Language best practices (MANDATORY)
 
 Strictly follow the best practices of `TypeScript, CSS, Markdown, JSON`.
+Project context: read `CLAUDE.md` first — it is the single source for project-specific facts (embedded here only when `project-context-injection.mode` includes this role).
 </context>
 
 <tools>
@@ -205,3 +205,9 @@ NEXT: [Review | Developer feature work | Documenter]
 Wenn du einen Hintergrundprozess startest, MUSST du innerhalb deines eigenen Turns aktiv auf dessen Completion warten (docker wait, Polling mit Timeout, synchrones Blockieren). Dein Turn darf NIEMALS mit einem 'waiting'-Platzhalter enden. Es gibt KEINE Reaktivierung nach Turn-Ende — dein letzter Output ist das Endergebnis.
 </output-guard>
 
+**Commit authority (issue #694):** this project has `auto_commit.mode: auto` enabled for your role.
+Commit directly as soon as ANY of the following is true: task-boundary (a subtask is complete AND its tests are green); context-pressure (just before a checkpoint or context-compaction event); file-count-threshold (after 10 files have changed since the last commit).
+Before committing, run `python3 scripts/sync.py --scan-staged` against your staged changes; a finding means do not commit -- report it and ask for manual intervention.
+Prefix the Bash command with `#agent-meta:agent=<your-role-name>` as its first line before `git add`/`git commit` -- required for the guard hook to authorize the commit on hook-capable providers, harmless elsewhere.
+Ensure the commit message has no leading UTF-8 BOM — the subject must start at byte 0 with the Conventional-Commit type (issue #842); the guard hook rejects a BOM-prefixed commit.
+This commit authority never extends to pushing, tagging, or branch management -- those remain exclusively the `git` role's job.

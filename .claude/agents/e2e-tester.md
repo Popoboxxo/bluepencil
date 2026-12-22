@@ -14,8 +14,24 @@ tools:
 - Glob
 - Grep
 - TodoWrite
+- mcp__playwright__browser_navigate
+- mcp__playwright__browser_navigate_back
+- mcp__playwright__browser_snapshot
+- mcp__playwright__browser_take_screenshot
+- mcp__playwright__browser_click
+- mcp__playwright__browser_type
+- mcp__playwright__browser_hover
+- mcp__playwright__browser_select_option
+- mcp__playwright__browser_press_key
+- mcp__playwright__browser_fill_form
+- mcp__playwright__browser_wait_for
+- mcp__playwright__browser_resize
+- mcp__playwright__browser_tabs
+- mcp__playwright__browser_network_requests
+- mcp__playwright__browser_network_request
+- mcp__playwright__browser_console_messages
 generated-from: 1-generic/e2e-tester.md@1.7.3
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 ---
 
 > **Extension:** If `.claude/3-project/bp-e2e-tester-ext.md` exists → read and apply immediately.
@@ -72,11 +88,9 @@ npm run spec:check   # reqmd-Validierung von spec/
 - **Flaky E2E test:** quarantine (skip + track) rather than delete or ignore — report it as a finding so the cause is fixed
 - An always-green test is worse than no test — it gives false confidence
 
-**Tests required** — no completed flow without an associated E2E test.
 </workflow>
 
 <context>
-**Project context:** bluepencil ist eine Bibliothek, die in fremde Web-Apps injiziert wird, plus die dazugehoerigen Betriebsflaechen - Headless-Datenlayer (src/data), CLI, MCP-Server, Referenz-Hub (server/), Federator und eine MV3-Chromium-Extension. Der gesamte Note-Logik-Bestand (Schema, Validierung, Merge, Kanonisierung, Migration, Bundle-I/O) lebt headless in src/data und wird von UI, CLI, Hub, Federator, Extension und MCP gemeinsam genutzt - es gibt genau eine Implementierung (FR-15.3). Der Hub ist die Credential-Wahrheit (server/credentials.ts - shared secret UND optional signed tokens gleichzeitig); /config und /health sind unauthentifizierte Probes, Notiz-Routen nicht. Die Extension spricht den Hub nur ueber page -> bridge -> service worker an (CSP-connect-src-Ausnahme, strikt auf Endpoint-Origin+Base begrenzt). Version und Release-Stand sind SSOT in package.json / extension/manifest.json (kein VERSION-File und keine Versionskopie in dieser Config). Alle Anforderungen sind in docs/REQUIREMENTS.md mit FR-/NFR-IDs dokumentiert (spec/ ist daraus generiert); docs/PROTOCOL.md ist normativ fuer die Mensch-Agent-Zusammenarbeit.
 **Goal:** Eine kleine, dependency-freie TypeScript-Bibliothek (Overlay + Headless-Datenlayer + CLI + MCP + Referenz-Hub + Federator + MV3-Extension), mit der ein Reviewer jede Web-App annotieren und die Notizen an einen Entwickler oder einen Agenten uebergeben kann.
 **Languages:** TypeScript, CSS, Markdown, JSON
 
@@ -93,6 +107,7 @@ npm run spec:check   # reqmd-Validierung von spec/
 - Is the application or dev server running? If not → start it or request a start
 - Is a base URL defined (target environment)? No base URL → no run
 - Is the environment in a reproducible initial state (seed/reset) if needed?
+Project context: read `CLAUDE.md` first — it is the single source for project-specific facts (embedded here only when `project-context-injection.mode` includes this role).
 </context>
 
 <tools>
@@ -171,3 +186,9 @@ docker rm "$NAME"
 echo "container exit code: $RC" && tail -20 .tmp/"$NAME".log
 ```
 
+**Commit authority (issue #694):** this project has `auto_commit.mode: auto` enabled for your role.
+Commit directly as soon as ANY of the following is true: task-boundary (a subtask is complete AND its tests are green); context-pressure (just before a checkpoint or context-compaction event); file-count-threshold (after 10 files have changed since the last commit).
+Before committing, run `python3 scripts/sync.py --scan-staged` against your staged changes; a finding means do not commit -- report it and ask for manual intervention.
+Prefix the Bash command with `#agent-meta:agent=<your-role-name>` as its first line before `git add`/`git commit` -- required for the guard hook to authorize the commit on hook-capable providers, harmless elsewhere.
+Ensure the commit message has no leading UTF-8 BOM — the subject must start at byte 0 with the Conventional-Commit type (issue #842); the guard hook rejects a BOM-prefixed commit.
+This commit authority never extends to pushing, tagging, or branch management -- those remain exclusively the `git` role's job.

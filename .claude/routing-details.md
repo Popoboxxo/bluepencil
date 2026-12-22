@@ -50,6 +50,18 @@ Vollständige Routing-Regeln. Nur bei Bedarf lesen — der Always-on-Block im Or
 | output_contract | api-spec-v1 |
 | input_contracts | — |
 
+## backend-reviewer
+
+| Feld | Wert |
+|------|------|
+| intents | — |
+| size_class | M |
+| priority | — |
+| keywords | Backend Review, API prüfen, Silent Failures |
+| examples | Reviewe die API auf Silent Failures. |
+| output_contract | — |
+| input_contracts | — |
+
 ## bug-feature-analyzer
 
 | Feld | Wert |
@@ -362,6 +374,18 @@ Vollständige Routing-Regeln. Nur bei Bedarf lesen — der Always-on-Block im Or
 | output_contract | req-output-v1 |
 | input_contracts | ideation-output-v1, task-spec-v1 |
 
+## security-auditor
+
+| Feld | Wert |
+|------|------|
+| intents | — |
+| size_class | M |
+| priority | — |
+| keywords | Security, Audit, OWASP |
+| examples | Prüfe das Projekt auf OWASP-Schwachstellen und Secrets. |
+| output_contract | — |
+| input_contracts | — |
+
 ## senior-developer
 
 | Feld | Wert |
@@ -409,6 +433,18 @@ Vollständige Routing-Regeln. Nur bei Bedarf lesen — der Always-on-Block im Or
 | examples | Schreibe Tests für das Modul (TDD).; Sichere die Testabdeckung für dieses Modul. |
 | output_contract | test-result-v1 |
 | input_contracts | task-spec-v1, req-output-v1, component-build-v1 |
+
+## ui-reviewer
+
+| Feld | Wert |
+|------|------|
+| intents | — |
+| size_class | M |
+| priority | — |
+| keywords | UI Review, Design-Token prüfen, UI-Konsistenz |
+| examples | Reviewe das UI auf Design-Token-Konformität. |
+| output_contract | — |
+| input_contracts | — |
 
 ## ui-ux-designer
 
