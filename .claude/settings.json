@@ -2,10 +2,19 @@
   "permissions": {
     "allow": [],
     "deny": [
+      ".opencode/**",
+      "**/opencode.json",
+      "**/AGENTS.md",
       "Bash(rm -rf:*)",
       "Bash(git push --force:*)",
       "Bash(git push -f:*)",
-      "Bash(git reset --hard:*)"
+      "Bash(git reset --hard:*)",
+      "mcp__honcho__delete_conclusion",
+      "mcp__honcho__set_config",
+      "mcp__playwright__browser_evaluate",
+      "mcp__playwright__browser_file_upload",
+      "mcp__playwright__browser_handle_dialog",
+      "mcp__playwright__browser_run_code_unsafe"
     ]
   },
   "hooks": {

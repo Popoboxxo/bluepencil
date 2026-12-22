@@ -1,16 +1,13 @@
 a2a-delegation-gates
-admin-ui
-architecture
 artifact-locations
 brainstorming-gate
-conventions
 delivery-contract
 doc-index-freshness
 issue-lifecycle
 lifecycle-tasks
-mcp-viz-logger
+mcp-honcho
+mcp-playwright
 plan-ledger
-provider-agnostic
 report-contract
 se-cascade-adr-standard
 se-cascade-artifact-taxonomy
@@ -19,6 +16,6 @@ session-conclusion
 session-recovery
 spec-plan-workflow
 submodule-protection
-sync-interface
+tool-graphify
 worker-liveness
 writing-plans

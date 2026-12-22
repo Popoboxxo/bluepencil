@@ -2,6 +2,7 @@ accessibility-specialist.md
 agent-meta-manager.md
 agent-meta-scout.md
 api-specialist.md
+backend-reviewer.md
 bug-feature-analyzer.md
 code-reviewer.md
 concept-architect.md
@@ -30,9 +31,12 @@ prompt-engineer.md
 refactoring-specialist.md
 release.md
 requirements.md
+security-auditor.md
 senior-developer.md
 technical-writer.md
 test-executor.md
 tester.md
+ui-reviewer.md
 ui-ux-designer.md
+ux-researcher.md
 validator.md

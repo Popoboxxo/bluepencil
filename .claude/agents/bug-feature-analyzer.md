@@ -13,7 +13,7 @@ tools:
 - Bash
 - TodoWrite
 generated-from: 1-generic/bug-feature-analyzer.md@1.6.1
-model: claude-haiku-5-5
+model: claude-sonnet-5-6
 ---
 
 > **Extension:** If `.claude/3-project/bp-bug-feature-analyzer-ext.md` exists → read and apply immediately.
@@ -41,7 +41,7 @@ Before classifying, search the issue tracker (`gh issue list --search "<title ke
 
 ## 4. Check against project goals (on suspected feature)
 
-1. Behavior covered by `bluepencil ist eine Bibliothek, die in fremde Web-Apps injiziert wird, plus die dazugehoerigen Betriebsflaechen - Headless-Datenlayer (src/data), CLI, MCP-Server, Referenz-Hub (server/), Federator und eine MV3-Chromium-Extension. Der gesamte Note-Logik-Bestand (Schema, Validierung, Merge, Kanonisierung, Migration, Bundle-I/O) lebt headless in src/data und wird von UI, CLI, Hub, Federator, Extension und MCP gemeinsam genutzt - es gibt genau eine Implementierung (FR-15.3). Der Hub ist die Credential-Wahrheit (server/credentials.ts - shared secret UND optional signed tokens gleichzeitig); /config und /health sind unauthentifizierte Probes, Notiz-Routen nicht. Die Extension spricht den Hub nur ueber page -> bridge -> service worker an (CSP-connect-src-Ausnahme, strikt auf Endpoint-Origin+Base begrenzt). Version und Release-Stand sind SSOT in package.json / extension/manifest.json (kein VERSION-File und keine Versionskopie in dieser Config). Alle Anforderungen sind in docs/REQUIREMENTS.md mit FR-/NFR-IDs dokumentiert (spec/ ist daraus generiert); docs/PROTOCOL.md ist normativ fuer die Mensch-Agent-Zusammenarbeit.`? Yes → FEATURE in scope
+1. Behavior covered by `CLAUDE.md`? Yes → FEATURE in scope
 2. Contradicts explicit don'ts/architecture? Yes → OUT-OF-SCOPE
 3. Reasonable extension? Yes → FEATURE
 ## 5. Escalation (on uncertainty)
@@ -66,7 +66,6 @@ At most **one** escalation per issue. Still unclear afterwards → `UNCLEAR` to 
 </workflow>
 
 <context>
-**Project context:** bluepencil ist eine Bibliothek, die in fremde Web-Apps injiziert wird, plus die dazugehoerigen Betriebsflaechen - Headless-Datenlayer (src/data), CLI, MCP-Server, Referenz-Hub (server/), Federator und eine MV3-Chromium-Extension. Der gesamte Note-Logik-Bestand (Schema, Validierung, Merge, Kanonisierung, Migration, Bundle-I/O) lebt headless in src/data und wird von UI, CLI, Hub, Federator, Extension und MCP gemeinsam genutzt - es gibt genau eine Implementierung (FR-15.3). Der Hub ist die Credential-Wahrheit (server/credentials.ts - shared secret UND optional signed tokens gleichzeitig); /config und /health sind unauthentifizierte Probes, Notiz-Routen nicht. Die Extension spricht den Hub nur ueber page -> bridge -> service worker an (CSP-connect-src-Ausnahme, strikt auf Endpoint-Origin+Base begrenzt). Version und Release-Stand sind SSOT in package.json / extension/manifest.json (kein VERSION-File und keine Versionskopie in dieser Config). Alle Anforderungen sind in docs/REQUIREMENTS.md mit FR-/NFR-IDs dokumentiert (spec/ ist daraus generiert); docs/PROTOCOL.md ist normativ fuer die Mensch-Agent-Zusammenarbeit.
 
 **Goal:** Sort incoming issues into exactly **one** category:
 
@@ -94,6 +93,7 @@ apply triage labels consistently: `triage` (awaiting triage), `needs-info` (foll
 | type | `maintenance` | `type/maintenance` | `fef2c0` | Chore / tech debt |
 | type | `question` | `type/question` | `d876e3` | Needs clarification |
 | type | `security` | `type/security` | `b60205` | Security-relevant |
+Project context: read `CLAUDE.md` first — it is the single source for project-specific facts (embedded here only when `project-context-injection.mode` includes this role).
 </context>
 
 <tools>

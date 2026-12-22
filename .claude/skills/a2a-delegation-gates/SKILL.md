@@ -52,7 +52,7 @@ Rolle→Tier-Auflösung (`role-defaults.yaml` → `model`) nur für genau diesen
 **Guardrails (Referenz-Implementierung: `resolve_tier_override()` in `scripts/lib/delegation_syntax.py`):**
 
 1. **Preset-Bounds:** Der Tier-Name muss im aktiven tier-preset existieren (`config/tier-presets.yaml` — globales `tiers:` plus `providers.<provider>.tiers` wenn Provider-Kontext vorliegt). Unbekannter Tier oder Tier außerhalb des Presets → Override wird verworfen, Fallback auf Rollen-Default.
-2. **Kein Downgrade sicherheitskritischer Rollen:** Rollen aus `tier-override-policy.security-critical-roles` (`config/role-defaults.yaml`; Default: `code-reviewer`) können per Override nur gleich- oder höhergestuft werden.
+2. **Kein Downgrade sicherheitskritischer Rollen:** Rollen aus `tier-override-policy.security-critical-roles` (`config/role-defaults.yaml`; Default: `security-auditor`, `code-reviewer`) können per Override nur gleich- oder höhergestuft werden.
 3. **Audit-Log-Pflicht:** Jeder Override-Versuch — angenommen ODER abgelehnt — wird im Delegations-Tracker/Checkpoint protokolliert: `tier_override=<tier> (applied|rejected: <reason>)`.
 
 ## Per-Task-Modell: `payload.model_override` (optional)
@@ -65,6 +65,12 @@ Rolle→Tier-Auflösung (`role-defaults.yaml` → `model`) nur für genau diesen
 2. **Kein Free-Modell für sicherheitskritische Rollen** ohne `allow-free-for-security: true` (`model-routing.security-free-blocked`; Opt-in: WARNUNG `model-routing.security-free-optin`).
 3. **Audit:** `model_override=<id> (applied|rejected: <reason>)` im Tracker.
 
+## Subagent Permission Policy (warn)
+
+- Prüfe jedes Dispatch auf explizite allow/deny-Deklaration und jedes Ergebnis auf
+  `STATUS` / `RESULT` / `ARTIFACTS` — blockiere aber NICHT.
+- Protokolliere Verstöße als Zeile `SUBAGENT_PERMISSION_WARNING: <role> — <reason>` im
+  eigenen Abschluss-Report und fahre fort.
 ## Runtime-Enforcement-Tier: `hook`
 
 Ob der `# CRITICAL GATE` („MAIN CHAT darf nicht selbst editieren") auf diesem

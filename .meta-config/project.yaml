@@ -6,7 +6,7 @@ provider-isolation: disabled
 ai-providers:
 - Claude
 - Opencode
-dod-preset: standard
+dod-preset: rapid-prototyping
 rules-preset: lazy
 knowledge-engine:
   enabled: false
@@ -47,8 +47,7 @@ dod:
   # Spec <-> Plan <-> Task <-> Test muss nachvollziehbar sein; nur fuer Artefakte in
   # den Workflow-Verzeichnissen (Legacy-Dateien bleiben WARNING).
   spec-plan-traceability: true
-platforms:
-- agent-meta
+platforms: []
 roles:
 - orchestrator
 - developer
@@ -88,6 +87,10 @@ roles:
 - devops-engineer
 - log-analyzer
 - effort-estimator
+- backend-reviewer
+- security-auditor
+- ui-reviewer
+- ux-researcher
 project:
   name: bluepencil
   prefix: bp
@@ -96,8 +99,9 @@ hooks:
   dod-push-check:
     enabled: true
 provider-options:
-  Claude: {}
-  Opencode: {}
+  Opencode:
+    surface-version: v2
+    agent-discovery: false
 external-skills:
   awesome-claude-code:
     enabled: false
@@ -117,6 +121,8 @@ orchestrator:
   handoff:
     protocol: a2a-v1
   mode: strict
+  checkpointing: true
+  model-routing: static
 repo_containment:
   enabled: true
   tmp-sink:
@@ -128,7 +134,7 @@ gitignore:
   local: true
   generated: false
   settings: false
-speech-mode: short
+speech-mode: caveman
 variables:
   PROJECT_NAME: bluepencil
   PROJECT_DESCRIPTION: 'Framework-agnostische Review-Schicht fuer beliebige Web-Apps:
@@ -373,3 +379,69 @@ se-focus: false
 debug-mode: false
 # Allow sync.py to write files containing detected secrets to committed (non-gitignored) paths. Default: false — sync aborts with an error when a secret is detected in a committed file. Set to true only when you deliberately commit secret-looking values (e.g. static demo tokens). NOT recommended for production projects.
 allow-committed-secrets: false
+rules: {}
+conventions-preset: default
+context_file:
+  mode: compact
+  topology: unified
+  core_file: AGENTS.md
+  max_lines: 250
+  oversize_acknowledged: true
+  auto_generate: true
+context-profile: full
+routing-overrides: {}
+subagent_permissions:
+  mode: warn
+git:
+  platform: GitHub
+  remote-url: https://github.com/Popoboxxo/bluepencil
+  main-branch: main
+  branch-prefixes:
+    feat: feat/
+    fix: fix/
+    chore: chore/
+  merge-policy: agent-allowed
+  merge-enforcement: 'off'
+auto_commit:
+  mode: auto
+  triggers:
+  - task-boundary
+  - context-pressure
+  - file-count-threshold
+  file_count_threshold: 10
+  secret_scan_mode: manual
+project-context-injection:
+  mode: core+orchestrator
+  whitelist: []
+  orchestrator: inherit
+  pointer-language: en
+commit:
+  trailers: []
+plugins:
+  home-assistant:
+    enabled: false
+  influxdb:
+    enabled: false
+  viz-logger:
+    enabled: false
+  honcho:
+    enabled: true
+  reqogniloom:
+    enabled: false
+  playwright:
+    enabled: true
+  graphify:
+    enabled: true
+  projectatlas:
+    enabled: false
+  headroom:
+    enabled: false
+provider-tier-overrides:
+  Claude:
+    nano: claude-sonnet-5-6
+    fast: claude-sonnet-5-6
+    balanced: claude-sonnet-5-6
+    powerful: claude-opus-5-6
+    max: claude-opus-5-6
+    ultra: claude-opus-5-6
+model-overrides: {}
