@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Unit tests for origin normalisation and parsing (FR-2.2, G5; AC-A01, AC-A02, AC-A14).
  *
  * The normalisation table from the contract is asserted case by case, including the opacity

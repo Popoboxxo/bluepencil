@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Unit tests for the MCP tool layer (FR-16, defect list B2/F5/F6/F7/F9/F10/F12b).
  *
  * Everything here runs without a process: the session uses the file adapter's own engine over an

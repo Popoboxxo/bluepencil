@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * The worker's hub relay (#116) — every security rule, one test each.
  *
  * The relay is the extension's trust boundary: any page script can post a `kind:"fetch"` envelope,

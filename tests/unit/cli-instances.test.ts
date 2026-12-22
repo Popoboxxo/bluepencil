@@ -26,6 +26,13 @@ import { startHub, type RunningServer } from "../../server/hub";
 
 const SECRET_VALUE = "secret-value-fe30a91c";
 const TOKEN_ENV = "BP_TOKEN";
+/**
+ * Per-probe budget for `instances health` against the in-process hubs. It is a hang guard, not a
+ * claim under test: a healthy loopback hub must answer inside it even on a loaded host (500 ms
+ * did not — the probe timed out and a healthy pair reported exit 5). A stopped hub refuses the
+ * connection immediately, so the degraded case does not wait for this budget either.
+ */
+const PROBE_TIMEOUT = "5000";
 
 interface RegistryRow {
   id: string;
@@ -517,7 +524,7 @@ describe("T43 cli.instances_health_exit_codes", () => {
     const capture = makeIo();
 
     const code = await runInstances(
-      ["health", "--registry", path, "--json", "--timeout", "500"],
+      ["health", "--registry", path, "--json", "--timeout", PROBE_TIMEOUT],
       capture.io,
       { ...process.env },
     );
@@ -541,7 +548,7 @@ describe("T43 cli.instances_health_exit_codes", () => {
     const capture = makeIo();
 
     const code = await runInstances(
-      ["health", "--registry", path, "--json", "--timeout", "500"],
+      ["health", "--registry", path, "--json", "--timeout", PROBE_TIMEOUT],
       capture.io,
       { ...process.env },
     );
@@ -565,7 +572,7 @@ describe("T43 cli.instances_health_exit_codes", () => {
     const capture = makeIo();
 
     const code = await runInstances(
-      ["health", "--registry", path, "--json", "--check", "--timeout", "500"],
+      ["health", "--registry", path, "--json", "--check", "--timeout", PROBE_TIMEOUT],
       capture.io,
       { ...process.env },
     );
@@ -599,7 +606,7 @@ describe("T30 e2e.cli_instances_health", () => {
 
     const healthy = makeIo();
     const healthyCode = await runInstances(
-      ["health", "--registry", path, "--json", "--timeout", "500"],
+      ["health", "--registry", path, "--json", "--timeout", PROBE_TIMEOUT],
       healthy.io,
       env,
     );
@@ -610,7 +617,7 @@ describe("T30 e2e.cli_instances_health", () => {
 
     const degraded = makeIo();
     const degradedCode = await runInstances(
-      ["health", "--registry", path, "--json", "--timeout", "500"],
+      ["health", "--registry", path, "--json", "--timeout", PROBE_TIMEOUT],
       degraded.io,
       env,
     );

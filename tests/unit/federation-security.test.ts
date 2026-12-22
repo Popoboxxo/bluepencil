@@ -311,7 +311,8 @@ describe("security.error_no_secret (T36)", () => {
       id: "denied",
       base,
       auth: { value: token },
-      timeoutMs: 1000,
+      /* Hang guard only: a loaded host must not turn the asserted code into `timeout`. */
+      timeoutMs: 5000,
       redactor: new Redactor([token]),
     });
 
@@ -334,7 +335,8 @@ describe("security.error_no_secret (T36)", () => {
       id: "broken",
       base,
       auth: { value: token },
-      timeoutMs: 1000,
+      /* Hang guard only, see above. */
+      timeoutMs: 5000,
       redactor: new Redactor([token]),
     });
 

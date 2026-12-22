@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * The worker's settings → the element's attributes (#53).
  *
  * The extension used to write its configuration onto `<bluepencil-notes>` with a `data-` prefix,

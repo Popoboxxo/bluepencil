@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Named replies at the worker boundary (AC-B38, SEC-15).
  *
  * The worker must answer a caller even when the target is nonsense or the page refuses injection.

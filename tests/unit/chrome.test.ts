@@ -1,3 +1,4 @@
+// @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
 import { describe, expect, it } from "vitest";
 
 import { STYLES } from "../../src/ui/styles";

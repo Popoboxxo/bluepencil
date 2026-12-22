@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Route/query contract (G8, ADR-0.12-S5; AC-C01…AC-C03).
  *
  * A stored route is part of the hand-off artifact between reviewer and agent, so a query string

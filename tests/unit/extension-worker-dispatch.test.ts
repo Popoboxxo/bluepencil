@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * The worker's one dispatch hook (B.5, SEC-15).
  *
  * Two kinds of evidence:

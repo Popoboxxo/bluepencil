@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Copy-only assign and provenance-based undo (contract B.2, RVW-01/RVW2-04/RVW2-16).
  *
  * Every case runs against a plain map, because that is what the review page passes in: the raw

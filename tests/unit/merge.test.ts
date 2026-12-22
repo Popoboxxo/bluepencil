@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Unit tests for the import/merge logic (FR-14.3/14.4, NFR-18): the three modes, idempotence,
  * thread concatenation, conflict reporting, refusal and environment isolation.
  */

@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Unit tests for qualified federation ids (FR-16.11, plan §6): first-slash parsing, the reserved
  * names `self`/`all`/`*`, the no-slash-in-note-id rule and path-traversal rejection (T01–T04, T40).
  */

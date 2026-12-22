@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * The options page's credential copy (AC-B17, AC-B43).
  *
  * The form has to say two things the user cannot see: that the shared secret is the legacy mode and

@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Client presence (#113) — the honest half of "who is connected".
  *
  * The hub has no client registry: a browser that only reads leaves no trace in the store or the

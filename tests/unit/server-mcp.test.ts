@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * The MCP door on the hub (FR-16.8/16.9).
  *
  * Two things are asserted, and they are different claims:

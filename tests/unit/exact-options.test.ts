@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * `exactOptionalPropertyTypes` — recording a decision, not a default (CQ-08, AC-H07).
  *
  * The flag was measured on the branch, not guessed: `tsc --noEmit --exactOptionalPropertyTypes`

@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment node — headless suite: no DOM access, so it skips the jsdom set-up cost.
+ *
  * Migration surface of the single session rule (AC-H01, CQ-01).
  *
  * `migrate.ts` used to derive session headers from a private copy of the rule, so a legacy
