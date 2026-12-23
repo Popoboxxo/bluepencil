@@ -92,6 +92,12 @@ A note may be set to `done` only when **all** of the following hold:
 * Never edit or delete a human's message. Corrections are new messages.
 * Never change a human's `intent` to make your own work easier.
 
+* **Say which site a new note belongs to.** Set `origin` to the site's scheme, host and port
+  (`http://localhost:3000`), without path, query or credentials; the path goes into `route`. A note
+  without an origin belongs to no site, and the browser extension does not show it on any page.
+  For a note that follows from another one, take over that note's origin (`origin_from` in MCP). If you
+  do not know the site, leave the origin out rather than guess.
+
 ## 6. Hard prohibitions
 
 1. **Never invent a human decision.** A `kind=decision` message must come from a human. If you
@@ -121,6 +127,10 @@ A note may be set to `done` only when **all** of the following hold:
 * **Import is never destructive by default** (`merge`). A conflict — same note id, divergent
   content — is a message to a human, not something to resolve silently. Agents must not resolve
   conflicts on their own: report them.
+* **A bundle from a tool often has no origin.** Give it one on import (`--origin`, or `origin` on
+  `import_bundle`), or afterwards with `bluepencil assign-origin`. Both leave notes alone that already
+  have one. An origin decides who sees the note: scripts of that site can read it while the extension's
+  overlay is on there in hub mode.
 * **Promotion** of a set (dev → live, or back) is an admin action. Keep the thread intact; only
   the environment tag changes.
 * Machine-written notes (`source: tool:*`, `agent`) must stay distinguishable from human notes.

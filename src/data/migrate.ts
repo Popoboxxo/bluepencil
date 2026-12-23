@@ -36,6 +36,7 @@ import type {
   RevealHint,
   Session,
 } from "../core/model";
+import { coerceTiming } from "../core/adapter";
 import { isStoredOrigin, normaliseOrigin } from "../core/origin";
 import { assertBundle, assertNote } from "./schema";
 import { deriveSessions } from "./sessions";
@@ -249,6 +250,7 @@ function upgradeNote(value: unknown, defaults: NoteDefaults, path: string): Note
   const sessionRef = nonEmptyString(doc.sessionRef);
   const ticketRef = nonEmptyString(doc.ticketRef);
   const debug = upgradeDebug(doc.debug, `${path}.debug`);
+  const timing = coerceTiming(doc.timing);
   const source = nonEmptyString(doc.source) ?? defaults.source ?? "cli:import";
   const type = pickLiteral(doc.type, NOTE_TYPES, "text");
   // FR-3.6: an unknown severity degrades to "absent"; a severity on a non-bug note is dropped too.
@@ -279,6 +281,7 @@ function upgradeNote(value: unknown, defaults: NoteDefaults, path: string): Note
     environment: pickLiteral(doc.environment, ENVIRONMENTS, defaults.environment ?? DEFAULT_ENVIRONMENT),
     ...(ticketRef !== undefined ? { ticketRef } : {}),
     ...(debug !== undefined ? { debug } : {}),
+    ...(timing !== undefined ? { timing } : {}),
   };
   return assertNote(note);
 }

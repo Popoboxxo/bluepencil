@@ -155,5 +155,7 @@ hub's admin page.
   its own layer off, the extension's loses the hub too, until the next click.
 - The binding protects the relay, not the hub. A page can still contact a hub without a credential
   directly, if CORS and the page's policy allow it.
+- The review page lists all notes of the hub (FR-6.35). That is a second message to the worker, not a
+  route of this relay: only the extension's own `review.html` gets an answer, and no page message leads to it.
 - A hub that ignores the documented contract (for example by overwriting on a duplicate id) is outside
   this guarantee.

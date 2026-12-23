@@ -14,7 +14,7 @@ shared by UI, CLI, hub and MCP.
 
 | Section | What you find |
 |---|---|
-| [Status](#status) | What `0.18.1` contains — and what it honestly does not |
+| [Status](#status) | What `0.19.0` contains — and what it honestly does not |
 | [Which way do I need?](#which-way-do-i-need) | **Start here:** one row per usage mode × what it requires |
 | [Why the name](#why-the-name) | Where the metaphor comes from |
 | [Quick start](#quick-start) | Build, artifact table, one `init()` call, the runtime handle |
@@ -36,7 +36,9 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.18.1`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+**`0.19.0`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.19.0 lists all notes on the extension's review page, by site, page, session label or status, and lets
+agents, the CLI and imports say which site a note belongs to.
 0.18.1 fixes three hub defects (revoked devices stay revoked after a restart, viewer notes carry the
 address of the viewed page, `--revoked-tokens` works on the first run) and gives the extension a keyboard
 shortcut that Chrome can assign.
@@ -814,13 +816,14 @@ session. `--read-only` wins over both.
 
 ### The CLI at a glance
 
-Eleven verbs; the first five are the ones an integration actually uses.
+Twelve verbs; the first five are the ones an integration actually uses.
 
 | Command | What it does |
 |---|---|
 | `bluepencil export <store> --out <bundle>` | write a store out as a portable bundle |
 | `bluepencil merge <store> <bundle>` | merge into a store; `--dry-run` reports conflicts and writes nothing |
-| `bluepencil import <store> <bundle>` | import a bundle, mode and environment rules applied |
+| `bluepencil import <incoming> <target>` | import a set into a target file (note the order), mode and environment rules applied; `--origin` gives a site to incoming notes that have none |
+| `bluepencil assign-origin <file> --origin <origin>` | give a site to the notes that have none, all or a selection (`--ids`, `--session`, …); never replaces an origin. Stop a hub that serves the file first |
 | `bluepencil validate <file…>` | schema-validate stores and bundles, no write |
 | `bluepencil inspect <file…>` | summarise what a file contains: counts, environments, routes, sessions |
 | `bluepencil token --device … --scope … --ttl …` | mint a signed per-device token (token on stdout, context on stderr) |
@@ -1059,6 +1062,7 @@ flowchart LR
 | `smoke:bookmarklet` | `scripts/bookmarklet-smoke.mjs` | the IIFE arriving after load, in a real browser, including a strict-CSP page that must block it |
 | `smoke:round-trip` | `tests/e2e/round-trip.e2e.mjs` | browser → hub → MCP agent → browser, both arrival strands |
 | `smoke:ext` | `extension/smoke.mjs` | the built MV3 extension in a real Chrome (MAIN-world injection, strict CSP, chromeStorage persistence, same-origin navigation, hub round-trip, options page) |
+| `smoke:ext:notes` | `extension/smoke-all-notes.mjs` | notes from MCP, the CLI and imports with and without an origin, against a real hub: the overlay shows its own site, the review page lists all, a website cannot get that list |
 | `smoke:parity` | `tests/e2e/parity.e2e.mjs` | the same layer via the one-tag loader and via the MV3 extension must produce identical observations |
 | `smoke:webstore` | `scripts/webstore-compliance.mjs` | manifest ↔ shipped code ↔ dashboard copy against the Chrome Web Store policies |
 | `smoke:components` | `scripts/components-e2e.mjs` | the binding matrix over every component; `--list` runs the coverage gate, `--no-browser`/`--no-docker` skip prerequisites |

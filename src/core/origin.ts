@@ -94,12 +94,32 @@ export type OriginInput =
   | { ok: false; code: "invalid_origin" };
 
 /**
- * Strict parser for the hub/MCP boundary (G5, RVW-08): tell "unassigned" from "invalid".
+ * What every surface says when `parseOriginInput` refuses. It does not repeat the value: a pasted URL
+ * can carry a password or a token, and the refusal ends up in logs and agent transcripts.
+ */
+export const INVALID_ORIGIN_MESSAGE =
+  "an origin is scheme, host and port only, like http://localhost:3000 — " +
+  "no path, query, fragment or credentials (invalid_origin)";
+
+/** Does the URL carry more than an origin? A bare trailing slash is the empty path, not a path. */
+function exceedsOrigin(url: URL): boolean {
+  return (
+    !isHttpProtocol(url.protocol) ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.pathname !== "/" ||
+    url.search !== "" ||
+    url.hash !== ""
+  );
+}
+
+/**
+ * Strict parser for the hub, MCP and CLI boundary (G5, RVW-08): tell "unassigned" from "invalid".
  *
- * `undefined`, `null`, `""` and the literal `"null"` mean "no origin" and succeed with `null`.
- * Any string that `normaliseOrigin` maps to a non-null value succeeds with that canonical string.
- * Every other value — a non-string, an opaque scheme, whitespace-only text, a non-canonical
- * origin such as `"https://A.example"`, anything over 512 characters — is `invalid_origin`.
+ * `undefined`, `null`, `""` and the literal `"null"` mean "no origin" and succeed with `null`. An
+ * http(s) origin succeeds in canonical form, whatever its case, default port or trailing slash. Every
+ * other value is `invalid_origin`, including a URL with a path, query, fragment or credentials: cutting
+ * it down silently would hide that the caller sent something it did not mean to store.
  */
 export function parseOriginInput(value: unknown): OriginInput {
   if (value === undefined || value === null || value === "" || value === "null") {
@@ -109,7 +129,8 @@ export function parseOriginInput(value: unknown): OriginInput {
     return { ok: false, code: "invalid_origin" };
   }
   const origin = normaliseOrigin(value);
-  if (origin === null) {
+  const url = toUrl(value);
+  if (origin === null || url === null || exceedsOrigin(url)) {
     return { ok: false, code: "invalid_origin" };
   }
   return { ok: true, origin };
@@ -126,23 +147,25 @@ export function originOf(note: { origin?: NoteOrigin }): NoteOrigin {
 }
 
 /**
- * True for a stored origin: a canonical http(s) origin, or an instance-qualified spelling used by
- * federated aggregates (`dev-web/https://shop-a.de`). Paths, queries and fragments are refused.
+ * The site behind a stored origin: a canonical http(s) origin, or an instance-qualified spelling used
+ * by federated aggregates (`dev-web/https://shop-a.de`) without its prefix. `null` for anything else.
  */
+export function storedSiteOf(value: unknown): NoteOrigin {
+  if (typeof value !== "string") return null;
+  const site = /^[a-z0-9][a-z0-9._-]{0,63}\/(https?:\/\/.*)$/.exec(value)?.[1] ?? value;
+  return normaliseOrigin(site) === site ? site : null;
+}
+
+/** True for a stored origin in either spelling. Paths, queries and fragments are refused. */
 export function isStoredOrigin(value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  if (normaliseOrigin(value) === value) return true;
-  const match = /^([a-z0-9][a-z0-9._-]{0,63})\/(https?:\/\/.*)$/.exec(value);
-  if (match === null) return false;
-  return normaliseOrigin(match[2] ?? "") === match[2];
+  return storedSiteOf(value) !== null;
 }
 
 /**
  * Strict parser for `anchor.origin` at the hub/MCP boundary (issue #135).
  *
- * Unlike `parseOriginInput` this does **not** silently strip a path, query or fragment: the field
- * is defined as scheme + host + port only, so `"https://a.de/produkt"` is a validation error
- * rather than a note that quietly loses the path. Absent/`null`/empty stays "unassigned".
+ * Stricter than `parseOriginInput`: the value has to be canonical already, so a different case or a
+ * default port is refused too. Absent/`null`/empty stays "unassigned".
  */
 export function parseAnchorOriginInput(value: unknown): OriginInput {
   if (value === undefined || value === null || value === "" || value === "null") {
@@ -163,6 +186,14 @@ export function parseAnchorOriginInput(value: unknown): OriginInput {
  */
 export function placeOriginOf(note: { origin?: NoteOrigin; anchor?: { origin?: NoteOrigin } }): NoteOrigin {
   return originOf(note) ?? normaliseOrigin(note.anchor?.origin);
+}
+
+/**
+ * The origin a note is already assigned to, `null` for none. Unlike `placeOriginOf` it includes an
+ * instance-qualified anchor origin (federated aggregate): no plain origin, but not a gap to fill either.
+ */
+export function assignedOriginOf(note: { origin?: NoteOrigin; anchor?: { origin?: NoteOrigin } }): NoteOrigin {
+  return placeOriginOf(note) ?? note.anchor?.origin ?? null;
 }
 
 /**

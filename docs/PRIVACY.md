@@ -83,6 +83,9 @@ switched off or removed, but a malicious script on that page may prevent this. T
 keyboard shortcut only switch the overlay on; it is the page that can switch it off. Pages opened through
 a hub's viewer all count as one site, so a script on one of them can reach the notes of the others.
 Bluepencil cannot tell the overlay's own requests from those of another script on the same page.
+The extension's review page is not a website: with the hub mode selected it lists all notes of the hub you
+configured, also those without a site. It reads them from the hub each time you open or reload it and does
+not store them. Websites cannot open that page or get the list.
 If you use the hub mode, the notes also live in the hub's own store, on a machine you control, for as
 long as you keep them there. Notes on a hub are deleted on the hub, not from the page overlay.
 

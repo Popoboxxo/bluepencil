@@ -266,6 +266,13 @@ jobs:
           BP_REQUIRE_BROWSER: "1"
         run: npm run smoke:ext:review
 
+      - name: All-notes smoke (note origin from MCP, CLI and import; the review page's list)
+        env:
+          # Proves against a live hub that the list shows every site's notes and that no website gets it
+          # (FR-6.35). Missing Chrome is a failure here, like every other real-browser leg.
+          BP_REQUIRE_BROWSER: "1"
+        run: npm run smoke:ext:notes
+
       - name: Round-trip smoke (browser → hub → MCP agent → browser, both strands)
         env:
           # Drives the whole loop in a real browser for BOTH arrival paths (one-tag embed loader and

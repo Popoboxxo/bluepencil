@@ -408,16 +408,39 @@ advertised at all; the arguments would be ignored.
 | `list_notes` | R | List notes in review order (open decisions first, then feedback-only). Only the session's environment in a single store; in a federation, no `instance` means every instance and each note carries `instance` and `app`. |
 | `list_instances` | R | List the reachable instances (`id`, `app`, `environment`, `mode`, health). Never base URLs, tokens or credentials. **Federation only.** |
 | `get_note` | R | Fetch one note with its anchor, captured context and full thread. |
-| `create_note` | W | Create a note with `source=agent`; an anchor needs at least one of `hook`, `selector` or `quote`. The optional flat `origin` argument stores a canonical `http(s)` origin on both the note and its anchor; `session` is the opaque round reference. |
+| `create_note` | W | Create a note with `source=agent`; an anchor needs at least one of `hook`, `selector` or `quote`. Set `origin` (scheme, host and port of the site) or `origin_from` (id of a note whose origin to take over); see [below](#say-which-site-a-note-belongs-to). `session` is the opaque round reference. |
 | `reply` | W | Append to a thread (append-only): `reply`, `decision_request`, `feedback`. A `decision` is refused — it is a human act (PROTOCOL §6.1). |
 | `set_status` | W | Set a status. Refuses `done` on a note waiting for a decision and on `intent=feedback`. |
 | `set_intent` | W | Switch a note between `implement` and `feedback`. |
 | `export_bundle` | R | Export as a portable JSON bundle or as agent-facing Markdown (exception sections first). |
 | `inspect_bundle` | R | Summarise a bundle (sessions, counts, environments, routes) without writing. |
-| `import_bundle` | W | Import with `merge`, `upsert` or `replace-session`; dry-run by default; conflicts are reported, never resolved silently. |
+| `import_bundle` | W | Import with `merge`, `upsert` or `replace-session`; dry-run by default; conflicts are reported, never resolved silently. `origin` goes to the bundle's notes that have none. |
 
 `import_bundle` is a write. It refuses an unresolved conflict unless `on_conflict` says which side
 wins, exactly like `bluepencil merge`.
+
+#### Say which site a note belongs to
+
+The browser extension shows a note only on the site it belongs to. A note without an origin is on no
+page; it appears only in the list on the extension's review page.
+
+```json
+{ "name": "create_note", "arguments": {
+  "body": "The button label is cut off", "selector": "#buy",
+  "origin": "http://localhost:3000", "route": "/shop", "session": "round-3" } }
+```
+
+- `origin` is scheme, host and port. A value with a path, query, fragment or credentials is refused with
+  `invalid_origin`, and the message does not repeat it. Upper case, a default port and a trailing slash
+  are accepted and stored in canonical form.
+- `origin_from` takes the origin of an existing note in the same environment; it is refused when that note
+  has none. An explicit `origin` wins, `null` included.
+- `reply` needs neither: the thread belongs to the note.
+- An origin cannot be changed through MCP. For notes that have none, use
+  [`bluepencil assign-origin`](../README.md#the-cli-at-a-glance).
+
+An origin also decides who can read the note: in hub mode, scripts of that site can while the extension's
+overlay is on there. Do not put secrets into notes.
 
 ### Resources and prompts
 

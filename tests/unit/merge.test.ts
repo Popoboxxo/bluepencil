@@ -410,4 +410,76 @@ describe("origin in the merge (FR-14.3)", () => {
     expect(at(result.conflicts, 0).reason).toContain("origin");
     expect(at(result.notes, 0).origin).toBe(A);
   });
+
+  /** The same note with its origin in the given spelling. */
+  function spelled(origin: NoteOrigin, anchorOrigin?: string, change: Partial<Note> = {}): Note {
+    const note = makeNote({ id: "n-1" });
+    return {
+      ...note,
+      ...change,
+      origin,
+      anchor: { ...note.anchor, ...(anchorOrigin === undefined ? {} : { origin: anchorOrigin }) },
+    };
+  }
+  const upsert = { mode: "upsert", onConflict: "keep-incoming" } as const;
+
+  it.each([
+    ["only on the anchor", spelled(null, B)],
+    ["only on the note", spelled(B)],
+    ["on both", spelled(B, B)],
+  ])("keeps an existing origin that is %s, and writes it to both fields", (_name, existing) => {
+    const result = mergeNotes([existing], [spelled(A, A, { body: "rewritten" })], upsert);
+    const merged = at(result.notes, 0);
+    expect(merged.body).toBe("rewritten");
+    expect([merged.origin, merged.anchor.origin]).toEqual([B, B]);
+    expect(at(result.conflicts, 0).reason).toMatch(/\(body, origin\)/);
+  });
+
+  it("keeps an instance-qualified anchor origin as it is", () => {
+    const qualified = `dev-web/${B}`;
+    const kept = at(mergeNotes([spelled(null, qualified)], [spelled(A, A, { body: "x" })], upsert).notes, 0);
+    expect([kept.origin, kept.anchor.origin]).toEqual([null, qualified]);
+
+    const filled = at(mergeNotes([spelled(null)], [spelled(null, qualified)], upsert).notes, 0);
+    expect([filled.origin, filled.anchor.origin]).toEqual([null, qualified]);
+  });
+
+  it("fills both fields from an incoming origin that only the anchor carries", () => {
+    const merged = at(mergeNotes([spelled(null)], [spelled(null, A)], upsert).notes, 0);
+    expect([merged.origin, merged.anchor.origin]).toEqual([A, A]);
+  });
+
+  it("sees no difference between two spellings of the same origin", () => {
+    for (const [left, right] of [
+      [spelled(A), spelled(A, A)],
+      [spelled(null, A), spelled(A, A)],
+    ] as const) {
+      expect(mergeNotes([left], [right])).toMatchObject({ skipped: 1, conflicts: [] });
+      expect(mergeNotes([right], [left], { mode: "upsert" })).toMatchObject({ skipped: 1, conflicts: [] });
+    }
+  });
+
+  it("names the origin when it is the only difference", () => {
+    expect(at(mergeNotes([spelled(null)], [spelled(A, A)]).conflicts, 0).reason).toContain("origin");
+  });
+});
+
+/* FR-20.4: the cue is content like any other field, so an import may not lose it. */
+describe("timing in the merge (FR-20.4)", () => {
+  const base = makeNote({ id: "n-1" });
+  const upsert = { mode: "upsert", onConflict: "keep-incoming" } as const;
+
+  it("takes over the incoming cue and names it as diverging", () => {
+    const timing = { at: 30, duration: 5, label: "intro" };
+    const result = mergeNotes([{ ...base, timing: { at: 10 } }], [{ ...base, timing }], upsert);
+    expect(result.updated).toBe(1);
+    expect(at(result.conflicts, 0).reason).toContain("timing");
+    expect(at(result.notes, 0).timing).toEqual(timing);
+    expect(at(result.notes, 0).timing).not.toBe(timing);
+  });
+
+  it("keeps the existing cue when the incoming note has none", () => {
+    const result = mergeNotes([{ ...base, timing: { at: 10 } }], [{ ...base, body: "rewritten" }], upsert);
+    expect(at(result.notes, 0)).toMatchObject({ body: "rewritten", timing: { at: 10 } });
+  });
 });

@@ -417,7 +417,7 @@ describe("hub handler — the documented endpoints", () => {
     it("stores a create body's origin in canonical form (AC-A10)", () => {
       const harness = createHarness();
       const response = harness.call(
-        request("POST", "/notes", { body: draft({ origin: "https://A.example:443/x" }) }),
+        request("POST", "/notes", { body: draft({ origin: "https://A.example:443/" }) }),
       );
       expect(response.status).toBe(200);
       expect(jsonOf(response).note.origin).toBe("https://a.example");
@@ -433,10 +433,21 @@ describe("hub handler — the documented endpoints", () => {
 
     it("refuses an unusable create origin with 400 invalid_origin and stores nothing (AC-A10)", () => {
       const harness = createHarness();
-      for (const origin of ["file:///x", "42", "data:text/html,x", "   ", {}]) {
+      for (const origin of [
+        "file:///x",
+        "42",
+        "data:text/html,x",
+        "   ",
+        {},
+        "https://a.example/shop",
+        "https://a.example?q=1",
+        "https://user:pw@a.example",
+      ]) {
         const response = harness.call(request("POST", "/notes", { body: { ...draft(), origin } }));
         expect(response.status).toBe(400);
         expect(jsonOf(response).error.code).toBe("invalid_origin");
+        // The refusal names the rule, never the value: it may carry a password.
+        expect(jsonOf(response).error.message).not.toContain("user:pw");
       }
       expect(harness.state.notes).toEqual([]);
       expect(harness.saves()).toBe(0);

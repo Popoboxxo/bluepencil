@@ -9,7 +9,7 @@
  * (`createStorePersistence` + `callTool`), only the medium is a string.
  */
 import { describe, expect, it } from "vitest";
-import { createStorePersistence, callTool, compareNoteSets, validateStoredNoteSet, TOOL_DEFINITIONS, type McpPersistence, type ToolContext } from "../../src/mcp/tools";
+import { createStorePersistence, callTool, compareNoteSets, getPrompt, validateStoredNoteSet, TOOL_DEFINITIONS, type McpPersistence, type ToolContext } from "../../src/mcp/tools";
 import { handleRpcExchange } from "../../src/mcp/protocol";
 import { createStoreBackend } from "../../src/mcp/backend";
 import { createStore, type Store } from "../../src/core/store";
@@ -377,7 +377,7 @@ describe("origin (FR-16.1/AC-A12)", () => {
   it("normalises the list filter instead of comparing the literal input", async () => {
     const session = await openSession({ seed: [onA, onB, unassigned] });
     const listed = await call(session.context, "list_notes", {
-      origin: "https://A.example:443/app?x=1",
+      origin: "https://A.example:443/",
       include_done: true,
     });
     expect(listed.isError).toBe(false);
@@ -396,7 +396,7 @@ describe("origin (FR-16.1/AC-A12)", () => {
 
   it("refuses a list origin that is not a canonical origin (invalid_origin)", async () => {
     const session = await openSession({ seed: [onA, onB, unassigned] });
-    for (const origin of ["file:///x", "42", 42, "   ", "data:text/html,x"]) {
+    for (const origin of ["file:///x", "42", 42, "   ", "data:text/html,x", "https://a.example/app?x=1"]) {
       const listed = await call(session.context, "list_notes", { origin });
       expect(listed.isError, JSON.stringify(origin)).toBe(true);
       expect(listed.text, JSON.stringify(origin)).toContain("invalid_origin");
@@ -408,7 +408,7 @@ describe("origin (FR-16.1/AC-A12)", () => {
     const created = await call(session.context, "create_note", {
       body: "taken on a",
       hook: "cta",
-      origin: "https://A.example:443/app?x=1",
+      origin: "https://A.example:443/",
     });
     expect(created.isError).toBe(false);
     const note = created.value<{ created: Note }>().created;
@@ -423,6 +423,116 @@ describe("origin (FR-16.1/AC-A12)", () => {
     const note = created.value<{ created: Note }>().created;
     expect(note.origin).toBeNull();
     expect(persistedNotes(session)[0]?.origin).toBeNull();
+  });
+
+  it.each(["https://a.example/shop", "https://a.example?x=1", "https://a.example#top", "https://user:pw@a.example"])(
+    "refuses %s as a create origin, names the rule and does not repeat the value",
+    async (origin) => {
+      const session = await openSession();
+      const refused = await call(session.context, "create_note", { body: "x", hook: "cta", origin });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("invalid_origin");
+      expect(refused.text).toMatch(/scheme, host and port/);
+      expect(refused.text).not.toContain("user:pw");
+      expect(session.file.text).toBeNull();
+    },
+  );
+
+  it("inherits the origin of the note named by origin_from", async () => {
+    const session = await openSession({ seed: [onA, unassigned] });
+    const follow = await call(session.context, "create_note", { body: "follow-up", hook: "cta", origin_from: "n-a" });
+    expect(follow.isError, follow.text).toBe(false);
+    expect(follow.value<{ created: Note }>().created).toMatchObject({
+      origin: "https://a.example",
+      anchor: { origin: "https://a.example" },
+    });
+  });
+
+  it("refuses origin_from when that note has no origin, unless origin is given", async () => {
+    const session = await openSession({ seed: [unassigned] });
+    const before = session.file.text;
+    const args = { body: "x", hook: "cta", origin_from: "n-none" };
+    const refused = await call(session.context, "create_note", args);
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/n-none has no origin/);
+    expect(session.file.text).toBe(before);
+
+    const explicit = await call(session.context, "create_note", { ...args, origin: null });
+    expect(explicit.value<{ created: Note }>().created.origin).toBeNull();
+  });
+
+  it.each([
+    ["only the anchor", null],
+    ["both fields", "https://b.example"],
+  ])("import_bundle never replaces an origin that %s of a stored note carries", async (_name, origin) => {
+    const stored: Note = { ...onB, origin, anchor: { ...onB.anchor, origin: "https://b.example" } };
+    const session = await openSession({ seed: [stored] });
+    const incoming: Note = { ...onB, origin: null, body: "rewritten" };
+    const imported = await call(session.context, "import_bundle", {
+      bundle: createBundle([incoming], { environment: "dev", app: { name: "t" }, exportedBy: "t" }),
+      dry_run: false,
+      mode: "upsert",
+      on_conflict: "keep-incoming",
+      origin: "https://a.example",
+    });
+    expect(imported.isError, imported.text).toBe(false);
+    expect(persistedNotes(session)[0]).toMatchObject({
+      body: "rewritten",
+      origin: "https://b.example",
+      anchor: { origin: "https://b.example" },
+    });
+  });
+
+  it("lets an explicit origin win over origin_from", async () => {
+    const session = await openSession({ seed: [onA] });
+    const created = await call(session.context, "create_note", {
+      body: "x",
+      hook: "cta",
+      origin: "https://b.example",
+      origin_from: "n-a",
+    });
+    expect(created.value<{ created: Note }>().created.origin).toBe("https://b.example");
+  });
+
+  it("refuses an unknown or foreign-environment origin_from before anything is written", async () => {
+    const live = makeNote({ id: "n-live", body: "x", environment: "live", origin: "https://a.example" });
+    const session = await openSession({ seed: [live] });
+    const before = session.file.text;
+    for (const origin_from of ["n-unknown", "n-live", 42]) {
+      const refused = await call(session.context, "create_note", { body: "x", hook: "cta", origin_from });
+      expect(refused.isError, String(origin_from)).toBe(true);
+    }
+    expect(session.file.text).toBe(before);
+  });
+
+  it("gives imported notes without an origin the origin argument and keeps the others", async () => {
+    const session = await openSession();
+    const bundle = createBundle([onB, unassigned], { environment: "dev", app: { name: "t" }, exportedBy: "t" });
+    const imported = await call(session.context, "import_bundle", {
+      bundle,
+      dry_run: false,
+      origin: "https://a.example",
+    });
+    expect(imported.isError, imported.text).toBe(false);
+    const origins = Object.fromEntries(persistedNotes(session).map((note) => [note.id, note.origin]));
+    expect(origins).toEqual({ "n-b": "https://b.example", "n-none": "https://a.example" });
+
+    const refused = await call(session.context, "import_bundle", { bundle, origin: "https://a.example/x" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("invalid_origin");
+  });
+
+  it("tells agents to set the origin", () => {
+    const create = TOOL_DEFINITIONS.find((candidate) => candidate.name === "create_note");
+    expect(create?.description).toMatch(/origin/);
+    const prompt = getPrompt("work-off-open-notes").content[0]?.text ?? "";
+    expect(prompt).toContain("origin");
+  });
+
+  it("notices a persisted note that lost its origin", () => {
+    expect(compareNoteSets([onA], [{ ...onA, origin: null }])).toEqual([
+      expect.stringContaining("origin"),
+    ]);
   });
 
   it("refuses an invalid create origin before anything is written", async () => {

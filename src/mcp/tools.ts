@@ -28,14 +28,16 @@
  */
 import { canonicalBundle, canonicalNote, serializeCanonical } from "../data/canonical";
 import { createBundle, inspectBundle, parseBundle, type BundleSummary } from "../data/bundle";
+import { assignOriginToNotes } from "../data/origin-assign";
 import { validateNote } from "../data/schema";
 import { excludeDone, isRecord, type Adapter } from "../core/adapter";
-import { parseOriginInput } from "../core/origin";
+import { INVALID_ORIGIN_MESSAGE, parseOriginInput, placeOriginOf, storedSiteOf } from "../core/origin";
 import { createFileAdapter, type FileAdapterIo } from "../adapters/file";
 import { parseNoteSet, serializeNoteSet } from "../adapters/memory";
 import { summarize } from "../core/protocol";
 import type { FederatedNote, InstanceStatus } from "../federation/aggregate";
 import { FederationError, toMcpError } from "../federation/errors";
+import { parseQualifiedId } from "../federation/ids";
 import type { McpBackend, McpPersistence } from "./backend-types";
 import type { ToolResponse } from "./tool-response";
 
@@ -189,8 +191,8 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         origin: {
           type: ["string", "null"],
           description:
-            "Site provenance (FR-2.2): a canonical http(s) origin returns exactly that origin, " +
-            "null returns the unassigned notes; omit the field to leave the filter unchanged.",
+            "Only notes of this site: scheme, host and port, like http://localhost:3000. " +
+            "null returns the notes without a site; omit the field to leave the filter unchanged.",
         },
         include_done: { type: "boolean", default: false },
         format: { type: "string", enum: [...FORMATS], default: "json" },
@@ -228,7 +230,9 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     name: "create_note",
     description:
       "Create a note in the bound store and environment (source=agent). Anchors may use a host hook " +
-      "(data-bluepencil/data-testid), a CSS path or a text quote.",
+      "(data-bluepencil/data-testid), a CSS path or a text quote. Always set origin to the site the " +
+      "note is about, or origin_from when it follows from an existing note: the browser extension " +
+      "shows a page only the notes of its own site, so a note without an origin appears on none.",
     write: true,
     inputSchema: {
       type: "object",
@@ -246,8 +250,15 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         origin: {
           type: ["string", "null"],
           description:
-            "Site provenance (FR-2.2) — normalised to a canonical http(s) origin; absent or null " +
-            "stores the note as unassigned.",
+            "The site the note is about: scheme, host and port only, like http://localhost:3000 — a " +
+            "URL with a path, query, fragment or credentials is refused. The page goes into route. " +
+            "Absent or null stores a note without a site.",
+        },
+        origin_from: {
+          type: "string",
+          description:
+            "Id of an existing note whose origin the new note inherits; refused when that note has none. " +
+            "An explicit origin wins.",
         },
         ticket_ref: { type: "string" },
         instance: { type: "string" },
@@ -335,7 +346,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
       "Import a bundle with mode merge (idempotent, default), upsert or replace-session. Conflicts " +
       "are reported and never resolved silently — the import is refused unless on_conflict says " +
       "which side wins (F10, same rule as `bluepencil merge`); an environment mismatch is refused " +
-      "unless allow_env_mismatch is set.",
+      "unless allow_env_mismatch is set. Set origin when the bundle's notes carry none.",
     write: true,
     inputSchema: {
       type: "object",
@@ -345,6 +356,12 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         dry_run: { type: "boolean", default: true },
         on_conflict: { type: "string", enum: [...CONFLICT_POLICIES] },
         allow_env_mismatch: { type: "boolean", default: false },
+        origin: {
+          type: ["string", "null"],
+          description:
+            "Site for the bundle's notes that have none: scheme, host and port only. Notes with an " +
+            "origin keep it.",
+        },
         instance: { type: "string" },
       },
       required: ["bundle"],
@@ -485,8 +502,8 @@ function readLimitArgument(value: unknown): { value?: number; issue?: string } {
  *
  * `absent` means the caller said nothing: `create_note` then stores `null` and `list_notes` adds no
  * origin filter. Everything the caller did send goes through the same strict `parseOriginInput` the
- * hub and the CLI use — `null`, `""` and `"null"` are the unassigned bucket, a canonical origin is
- * taken verbatim and any other value is the named `invalid_origin` refusal. The filter is passed to
+ * hub and the CLI use — `null`, `""` and `"null"` are the unassigned bucket, an http(s) origin is
+ * taken in canonical form and any other value is the named `invalid_origin` refusal. The filter is passed to
  * the shared adapter unchanged; this layer never widens or drops it (AC-A12, FR-15.3).
  */
 type OriginArgument = { present: true; origin: NoteOrigin } | { present: false } | { issue: string };
@@ -495,11 +512,7 @@ function readOriginArgument(value: unknown): OriginArgument {
   if (value === undefined) return { present: false };
   const parsed = parseOriginInput(value);
   if (!parsed.ok) {
-    return {
-      issue:
-        "origin must be a canonical http(s) origin or null " +
-        `(invalid_origin; got ${JSON.stringify(value)})`,
-    };
+    return { issue: `${INVALID_ORIGIN_MESSAGE}; null means no site` };
   }
   return { present: true, origin: parsed.origin };
 }
@@ -705,6 +718,7 @@ const COMPARED_FIELDS = [
   "schemaVersion",
   "createdAt",
   "updatedAt",
+  "origin",
   "sessionRef",
   "type",
   "intent",
@@ -1028,9 +1042,9 @@ async function handleCreateNote(
   // FR-16.1: an incoming origin is normalised at the boundary, never trusted verbatim. An
   // absent field stores `null` (createNote does that); an invalid one is refused before the
   // first write, so a bad argument cannot leave a half-created note behind.
-  const origin = readOriginArgument(args.origin);
-  if ("issue" in origin) {
-    return errorResponse(origin.issue);
+  const given = readOriginArgument(args.origin);
+  if ("issue" in given) {
+    return errorResponse(given.issue);
   }
   const body = String(args.body ?? "").trim();
   if (body === "") {
@@ -1041,14 +1055,34 @@ async function handleCreateNote(
   if (typeof args.selector === "string" && args.selector) anchor.selector = args.selector;
   if (typeof args.quote === "string" && args.quote) anchor.quote = args.quote;
   if (typeof args.route === "string" && args.route) anchor.route = args.route;
-  // Issue #135: the same canonical origin also travels inside the anchor, so MCP-created notes
-  // answer the `?origin=` filter exactly like layer- and REST-created ones.
-  if (origin.present && origin.origin !== null) anchor.origin = origin.origin;
   if (!anchor.hook && !anchor.selector && !anchor.quote) {
     return errorResponse("an anchor needs at least one of hook, selector or quote");
   }
   const instanceArg = readInstanceArgument(args.instance);
   if (instanceArg.issue) return errorResponse(instanceArg.issue);
+  let origin = given.present ? given.origin : null;
+  if (!given.present && args.origin_from !== undefined) {
+    // The same lookup as every other read, so another environment's note is refused here as well.
+    // A qualified id names its own instance, which may differ from the one the note is created in.
+    const id = String(args.origin_from);
+    const source = await loadBoundNote(
+      context,
+      id,
+      "inheriting its origin",
+      parseQualifiedId(id) === null ? instanceArg.value : undefined,
+    );
+    if ("refusal" in source) return source.refusal;
+    // A federated read qualifies the anchor's copy with the instance; the new note takes the site.
+    origin = placeOriginOf(source.note) ?? storedSiteOf(source.note.anchor.origin);
+    if (origin === null) {
+      return errorResponse(
+        `note ${id} has no origin to take over; set origin, or origin: null for a note without a site`,
+      );
+    }
+  }
+  // Issue #135: the same canonical origin also travels inside the anchor, so MCP-created notes
+  // answer the `?origin=` filter exactly like layer- and REST-created ones.
+  if (origin !== null) anchor.origin = origin;
   const federated = isFederated(context);
   // A federated write is validated against the *target's* environment; the session must never
   // inject (or rewrite) an environment into the draft (NFR-18).
@@ -1068,7 +1102,7 @@ async function handleCreateNote(
         source: "agent",
         // The note is born in the target's environment, never in another one (FR-16.3).
         ...(environment === undefined ? {} : { environment }),
-        ...(origin.present ? { origin: origin.origin } : {}),
+        origin,
         ...(typeof args.session === "string" ? { sessionRef: args.session } : {}),
         ...(typeof args.ticket_ref === "string" ? { ticketRef: args.ticket_ref } : {}),
       },
@@ -1278,6 +1312,8 @@ async function handleImportBundle(
       : undefined;
   const instanceArg = readInstanceArgument(args.instance);
   if (instanceArg.issue) return errorResponse(instanceArg.issue);
+  const origin = readOriginArgument(args.origin);
+  if ("issue" in origin) return errorResponse(origin.issue);
   if (isFederated(context) && args.allow_env_mismatch === true) {
     // Never forwarded in federation mode, and rejected before any request (NFR-18).
     throw new FederationError(
@@ -1285,8 +1321,17 @@ async function handleImportBundle(
       "allow_env_mismatch is not available in federation mode (NFR-18)",
     );
   }
+  let bundle: unknown = args.bundle;
+  if (origin.present && origin.origin !== null) {
+    // Applied before the merge and not by the backend, so an older federated peer needs no support.
+    const parsed = parseBundleInput(bundle);
+    if (typeof parsed === "string") return errorResponse(parsed);
+    const assigned = assignOriginToNotes(parsed.notes, { origin: origin.origin });
+    if (!assigned.ok) return errorResponse(assigned.message);
+    bundle = { ...parsed, notes: assigned.notes };
+  }
   return context.backend.importBundle(
-    args.bundle,
+    bundle,
     {
       mode: mode.value ?? "merge",
       dryRun: args.dry_run !== false,
@@ -1373,6 +1418,7 @@ export function getPrompt(name: string): ToolResponse {
               "4. For intent=feedback notes: answer with kind=feedback and change nothing, leave the status alone.",
               "5. If something is unclear: kind=decision_request with lettered options and a recommendation, status=needs_decision, then stop and wait.",
               "6. Never invent a human decision and never mark a pending decision as done.",
+              "7. When you create a note, set origin to the site it is about, or origin_from to the note it follows from.",
             ].join("\n"),
           },
         ],

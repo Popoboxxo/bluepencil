@@ -47,7 +47,7 @@ version: 1
 requires-trace-from: []
 ```
 
-Import with modes — merge (default, idempotent), upsert (update changed notes), replace-session. The merge rule for origin is existing.origin ?? incoming.origin: an existing origin is never overwritten, an unassigned note takes the incoming origin. When both are set and differ, origin is reported in divergingFields, the note ID appears in conflicts, the existing origin wins and the note is skipped
+Import with modes — merge (default, idempotent), upsert (update changed notes), replace-session. The merge rule for origin is existing.origin ?? incoming.origin, where the copy on the anchor counts when a note's own field is empty and the result is written to both: an existing origin is never overwritten, an unassigned note takes the incoming origin. When both are set and differ, origin is reported in divergingFields, the note ID appears in conflicts, the existing origin wins and the note is skipped
 
 *Acceptance criteria:* Importing the same bundle twice changes nothing the second time; a note with an existing origin keeps it when the bundle names another; an unassigned note adopts the incoming origin; a differing pair yields `origin` in `divergingFields`, the ID in `conflicts`, the existing origin and `skipped`
 
@@ -146,3 +146,19 @@ requires-trace-from: []
 Bundle size and content are inspectable before import (list of sessions, counts including feature in byType, environments)
 
 *Acceptance criteria:* `inspect` prints a summary without writing anything
+
+## FR-14.10 Notes without a site can be given one afterwards: bluepencil assign-origin writes an ori…
+
+```attr
+prio: P1
+origin: N
+milestone: "M4"
+status: approved
+verify: Test
+version: 1
+requires-trace-from: []
+```
+
+Notes without a site can be given one afterwards: bluepencil assign-origin writes an origin into a file, for all its notes that have none or for a selection; --origin on merge/import and origin on the MCP tool import_bundle do so for incoming notes. An existing different origin is never replaced
+
+*Acceptance criteria:* A note without an origin gets it on the note and its anchor and nothing else changes, `updatedAt` included; a note with another origin is reported and stays as it is, and naming it with `--ids` exits `2` without writing; a second run changes nothing; the file keeps its format

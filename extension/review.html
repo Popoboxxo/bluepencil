@@ -7,8 +7,9 @@
   The page's whole policy, stated once.
 
   `script-src 'self'` is the requirement; the rest follows from it. `connect-src 'none'` and
-  `default-src 'none'` are deliberate: this page reads `chrome.storage.local` (not a fetch) and
-  renders text. It has no reason to reach the network, and no host permission to do so either.
+  `default-src 'none'` are deliberate: this page reads `chrome.storage.local` (not a fetch), asks the
+  service worker for the notes of a configured hub, and renders text. It never reaches the network
+  itself.
   `style-src 'unsafe-inline'` covers the single inline <style> block below; scripts stay external
   and same-origin.
 -->
@@ -52,17 +53,37 @@
   .bp-review-flag { margin: .3rem 0 0; font-size: .82rem; color: var(--bp-flag); }
   .bp-review-error { margin: .5rem 0 0; color: var(--bp-error); }
   .bp-review-copy { font-size: .85rem; color: var(--bp-muted); }
+  .bp-list-controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin: 0 0 1rem; }
+  .bp-list-control { display: grid; gap: .2rem; font-size: .82rem; color: var(--bp-muted); min-width: 0; }
+  .bp-list-controls select, .bp-list-controls button { font: inherit; padding: .3rem .5rem; max-width: 16rem; }
+  .bp-list-group h2 { font-size: 1.05rem; margin: 1.25rem 0 .25rem; overflow-wrap: anywhere; }
+  .bp-list-body { margin: 0 0 .25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bp-list-meta { margin: 0; font-size: .8rem; color: var(--bp-muted); overflow-wrap: anywhere; }
+  .bp-list-hint { margin: .5rem 0; font-size: .9rem; color: var(--bp-muted); }
+  .bp-list-problem { margin: .5rem 0; color: var(--bp-error); overflow-wrap: anywhere; }
+  .bp-list-note details { margin: .4rem 0 0; font-size: .92rem; }
+  .bp-list-note details ul { margin: .3rem 0 0; padding: 0 0 0 1rem; }
+  #stores { margin: 2.5rem 0 0; }
+  #stores > summary { cursor: pointer; font-weight: 600; }
   .bp-review-empty { margin: 0; color: var(--bp-muted); font-style: italic; }
 </style>
 </head>
 <body>
-  <h1>Bluepencil review</h1>
-  <p class="lede">
-    Every note store in this browser profile, grouped by origin. Legacy notes are read-only here.
-    Nothing on this page leaves the extension.
-  </p>
-  <p id="review-status" role="status" aria-live="polite">Reading the local stores…</p>
-  <main id="review-root"></main>
+  <main>
+    <h1 data-i18n="title">All notes</h1>
+    <p class="lede" data-i18n="lede"></p>
+    <div id="list-root"></div>
+  </main>
+  <!-- English only, whatever the language of the list. -->
+  <details id="stores" lang="en">
+    <summary>Note stores in this browser</summary>
+    <p class="lede">
+      Every note store in this browser profile, grouped by origin. Legacy notes are read-only here.
+      Nothing in this section leaves the extension.
+    </p>
+    <p id="review-status" role="status" aria-live="polite">Reading the local stores…</p>
+    <div id="review-root"></div>
+  </details>
   <script type="module" src="./review.js"></script>
 </body>
 </html>

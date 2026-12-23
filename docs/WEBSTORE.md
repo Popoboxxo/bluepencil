@@ -221,7 +221,8 @@ chrome.storage.local holds two things, both inside the user's own browser profil
    (only if the user opts into the hub mode) the hub URL and the credential the user entered;
 2. the review notes the user creates, in the default store mode, so that notes taken on a page are
    still there on the next visit. They are stored separately per site (origin) and shared across that
-   site's tabs; the extension's own review page lists all of them.
+   site's tabs; the extension's own review page lists all of them. If the user has configured a hub,
+   that page also shows the hub's notes; they are read from the hub and not stored.
 
 Nothing in chrome.storage.local is transmitted anywhere unless the user explicitly switches the notes
 store to a hub URL they supply themselves. There is no server, no account and no telemetry.
@@ -356,8 +357,8 @@ WHAT IT DOES NOT DO
 • Nothing runs until you click — the extension does not touch a page you have not invoked it on.
 
 The default store keeps your notes in the browser profile, separately for each site: the overlay shows
-the notes of the site you are on, and the extension's review page lists all of them. Nothing leaves
-your machine unless you configure a hub yourself.
+the notes of the site you are on, and the extension's review page lists all of them, by site, page,
+session label or status. Nothing leaves your machine unless you configure a hub yourself.
 
 Privacy policy: https://popoboxxo.github.io/bluepencil/privacy/
 ```

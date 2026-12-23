@@ -178,6 +178,14 @@ const MANIFEST = [
     covers: ["extension"],
   },
   {
+    id: "ext-notes",
+    label: "MV3 extension: note origin and list of all notes",
+    entry: "extension/smoke-all-notes.mjs",
+    requires: ["build", "browser", "build:ext"],
+    timeoutMs: 300000,
+    covers: ["extension"],
+  },
+  {
     id: "webstore",
     label: "Web Store compliance",
     entry: "scripts/webstore-compliance.mjs",

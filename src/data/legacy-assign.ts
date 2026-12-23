@@ -23,7 +23,7 @@
 import type { Note } from "../core/model";
 import { systemClock } from "../core/model";
 import { cloneNote, isRecord } from "../core/adapter";
-import { parseOriginInput } from "../core/origin";
+import { INVALID_ORIGIN_MESSAGE, parseOriginInput } from "../core/origin";
 import { validateNote } from "./schema";
 import { parseNoteSet, serializeNoteSet } from "./note-set";
 import {
@@ -274,7 +274,7 @@ export function planAssignToOrigin(
     return {
       ok: false,
       code: "invalid_origin",
-      message: "the assign target is not a usable http(s) origin",
+      message: `the assign target is not usable: ${INVALID_ORIGIN_MESSAGE}`,
     };
   }
   const targetOrigin = parsedOrigin.origin;
@@ -442,7 +442,7 @@ export function planUndoAssign(
     return {
       ok: false,
       code: "invalid_origin",
-      message: "the undo target is not a usable http(s) origin",
+      message: `the undo target is not usable: ${INVALID_ORIGIN_MESSAGE}`,
     };
   }
   const targetOrigin = parsedOrigin.origin;
