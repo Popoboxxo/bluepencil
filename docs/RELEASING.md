@@ -244,7 +244,8 @@ required, not as performed.
 - **The first store submission, and the listing.** The Web Store API can publish a new *version* of an
   item that exists; it cannot create one. Listing copy, permission justifications and screenshots are
   dashboard work, and the review that follows is not something a workflow can hurry. Everything after
-  that first submission is automated — see above.
+  that first submission is automated — see above. The field-by-field walkthrough is in
+  [WEBSTORE.md](WEBSTORE.md#dashboard-walkthrough).
 
 ## Failure modes worth knowing
 
