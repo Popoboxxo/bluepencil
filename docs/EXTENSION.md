@@ -28,9 +28,10 @@ Every push to `main` builds the packaged extension and attaches it as a workflow
 attached, so a Chrome Web Store upload is a download of that artefact — no local build needed. The
 artefact is the content of `extension/dist` zipped, which is also what *Load unpacked* takes.
 
-That upload is automated. Publishing the release runs `.github/workflows/chrome-webstore.yml`, which
+That upload is automated. The release workflow dispatches `.github/workflows/chrome-webstore.yml`, which
 takes the release's own zip — nothing is rebuilt, so the bytes the store serves are the bytes
-`npm run smoke:ext` tested — and hands it to the store. It needs the five store secrets, and it is the
+`npm run smoke:ext` tested — and uploads it to the store. A release does not publish it: that stays a
+manual step in the developer dashboard. It needs the five store secrets, and it is the
 one step that requires the extension to exist in the store already: the API can publish new versions
 of an item, never create one.
 

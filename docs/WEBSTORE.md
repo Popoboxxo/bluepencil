@@ -488,7 +488,7 @@ nothing in this repository can repair the triple. The usual causes, in order:
 Recovery is an operator action: create/confirm a Web-application OAuth client in the Cloud project,
 mint a fresh refresh token for that exact client (below), and replace `CLIENT_ID`,
 `CLIENT_SECRET` and `REFRESH_TOKEN` together. Then re-run the workflow's `check-credentials` mode
-before trusting a release to publish. The repo-side check is green again only when that exchange
+before trusting a release to upload. The repo-side check is green again only when that exchange
 answers 200.
 
 ## When the credentials answer `400 invalid_grant`
