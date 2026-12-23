@@ -8,6 +8,12 @@
 - **`merge` and `import` no longer re-tag the notes of the target.** A target with several environments, or
   with another one than `--environment` names, is refused with exit 3 and left as it is.
   `--allow-env-mismatch` promotes only the incoming notes.
+- **The Chrome Web Store script reads the v2 answers.** An upload state of `SUCCEEDED` was refused, an
+  upload in progress is now polled for up to five minutes before publishing, and a publish answered with
+  `REJECTED`, `CANCELLED` or no known state fails the run.
+- **A refused token exchange names the OAuth error** (`invalid_grant: Bad Request`), with credentials
+  redacted, and the store workflow's summary shows the release tag instead of the branch.
+  [docs/WEBSTORE.md](docs/WEBSTORE.md) explains how to replace an expired refresh token.
 
 ### Known gaps
 

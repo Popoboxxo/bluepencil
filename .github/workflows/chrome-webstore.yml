@@ -175,14 +175,14 @@ jobs:
       - name: Summary
         if: always()
         env:
-          TAG: ${{ github.event.release.tag_name || github.ref_name }}
+          TAG: ${{ steps.release.outputs.tag }}
           ACTION: ${{ steps.release.outputs.action }}
           EVENT: ${{ github.event_name }}
         run: |
           {
             echo "### Chrome Web Store"
             echo
-            echo "triggered by \`${EVENT}\`, action \`${ACTION:-unknown}\`, tag \`${TAG}\`"
+            echo "triggered by \`${EVENT}\`, action \`${ACTION:-unknown}\`, tag \`${TAG:-unknown}\`"
             echo
             echo '```'
             ls -la store-asset 2>/dev/null || echo 'no asset downloaded (check-credentials, or the run stopped earlier)'
