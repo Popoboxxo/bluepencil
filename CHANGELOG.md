@@ -1,3 +1,18 @@
+## [0.19.1] - 2026-12-23
+
+### Fixed
+
+- **`merge` and `import` keep `live` notes `live`.** A store file or a bare array has no environment of
+  its own, was read as `dev`, and every note in the written file was re-tagged. It now has the environment
+  of its notes; a legacy bundle without one does too, `assign-origin` included.
+- **`merge` and `import` no longer re-tag the notes of the target.** A target with several environments, or
+  with another one than `--environment` names, is refused with exit 3 and left as it is.
+  `--allow-env-mismatch` promotes only the incoming notes.
+
+### Known gaps
+
+- Notes that an earlier `merge` or `import` already re-tagged are not restored by this release.
+
 ## [0.19.0] - 2026-12-23
 
 ### Added
@@ -23,12 +38,6 @@
 
 ### Fixed
 
-- **`merge` and `import` keep `live` notes `live`.** A store file or a bare array has no environment of
-  its own, was read as `dev`, and every note in the written file was re-tagged. It now has the environment
-  of its notes; a legacy bundle without one does too, `assign-origin` included.
-- **`merge` and `import` no longer re-tag the notes of the target.** A target with several environments, or
-  with another one than `--environment` names, is refused with exit 3 and left as it is.
-  `--allow-env-mismatch` promotes only the incoming notes.
 - **An import cannot replace an origin that only the note's anchor carries.** `merge`, `import` and
   `import_bundle` with `upsert` and `keep-incoming` compared and kept only the note's own field, and took the
   anchor's copy from the incoming note. They now treat both as one origin and write it to both.
