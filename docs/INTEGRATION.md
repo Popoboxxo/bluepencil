@@ -182,17 +182,23 @@ the process list to every other user on the machine.
 BLUEPENCIL_AUTH_SECRET=… node dist/server.js --store notes.json --host 0.0.0.0
 
 # phase 2 — per-device signed tokens
-export BLUEPENCIL_TOKEN_KEY=…
+# once: the signing key, in a file only you can read. The hub and the minting command need the same one
+(umask 077; echo "export BLUEPENCIL_TOKEN_KEY=$(openssl rand -hex 32)" > .env.hub)
+. ./.env.hub      # in the terminal of the hub
 node dist/server.js --store notes.json --host 0.0.0.0 \
   --token-ttl 86400 --revoked-tokens revoked.json
-bluepencil token --device work-laptop --scope read write --ttl 43200
+. ./.env.hub      # in a second terminal
+node dist/cli.js token --device work-laptop --scope read write --ttl 43200
 ```
 
 `bluepencil token` mints locally and prints the token on stdout (context on stderr), so
 `export TOKEN=$(bluepencil token --device laptop)` works. The id it prints is what a revocation file
-lists; with the admin surface a revocation is live at once and, when `--revoked-tokens` is
-configured, durable across restarts. Without the admin surface the file is read at startup, so a
-revocation means adding the id and restarting the hub.
+lists. The first start of a new hub (no store file, no `devices.json`) creates that file. On a hub that
+was used before, create it yourself (`echo '[]' > revoked.json`); a missing or unreadable one stops the
+start. With the admin surface
+a revocation is live at once. Devices minted there stay revoked after a restart through `devices.json`;
+for an id from `bluepencil token` that needs `--revoked-tokens`. Without the admin surface the file is
+read at startup, so a revocation means adding the id and restarting the hub.
 
 Clients authenticate the same way the extension does — over HTTP the adapter sets the header:
 

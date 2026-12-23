@@ -789,8 +789,8 @@ const ADMIN_SCRIPT_PART_5 = `  /** Sessions overview (issue #135) — derived da
             notesButton.textContent = T.deviceNotesButton;
             actionTd.appendChild(notesButton);
           }
-          // A hub without a durable revocation list may report a stale "revoked" flag after a
-          // restart, so the operator must still be able to re-revoke that record.
+          // Without a --revoked-tokens file the registry alone makes a revocation durable. If that
+          // write failed, the operator must be able to revoke the record again.
           if (!device.revoked || data.revocationDurable !== true) {
             var button = document.createElement('button');
             button.type = 'button';

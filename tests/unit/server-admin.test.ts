@@ -247,8 +247,8 @@ describe("token issuing and revocation", () => {
   });
 
   it("revokes at once and durably — the file is what a restart reads", async () => {
-    // `--revoked-tokens` is read at startup — a missing file would fail the start, so it exists
-    // before the server does, in a directory the test owns (serve() makes its own for the store).
+    // An existing, empty list in a directory the test owns (serve() makes its own for the store); the
+    // missing file is covered by hub-revocation-restart.test.ts.
     const revocationDir = freshDir();
     const revocationPath = join(revocationDir, "revoked.json");
     writeFileSync(revocationPath, "[]", "utf8");

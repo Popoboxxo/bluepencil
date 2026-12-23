@@ -16,6 +16,7 @@ import {
   type SaveDecision,
 } from "./permissions";
 import { DEFAULT_SETTINGS, expiryOfToken, normalizeSettings, type ExtensionSettings } from "./settings";
+import { describeShortcut, type AssignedCommand } from "./shortcut";
 
 declare const chrome: {
   storage: {
@@ -27,6 +28,9 @@ declare const chrome: {
   permissions: {
     contains(permissions: { origins: string[] }): Promise<boolean>;
     request(permissions: { origins: string[] }): Promise<boolean>;
+  };
+  commands: {
+    getAll(): Promise<AssignedCommand[]>;
   };
 };
 
@@ -566,8 +570,19 @@ function showVersion(): void {
   setVersionField("version-element", elementSha256, elementSha256);
 }
 
+/** Shows the shortcut Chrome really assigned (K16). Never throws: the form works without it. */
+async function showShortcut(): Promise<void> {
+  let commands: AssignedCommand[] | null = null;
+  try {
+    commands = await chrome.commands.getAll();
+  } catch {
+    // Said on the page instead of guessed; see `describeShortcut(null)`.
+  }
+  byId("shortcut").textContent = describeShortcut(commands);
+}
+
 /**
- * Binds the page's elements and starts its two independent jobs.
+ * Binds the page's elements and starts its independent jobs.
  *
  * Guarded by the presence of `#form` — the same shape as `review.ts`'s `autoStart()` — so importing
  * this module from the unit suite does not touch the DOM and does not throw. In the real options
@@ -613,6 +628,9 @@ function wirePage(): void {
   void load();
   // Independent of the settings load: a missing build-info global must never block the form.
   void showVersion();
+  void showShortcut();
+  // The user changes it on Chrome's own page and comes back to this tab.
+  window.addEventListener("focus", () => void showShortcut());
 }
 
 if (document.getElementById("form") !== null) wirePage();

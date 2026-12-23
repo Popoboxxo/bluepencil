@@ -64,8 +64,10 @@ This is the hub's own `?origin=` predicate.
 
 - **Notes without any origin** (agents, CLI, imports, old versions) belong to no site. They are neither
   listed nor changeable through the relay. They stay on the hub and remain visible there and over MCP.
-- **Notes taken through the viewer proxy** carry the viewer's origin (K14, task-16). They are visible
-  on the viewer's own origin only, not on the proxied site.
+- **Notes taken through the viewer proxy** carry the target's origin since 0.18.1 (K14, task-16,
+  [VIEWER.md](../VIEWER.md#where-a-note-is-filed)). They are visible on the target's real site like any
+  note taken there, and not on the viewer's origin. Older ones carry the viewer's origin and are visible
+  there only.
 - **Federation:** a federator has no HTTP endpoint, and on an aggregating hub only `/mcp` aggregates;
   `/notes` stays local ([FEDERATION.md](../FEDERATION.md)). The relay therefore only ever sees one hub's
   own notes. The qualified ids of an aggregate (they contain `/`) do not occur there and would be refused.
@@ -135,12 +137,18 @@ hub's admin page.
 - `blueprint.disable()` followed by `enable()` in the same task looks like a move or a rebuild of the
   overlay from the isolated world and does not close the relay. The overlay is on again at that point.
 - **Viewer proxy.** The viewer (`/view`) serves every proxied page from the viewer's own origin and lets
-  that page's JavaScript run there. All of them are one site for the relay. If the extension is activated
-  in hub mode on a proxied page, a hostile target can read and change the notes of the other proxied
-  targets. Use the layer the viewer injects, and do not activate the extension there for targets you do
-  not trust.
+  that page's JavaScript run there. All of them are one site for the relay: the sender is the viewer, and
+  the worker does not take the target from the page. If the extension is activated in hub mode on a proxied
+  page, a hostile target can read and change the notes stored under the viewer's origin (those from before
+  0.18.1 and those the extension took there). Use the layer the viewer injects, and do not activate the
+  extension there for targets you do not trust.
+- **The viewer session is not bound to a site.** A proxied page can use it without the extension: read,
+  change and delete every note on that hub, and write notes under any `origin`. Such a note then appears
+  in the overlay of that site. The target recorded by the viewer is where a note is filed, not proof of
+  who wrote it.
 - `sessionRef`, `author`, `body` and `anchor.route` are free text. A script can write another site's name
-  into them, and an agent reading notes over MCP must treat note text as untrusted. `origin` is reliable.
+  into them, and an agent reading notes over MCP must treat note text as untrusted. `origin` is reliable
+  only for what came in through this relay; other hub clients set it freely.
 - A create that reuses an existing note id gets the hub's `duplicate_id` error, whoever owns that note.
   It writes nothing, but it confirms that a guessed id exists. The layer's ids are random.
 - On a page that embeds Bluepencil itself, the gate cannot tell the two layers apart. If the page switches

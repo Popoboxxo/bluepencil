@@ -379,7 +379,7 @@ describe("the revocation list is read from disk at startup", () => {
     expect(errorOf(parsed)).toMatch(/array of token id strings/);
   });
 
-  it("refuses a file that does not exist, instead of starting with nothing revoked", async () => {
+  it("accepts a file that does not exist yet as the first run (created at the start)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bp-revoked-"));
     dirs.push(dir);
 
@@ -392,7 +392,8 @@ describe("the revocation list is read from disk at startup", () => {
       join(dir, "missing.json"),
     ]);
 
-    expect(typeof parsed).toBe("string");
+    // What the start does with it: tests/unit/hub-revocation-restart.test.ts.
+    expect(optionsOf(parsed).revokedTokens?.size).toBe(0);
   });
 });
 

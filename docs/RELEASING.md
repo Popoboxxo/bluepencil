@@ -98,8 +98,11 @@ have been confirmed on a real Chrome profile with the release build loaded unpac
   accepted. A refusal names `permission_denied` and writes nothing.
 - **RC-2 — toolbar mount on a real profile page.** On an ordinary web page, click the toolbar
   button and confirm the overlay mounts and a note can be taken.
-- **RC-3 — Alt+Shift+B.** On a freshly reloaded page, press Alt+Shift+B and confirm the overlay
-  mounts without a second injection prompt (the shortcut mounts; it does not switch off).
+- **RC-3 — keyboard shortcut.** Open the options page: it names the shortcut Chrome assigned, and the
+  same one stands at `chrome://extensions/shortcuts`. In a fresh profile it is the suggested
+  Alt+Shift+U; "No keyboard shortcut is assigned" there means Chrome has started using that key, and the
+  suggestion in the manifest must change. Then press it on a freshly reloaded page and confirm the
+  overlay mounts without a second injection prompt (the shortcut mounts; it does not switch off).
 
 ## The Chrome Web Store
 

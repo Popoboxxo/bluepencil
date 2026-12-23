@@ -1,3 +1,39 @@
+## [0.18.1] - 2026-12-23
+
+### Security
+
+- **A revoked device no longer gets back in after a restart.** Without `--revoked-tokens` a restarted hub
+  accepted the token again while the admin page still showed the device as revoked. The hub now enforces
+  the revocations recorded in `devices.json` at every start, and shows a device as revoked only if it is
+  refused. Tokens minted with `bluepencil token` are not in that file: revoking one is durable only with
+  `--revoked-tokens`, and the answer says so.
+
+### Changed
+
+- **A hub with `--token-key` does not start when `devices.json` cannot be read.** It records who was
+  revoked. A `revoked` value that is not `true` or `false` counts as unreadable. Repair the file or
+  restore it from a backup.
+- **A layer on a page opened in the hub viewer lists only that page's notes** (it used to list all notes
+  of the hub). `/notes`, the admin page, `/bundle` and MCP still show all of them.
+- **The extension suggests Alt+Shift+U as its keyboard shortcut** instead of a key that Chrome itself uses
+  on Windows and Linux. A shortcut you set yourself is kept.
+
+### Fixed
+
+- **Notes taken through the hub viewer carry the viewed page's address.** Until now they were stored under
+  the viewer's own origin and route, so all viewed pages shared one set and markers appeared on the wrong
+  page. Existing notes are not changed: their page was never recorded. They stay on the hub and are no
+  longer shown on viewed pages; see [docs/VIEWER.md](docs/VIEWER.md#where-a-note-is-filed).
+- **A new hub starts when the `--revoked-tokens` file does not exist yet.** With neither a store file nor
+  `devices.json` it creates an empty list and says so. On a hub that was used before, a missing file still
+  stops the start, and the message says how to create it. A file that cannot be read, is not a list of ids
+  or cannot be created stops the start as before.
+- A revocation made while the hub runs no longer drops earlier ones from the `--revoked-tokens` file when
+  that file was removed or shortened in the meantime.
+- **The extension's options page shows the shortcut Chrome really assigned**, or that there is none. The
+  old suggestion was never assigned on Windows and Linux.
+- The README example for signed tokens works as written, including on the first run.
+
 ## [0.18.0] - 2026-12-23
 
 ### Security

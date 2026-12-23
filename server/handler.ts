@@ -96,6 +96,7 @@ import { credentialMode } from "./credentials";
 // and whether it may proceed, before anything reads a body (SEC-08).
 import { adminGate, handleAdmin } from "./admin";
 import { viewerAuthorized, viewerSessionRefusalMessage } from "./viewer";
+import { VIEWER_TARGET_HEADER, parseViewerTarget, type ViewerTarget } from "./viewer-target";
 import type {
   HandlerContext,
   MutationEvent,
@@ -962,6 +963,36 @@ function patchFromBody(payload: Record<string, unknown>): NotePatch {
   return payload as unknown as NotePatch;
 }
 
+/**
+ * The page a viewer request is about, or `undefined` when the request does not name one (the
+ * bookmarklet, a script) or did not arrive on the viewer surface. See `server/viewer-target.ts`: it
+ * files notes, it never authorizes.
+ */
+function viewerTargetOf(request: ServerRequest, context: HandlerContext): ViewerTarget | undefined {
+  if (surfaceOf(context) !== "viewer") return undefined;
+  const value = headerValue(request.headers, VIEWER_TARGET_HEADER);
+  if (value === undefined) return undefined;
+  const target = parseViewerTarget(value);
+  if (target === null) {
+    refuse(
+      400,
+      "invalid_origin",
+      `${VIEWER_TARGET_HEADER} must be the http(s) origin and path of the viewed page (got ${JSON.stringify(value)})`,
+    );
+  }
+  return target;
+}
+
+/** Puts an anchor on the viewed page; a value that is not an object is left to the validation. */
+function anchorOnTarget(
+  anchor: Record<string, unknown>,
+  target: ViewerTarget | undefined,
+): Record<string, unknown> {
+  return target === undefined || !isRecord(anchor)
+    ? anchor
+    : { ...anchor, origin: target.origin, route: target.route };
+}
+
 /** Maps the documented message payload (snake_case `author_type`) onto the model message. */
 function messageFromBody(payload: Record<string, unknown>, context: HandlerContext): Message {
   const authorType = payload.author_type ?? payload.authorType ?? "human";
@@ -1025,9 +1056,10 @@ function health(context: HandlerContext, request: CorsRequest): ServerResponse {
 function listNotes(
   query: URLSearchParams,
   context: HandlerContext,
-  request: CorsRequest,
+  request: ServerRequest,
 ): ServerResponse {
-  const filter = filterFromQuery(query);
+  // A layer on a proxied page gets that page's notes: the anchors of another page may match here too.
+  const filter = { ...filterFromQuery(query), ...viewerTargetOf(request, context) };
   // One filter predicate for UI, CLI, MCP and the hub (FR-15.3), then the shared review order.
   const matching = sortForReview(filterNotes(context.store.notes, filter));
   return json(200, { notes: matching.map(canonicalNote) }, context, request);
@@ -1094,10 +1126,13 @@ function createNoteFromBody(request: ServerRequest, context: HandlerContext): Se
   }
   // FR-2.2: an absent field keeps the model default (`null`, "unassigned"); a present one has to be
   // a usable origin, so `"file:///x"` is a 400 instead of a note that silently belongs to no site.
-  const origin = payload.origin === undefined ? undefined : originField(payload.origin);
+  const target = viewerTargetOf(request, context);
+  const origin =
+    target?.origin ?? (payload.origin === undefined ? undefined : originField(payload.origin));
   // Issue #135: the anchor's optional origin is validated separately — unlike the note-level field
   // it must not contain a path, query or fragment.
-  const anchor = payload.anchor === undefined ? undefined : anchorField(payload.anchor);
+  const anchor =
+    payload.anchor === undefined ? undefined : anchorOnTarget(anchorField(payload.anchor), target);
   let created = "";
   return applyMutation(context, request, () => {
     if (requested !== undefined) assertEnvironment(requested, context);
@@ -1127,7 +1162,12 @@ function patchNote(id: string, request: ServerRequest, context: HandlerContext):
   const patch = patchFromBody(readJsonObject(request));
   const note = findNote(context, id);
   const actor = actorOf(request);
-  if (patch.anchor !== undefined) patch.anchor = anchorField(patch.anchor as unknown) as NotePatch["anchor"];
+  if (patch.anchor !== undefined) {
+    patch.anchor = anchorOnTarget(
+      anchorField(patch.anchor as unknown),
+      viewerTargetOf(request, context),
+    ) as unknown as NotePatch["anchor"];
+  }
   return applyMutation(context, request, () => {
     assertEnvironment(note.environment, context);
     const next = applyPatch(note, patch, context.now ? context.now() : undefined);

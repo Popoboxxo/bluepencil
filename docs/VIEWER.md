@@ -246,6 +246,29 @@ exists so an operator who is already authenticated does not handle the secret tw
 3. **Injects `<bluepencil-notes>` with an absolute `endpoint`** (`<viewer-origin><base>`) and a
    **module** script tag with an absolute `src`. With a `<base>` in the document a relative endpoint
    resolves against the target and every write fails with `Failed to fetch`.
+4. **Names the target page in the element's `headers`** (`x-bluepencil-target: <origin><path>`). On the
+   viewer's origin `location` is the viewer's, so the layer cannot know the page itself. See
+   [Where a note is filed](#where-a-note-is-filed).
+
+### Where a note is filed
+
+A note taken on a proxied page carries the **target's** `origin` and path (`anchor.route`), after
+redirects and without the query, exactly like a note taken on the page itself. The layer lists only the
+notes of the page it is on, so a marker cannot appear on another page that happens to have the same
+elements. Notes taken on the same page with the bookmarklet, the extension or an embedded layer show up
+too, if their route is the plain path. The hub's own `/notes`, the admin page, `/bundle` and MCP show all
+pages.
+
+- **The header files a note; it authorizes nothing.** The target's JavaScript runs on the viewer's origin
+  and can send any value, or none. It could always write a note with any `origin` through the viewer
+  session. Do not treat `origin` as proof of who wrote a note.
+- **The rule lives on the viewer's note routes only.** The hub port ignores the header; a request without
+  it (bookmarklet, scripts) is stored and listed as before. An unusable value is `400 invalid_origin`.
+- **Notes from before 0.18.1 are not changed.** They carry the viewer's origin and the route
+  `{base}/view`. Which page they were taken on was never recorded, so it cannot be restored. They stay in
+  the store and visible on the hub, on the admin page and over MCP
+  (`?origin=<viewer-origin>&route={base}/view`), but no longer on proxied pages, where they used to appear
+  on every target. Finish or delete them there, or take them again on the page.
 
 The proxy refuses only `http(s)` targets, no userinfo, allowlisted hosts, at most 5 MB, an 8 s
 timeout and at most 3 redirects — each hop re-checked. A target whose host is a cloud metadata name
@@ -375,7 +398,8 @@ only; the viewer name answers `404` for it.
 ### What it does not buy — residual risks
 
 - **No sandbox.** Proxied JavaScript still runs with the viewer origin and can use the viewer
-  session same-origin. The allowlist and the short session TTL bound the damage.
+  session same-origin: read, change and delete every note on the hub, and write notes under any
+  `origin`. The allowlist and the short session TTL bound the damage.
 - **No cookie isolation on one hostname.** Different port is not different cookie scope; use a
   dedicated viewer hostname.
 - **No process or store separation.** Both listeners share one process, one file store and one

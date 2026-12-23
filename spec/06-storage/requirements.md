@@ -129,7 +129,7 @@ requires-trace-from: []
 
 Signed, per-device tokens: the hub signs expiring tokens carrying a jti and a read/write scope, verifies Authorization: Bearer before routing, and keeps token_expired, token_revoked and insufficient_scope apart from a plain unauthorized
 
-*Acceptance criteria:* A token minted locally is accepted by the running hub; an expired one answers `token_expired`, a revoked one `token_revoked` (401), a read-only token attempting a write `insufficient_scope` (403); `write` implies `read`; a revoked id is refused from startup
+*Acceptance criteria:* A token minted locally is accepted by the running hub; an expired one answers `token_expired`, a revoked one `token_revoked` (401), a read-only token attempting a write `insufficient_scope` (403); `write` implies `read`; a revoked id is refused from startup; a `--revoked-tokens` file that does not exist is created empty and reported on `stderr` only on a first run (neither the store file nor `devices.json` exists), otherwise its absence stops the start with the command that creates it; one that is unreadable, corrupt or cannot be created stops the start
 
 ## FR-6.9 The extension authenticates from the service worker only; the page never sees a credenti…
 
@@ -253,9 +253,9 @@ version: 1
 requires-trace-from: []
 ```
 
-Optional admin surface on the hub: --admin-secret / BLUEPENCIL_ADMIN_SECRET (at least 16 characters) enables {base}/admin and {base}/admin/, with status, devices and revoke routes; without the flag every admin path is the router's ordinary 404; every admin route except GET {base}/admin is gated by the x-bluepencil-admin header, and refusals and OPTIONS advertise that header in CORS; the admin secret is accepted as a second credential on /notes* only (never /mcp, /sessions or /bundle) and does not turn authentication on; minting requires --token-key; revocation is live and durable through an atomic write to --revoked-tokens; a corrupt devices.json answers 500 registry_unreadable without being overwritten, reports devicesError on status and still applies revocation; admin authentication is throttled at 10 failures per remote per 5 minutes (429 with Retry-After: 300); the page is served with cache-control: no-store, x-frame-options: DENY, content-security-policy: frame-ancestors 'none' and referrer-policy: no-referrer; mint and revoke remain allowed under --read-only while note writes answer 403; the page is translated (en/de)
+Optional admin surface on the hub: --admin-secret / BLUEPENCIL_ADMIN_SECRET (at least 16 characters) enables {base}/admin and {base}/admin/, with status, devices and revoke routes; without the flag every admin path is the router's ordinary 404; every admin route except GET {base}/admin is gated by the x-bluepencil-admin header, and refusals and OPTIONS advertise that header in CORS; the admin secret is accepted as a second credential on /notes* only (never /mcp, /sessions or /bundle) and does not turn authentication on; minting requires --token-key; revocation is live and durable: it is recorded in devices.json and, when configured, in --revoked-tokens (atomic writes), and both are enforced from startup; an id neither file records is reported as live only; the devices list shows revoked only for ids the hub refuses; with --token-key an unreadable devices.json (including a revoked value that is not a boolean) stops the start; a revocation at runtime writes the union of the --revoked-tokens file and the ids already refused; a devices.json that becomes corrupt while the hub runs answers 500 registry_unreadable without being overwritten, reports devicesError on status and still applies revocation; admin authentication is throttled at 10 failures per remote per 5 minutes (429 with Retry-After: 300); the page is served with cache-control: no-store, x-frame-options: DENY, content-security-policy: frame-ancestors 'none' and referrer-policy: no-referrer; mint and revoke remain allowed under --read-only while note writes answer 403; the page is translated (en/de)
 
-*Acceptance criteria:* Starting without `--admin-secret` leaves `{base}/admin` at the router's 404; with a 16-character secret `{base}/admin` and `{base}/admin/` serve the page, and status/devices/revoke answer only for `x-bluepencil-admin` (advertised on refusals and `OPTIONS`); on a token-only hub the admin secret edits `/notes*` while `/mcp` refuses it, and a hub with no client credential stays ungated; minting without `--token-key` is refused; a revoked id is cut off immediately and survives a restart when `--revoked-tokens` is set; a corrupt `devices.json` yields 500 `registry_unreadable`, `devicesError`, no overwrite and still-applied revocation; 10 failures in 5 minutes yield 429 with `Retry-After: 300`; the page response carries the four headers; mint and revoke work under `--read-only` while a note write is 403; both `en` and `de` render
+*Acceptance criteria:* Starting without `--admin-secret` leaves `{base}/admin` at the router's 404; with a 16-character secret `{base}/admin` and `{base}/admin/` serve the page, and status/devices/revoke answer only for `x-bluepencil-admin` (advertised on refusals and `OPTIONS`); on a token-only hub the admin secret edits `/notes*` while `/mcp` refuses it, and a hub with no client credential stays ungated; minting without `--token-key` is refused; a revoked device is cut off immediately and stays refused after a restart with and without `--revoked-tokens`, and the devices list says the same; an id that is in no file answers `durable: false`; a corrupt `devices.json` yields 500 `registry_unreadable`, `devicesError`, no overwrite and still-applied revocation; 10 failures in 5 minutes yield 429 with `Retry-After: 300`; the page response carries the four headers; mint and revoke work under `--read-only` while a note write is 403; both `en` and `de` render
 
 ## FR-6.17 The viewer runs on an origin of its own: --viewer starts a second HTTP listener with its…
 
@@ -496,3 +496,33 @@ requires-trace-from: []
 Hub access of a page ends without a reload when the overlay does: the relay closes when any layer on the page is switched off (attribute or API) or removed, also before its first request; a switch-off through the extension closes it in the isolated world, independent of the DOM; only a toolbar click or the keyboard shortcut opens it again — no page message does. Certain ends are a reload, closing the page and another storage mode; a hostile script on the page may keep up the appearance of an enabled layer, and that residual risk is documented
 
 *Acceptance criteria:* After `enabled="false"`, `blueprint.disable()` or removing the element a relay request is answered `relay_closed`, also with a second enabled element on the page and after a page script switched the layer on again; after a `toggle` with `enabled: false` also on a page that ignores the attribute change; after a toolbar click with the layer on it works
+
+## FR-6.33 A note taken through the viewer belongs to the viewed page: the viewer names the final t…
+
+```attr
+prio: P1
+origin: N
+milestone: "M5b"
+status: approved
+version: 1
+requires-trace-from: []
+```
+
+A note taken through the viewer belongs to the viewed page: the viewer names the final target URL (origin and path, no query) in the request headers of the layer it injects; the note routes of the viewer surface store it as origin, anchor.origin and anchor.route and list only that page's notes to that layer. The value files a note and authorizes nothing: the proxied page can forge it, which is documented; the hub surface ignores it, and a request without it (bookmarklet, scripts) behaves as before. Older notes that carry the viewer's origin are not changed
+
+*Acceptance criteria:* Notes taken on two targets through `/view` carry the two targets' origin and path, and each page shows only its own markers; after a redirect the final URL counts; a replaced anchor does not move the note back; an unusable header value is `400 invalid_origin`; the header without a session is 401
+
+## FR-6.34 The extension names only a keyboard shortcut that exists: the options page shows the sho…
+
+```attr
+prio: P1
+origin: N
+milestone: "M5"
+status: approved
+version: 1
+requires-trace-from: []
+```
+
+The extension names only a keyboard shortcut that exists: the options page shows the shortcut Chrome reports for the mount command, or that none is assigned, and points at chrome://extensions/shortcuts; the suggested key is one Chrome does not use itself; no new permission
+
+*Acceptance criteria:* In a fresh profile the suggested key is assigned and shown in Chrome's own spelling; after clearing it the page says that none is assigned
