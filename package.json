@@ -1,5 +1,5 @@
 {
-  "name": "bluepencil",
+  "name": "@popoboxxo/bluepencil",
   "version": "0.18.1",
   "description": "Annotate any web app — text and design notes, anchored to the element, readable by humans and agents.",
   "license": "MIT",
@@ -10,6 +10,9 @@
   "homepage": "https://github.com/Popoboxxo/bluepencil#readme",
   "bugs": {
     "url": "https://github.com/Popoboxxo/bluepencil/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "type": "module",
   "engines": {
@@ -70,9 +73,9 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "bluepencil": "./dist/cli.js",
-    "bluepencil-hub": "./dist/server.js",
-    "bluepencil-federator": "./dist/federator.js"
+    "bluepencil": "dist/cli.js",
+    "bluepencil-hub": "dist/server.js",
+    "bluepencil-federator": "dist/federator.js"
   },
   "files": [
     "dist",

@@ -149,8 +149,9 @@ const notes = [
   `| \`bluepencil-extension-${version}.zip\` | the MV3 browser extension; unpack it and load the folder unpacked |`,
   "| `SHA256SUMS` | digests for all four above |",
   "",
-  `Installing straight from the tag works too: \`npm i github:Popoboxxo/bluepencil#${tag}\` — the`,
-  "`prepare` script builds `dist/` during install. There is no npm registry release.",
+  `Installing straight from the tag works too: \`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#${tag}\` —`,
+  "the `prepare` script builds `dist/` during install. The package name is `@popoboxxo/bluepencil`;",
+  "a GitHub release does not by itself mean that this version is on the npm registry.",
   "",
 ].join("\n");
 

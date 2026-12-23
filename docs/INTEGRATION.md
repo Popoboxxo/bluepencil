@@ -47,8 +47,8 @@ none of them changes is the browser: it **always writes to exactly one hub** —
 ## 2. Embedded (HTTP adapter)
 
 ```ts
-import { init } from "bluepencil";
-import { createHttpAdapter } from "bluepencil/adapters/http";
+import { init } from "@popoboxxo/bluepencil";
+import { createHttpAdapter } from "@popoboxxo/bluepencil/adapters/http";
 
 const bp = init({
   enabled: () => currentUser.roles.includes("admin"),

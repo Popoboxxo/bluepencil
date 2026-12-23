@@ -99,7 +99,7 @@ Prompts/templates for the loop (“work off the open notes”, “summarise deci
 
 *Acceptance criteria:* Prompt produces a correct work list with no additional context
 
-## FR-16.7 The MCP server is a thin wrapper over bluepencil/data — no separate logic (FR-15.5)
+## FR-16.7 The MCP server is a thin wrapper over @popoboxxo/bluepencil/data — no separate logic (FR…
 
 ```attr
 prio: P0
@@ -111,7 +111,7 @@ version: 1
 requires-trace-from: []
 ```
 
-The MCP server is a thin wrapper over bluepencil/data — no separate logic (FR-15.5)
+The MCP server is a thin wrapper over @popoboxxo/bluepencil/data — no separate logic (FR-15.5)
 
 *Acceptance criteria:* Same merge/validation results via CLI and via MCP for the same input
 

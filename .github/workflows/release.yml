@@ -46,6 +46,8 @@ jobs:
     # The protected `release` environment carries the required reviewers (AC-B59). Approving the
     # deployment is where RC-1…RC-3 are confirmed; see docs/RELEASING.md.
     environment: release
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
     permissions:
       contents: write # create or update the release
       actions: write # dispatch the store leg (see below)
@@ -126,6 +128,9 @@ jobs:
           npm run build
           npm run build:ext
           npm pack --pack-destination release-assets
+          # npm names a scoped tarball `<scope>-<name>-<version>.tgz`; the published asset name stays
+          # `bluepencil-<version>.tgz`, so download links, the preflight and SHA256SUMS do not change.
+          mv "release-assets/popoboxxo-bluepencil-${version}.tgz" "release-assets/bluepencil-${version}.tgz"
           cp dist/attach.js dist/bluepencil.element.min.js release-assets/
           # `extension/dist` is what a user unpacks, so the zip is that directory and nothing else.
           (cd extension/dist && zip -qr ../../release-assets/"bluepencil-extension-${version}.zip" . -x '.*')
@@ -198,6 +203,78 @@ jobs:
             cat release-assets/SHA256SUMS 2>/dev/null || echo 'no assets were produced'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  npm:
+    # The npm registry leg (docs/RELEASING.md, "The npm registry"). It is its own job behind `release`,
+    # so nothing here can cost the release, the store leg or the image. It is OFF until the repository
+    # variable `NPM_PUBLISH_ENABLED` is `true` (a repository variable: a job-level `if` cannot read an
+    # environment's). Set it only after the npmjs.com side exists.
+    #
+    # No checkout and no build: it publishes the tarball the release carries, after checking its digest.
+    # Authentication is npm trusted publishing (OIDC); there is no npm token. The trusted publisher is
+    # bound to this file name (`release.yml`) and to the environment `npm`.
+    name: publish the package to npm
+    needs: release
+    # Prereleases are left out altogether: none may reach the `latest` dist-tag.
+    if: ${{ vars.NPM_PUBLISH_ENABLED == 'true' && !inputs.dry_run && !contains(needs.release.outputs.tag, '-') }}
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read # download the release assets
+      id-token: write # trusted publishing and provenance
+    steps:
+      # Trusted publishing needs npm >= 11.5.1 and Node >= 22.14.0; Node 24 ships a new enough npm, so
+      # nothing is installed over it. No cache in a job that publishes (SEC-27).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Require an npm that can do trusted publishing
+        run: |
+          node -e '
+            const [major, minor, patch] = require("child_process").execSync("npm -v").toString().trim().split(".").map(Number);
+            if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1)))) {
+              console.error("npm >= 11.5.1 is required for trusted publishing");
+              process.exit(1);
+            }
+          '
+          npm -v
+
+      - name: Publish the released tarball
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release.outputs.tag }}
+          PACKAGE: "@popoboxxo/bluepencil"
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          tarball="bluepencil-${version}.tgz"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$tarball" --pattern SHA256SUMS
+          # Exactly one line for the tarball, and it has to match.
+          awk -v file="$tarball" '$2 == file' SHA256SUMS > tarball.sha256
+          test "$(wc -l < tarball.sha256)" -eq 1
+          sha256sum -c tarball.sha256
+
+          packed="$(tar -xzOf "$tarball" package/package.json | node -p 'const p = JSON.parse(require("fs").readFileSync(0, "utf8")); `${p.name}@${p.version}`')"
+          if [ "$packed" != "${PACKAGE}@${version}" ]; then
+            # A tag cut before the rename carries the old package name and must never be published.
+            echo "::error::the tarball is ${packed}, expected ${PACKAGE}@${version}"
+            exit 1
+          fi
+
+          if published="$(npm view "${PACKAGE}@${version}" version 2>view.err)"; then
+            if [ -n "$published" ]; then
+              echo "::notice::${PACKAGE}@${version} is already on npm; nothing to do"
+              exit 0
+            fi
+          elif ! grep -q 'E404' view.err; then
+            cat view.err >&2
+            exit 1
+          fi
+          # No `--tag`: npm itself refuses to move `latest` back to a lower version.
+          npm publish "./${tarball}" --access public
 
   image:
     # The hub as a container (FR-6.14). It sits next to the asset job rather than inside it because the

@@ -42,7 +42,7 @@ bluepencil/
 │  │  ├─ note-set.ts         #   note-set codec (serializeNoteSet/parseNoteSet)
 │  │  ├─ legacy-assign.ts    #   copy-only assign and provenance-based undo plans
 │  │  ├─ sessions.ts         #   deriveSessions — the one session projection
-│  │  └─ index.ts            #   public `bluepencil/data` surface
+│  │  └─ index.ts            #   public `@popoboxxo/bluepencil/data` surface
 │  ├─ cli/                   # `bluepencil inspect|validate|merge|export|import|instances|mcp`
 │  ├─ mcp/                   # MCP server, tools, protocol, stdio, backend, options
 │  ├─ federation/            # agent-side multi-hub layer (FR-16.10–16.15)
@@ -102,9 +102,9 @@ bluepencil/
 exists in the repository; the custom element plus the one-tag loader are the supported host paths
 (§6c). Treat those names as a backlog item, never as a shipped entry point.
 
-Build outputs: **ESM** (`import { init } from "bluepencil"`), **IIFE** (`window.bluepencil`, also
+Build outputs: **ESM** (`import { init } from "@popoboxxo/bluepencil"`), **IIFE** (`window.bluepencil`, also
 used by a bookmarklet), and the **one-tag loader** (`dist/attach.js`). Subpath exports for
-adapters keep the core small (`bluepencil/adapters/http`). The Node entry points are built
+adapters keep the core small (`@popoboxxo/bluepencil/adapters/http`). The Node entry points are built
 separately: `dist/server.js` (hub), `dist/federator.js` (stdio federator), `dist/cli.js` and
 `dist/mcp.js`; `server.js` and `federator.js` are also the `bluepencil-hub` /
 `bluepencil-federator` bins.
@@ -112,8 +112,8 @@ separately: `dist/server.js` (hub), `dist/federator.js` (stdio federator), `dist
 ## 2. Public API (sketch)
 
 ```ts
-import { init } from "bluepencil";
-import { createHttpAdapter } from "bluepencil/adapters/http";
+import { init } from "@popoboxxo/bluepencil";
+import { createHttpAdapter } from "@popoboxxo/bluepencil/adapters/http";
 
 const bp = init({
   // D8: the layer can be switched on and off at runtime, inside any product
@@ -152,7 +152,7 @@ import {
   mergeNotes,
   parseBundle,
   serializeCanonical,
-} from "bluepencil/data";
+} from "@popoboxxo/bluepencil/data";
 
 // A build script or an agent reads a bundle and merges another one into it with the same
 // functions the CLI, the hub and the MCP tools use — one implementation, no UI (FR-15.3).
@@ -170,7 +170,7 @@ console.log(inspectBundle(createBundle(merged.notes, { environment: "dev" })));
 console.log(serializeCanonical(merged.notes));   // deterministic, diffable output
 ```
 
-`createNote`, `createStore` and the adapters are not part of `bluepencil/data`; they live in
+`createNote`, `createStore` and the adapters are not part of `@popoboxxo/bluepencil/data`; they live in
 the core entry (`bluepencil`) and its adapter subpaths. The parser, the merge and the canonical
 serializer above are the headless surface — the same ones the CLI and the hub call.
 
@@ -184,7 +184,7 @@ bluepencil import live.bundle.json team.bluepencil.json --mode upsert --on-confl
 ```
 
 **Not implemented:** the CLI has no adapter selector — `--adapter` and `--endpoint` do not exist. The
-HTTP adapter is used through the library (`bluepencil/adapters/http`), and the commands above are the
+HTTP adapter is used through the library (`@popoboxxo/bluepencil/adapters/http`), and the commands above are the
 whole file-based surface. A future CLI adapter selection is not scheduled and is not claimed by any
 milestone.
 
@@ -367,7 +367,7 @@ origin while the environment tag is rewritten.
 
 ## 5c. Headless data library and CLI (FR-15)
 
-`bluepencil/data` is a DOM-free package with the entire note logic (schema, validation, merge,
+`@popoboxxo/bluepencil/data` is a DOM-free package with the entire note logic (schema, validation, merge,
 canonicalisation, migration, bundle I/O). The UI, the reference server, the CLI and the MCP tool
 group are all thin layers over it — one implementation, one set of validators (FR-15.3).
 
@@ -475,7 +475,7 @@ Assistant) put the annotatable elements inside shadow roots. Therefore:
 
 | Consumer | Artifact | Notes |
 |---|---|---|
-| App with a bundler | ESM `bluepencil` | tree-shaken, adapters and `bluepencil/data` as subpaths |
+| App with a bundler | ESM `bluepencil` | tree-shaken, adapters and `@popoboxxo/bluepencil/data` as subpaths |
 | Host without a build step (Home Assistant resource, static page, CMS) | single-file ES module (`bluepencil.element.js`) registering `<bluepencil-notes>` | attributes map to config, events out: `bp-note-created`, `bp-export`, `bp-enabled` |
 | Third-party page, no deploy | IIFE + bookmarklet | `localStorage` adapter, export to file |
 | Own backend | reference server package | serves page + API, JSON store, retention off by default |
@@ -584,7 +584,7 @@ D8 **runtime activation in arbitrary products** — which is why this document n
   FR-14.1–14.7, FR-15.1–15.4).
 * **M3** — `0.3.0`: IIFE build, **custom-element build**, bookmarklet usage, theming
   docs, size guard, host-variety examples (static, SPA).
-* **M4** — `0.4.0`: MCP tool group (thin wrapper over `bluepencil/data`) + protocol doc +
+* **M4** — `0.4.0`: MCP tool group (thin wrapper over `@popoboxxo/bluepencil/data`) + protocol doc +
   retention option.
 * **M5** — `0.5.0`: product integration guide (RBAC, audit, purge) with a worked example.
 * **M5b** — `0.10.0`: **delivered** — federation as an agent-side layer over hubs: the

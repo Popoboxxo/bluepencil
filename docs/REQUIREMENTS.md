@@ -236,8 +236,8 @@ need to read and write note sets without any UI.
 
 | ID | Requirement | Prio | Ms | Origin | Acceptance criteria |
 |---|---|---|---|---|---|
-| FR-15.1 | `bluepencil/data` — headless API for note sets: parse, validate, filter, merge, canonicalise, migrate, export (no DOM access) | P0 | M2 | N | Runs in plain Node without a DOM shim; same validators as the UI |
-| FR-15.2 | `bluepencil/cli` — `bluepencil inspect \| validate \| merge \| export \| import` with `--file`, `--mode`, `--dry-run`, `--json`; accepts the same note enums, including `--type feature` and `--priority high\|medium\|low` | P0 | M2 | N | Commands usable in a shell pipeline; exit codes meaningful for CI |
+| FR-15.1 | `@popoboxxo/bluepencil/data` — headless API for note sets: parse, validate, filter, merge, canonicalise, migrate, export (no DOM access) | P0 | M2 | N | Runs in plain Node without a DOM shim; same validators as the UI |
+| FR-15.2 | `@popoboxxo/bluepencil/cli` — `bluepencil inspect \| validate \| merge \| export \| import` with `--file`, `--mode`, `--dry-run`, `--json`; accepts the same note enums, including `--type feature` and `--priority high\|medium\|low` | P0 | M2 | N | Commands usable in a shell pipeline; exit codes meaningful for CI |
 | FR-15.3 | **Single source of truth**: UI, server, CLI and MCP use the same schema, validators and merge logic — no second implementation | P0 | M2 | N | A schema change breaks exactly one place; conformance tests shared |
 | FR-15.4 | Data and CLI packages are **DOM-free** and have no runtime dependencies | P0 | M2 | N | Node-only install works; `dependencies` empty |
 | FR-15.5 | The MCP tool group is a thin wrapper over this API (no separate logic) | P1 | M4 | N | MCP and CLI behave identically for the same input |
@@ -255,7 +255,7 @@ export. The MCP interface is therefore **not optional** (Daniel, 2026-09-14).
 | FR-16.4 | Agent writes record `source=agent` plus the MCP client name and session id | P0 | M4 | N | Origin visible in export and UI; human writes stay distinguishable |
 | FR-16.5 | Notes are exposed as **resources** too (Markdown + JSON), so a host can read without tools | P1 | M4 | N | Resource returns the same content as `GET /api/comments.md` |
 | FR-16.6 | Prompts/templates for the loop (“work off the open notes”, “summarise decisions needed”) | P2 | M4 | N | Prompt produces a correct work list with no additional context |
-| FR-16.7 | The MCP server is a thin wrapper over `bluepencil/data` — no separate logic (FR-15.5) | P0 | M4 | N | Same merge/validation results via CLI and via MCP for the same input |
+| FR-16.7 | The MCP server is a thin wrapper over `@popoboxxo/bluepencil/data` — no separate logic (FR-15.5) | P0 | M4 | N | Same merge/validation results via CLI and via MCP for the same input |
 | FR-16.8 | **The same MCP is reachable over HTTP**: the hub answers MCP at its own path in the current Streamable HTTP shape (POST only, no sessions, no server-initiated stream), with the same tools, validators and credential check as the stdio server, read-only by default | P1 | M5 | N | The same tool call over HTTP and over stdio returns the same result for the same store; a write tool is refused without the opt-in; a wrong credential is refused before the method is read |
 | FR-16.9 | **Two doors, one store**: the HTTP MCP endpoint and the notes API of one process share one store and one write path — no second file handle, no second truth | P0 | M5 | N | A note written through MCP is visible in the notes API of the same process without a restart, and the other way round |
 | FR-16.10 | **Registry validation**: `loadRegistry` rejects literal secrets, unknown fields, duplicate and reserved IDs, non-http(s) URLs, URLs carrying userinfo, query or fragment, link-local and metadata targets, and a missing auth environment variable; `http` is accepted only for loopback or with `--allow-insecure`; private ranges (RFC1918/ULA) only with `--allow-insecure`; link-local (`169.254.0.0/16`, `fe80::/10`) and metadata targets are always blocked, also with `--allow-insecure`; a registry loads completely or not at all; error codes are stable | P0 | M5b | N | Every rejected class answers its stable error code and loads no instance; `--allow-insecure` admits `http` and private ranges but never a link-local or metadata target; a registry with one invalid entry is rejected as a whole |
@@ -390,7 +390,7 @@ the authenticated `/admin/status` (FR-6.29), deliberately **not** on the credent
 
 | # | Decision | Outcome |
 |---|---|---|
-| D1 | Package shape | **One package** with subpath exports (`bluepencil/adapters/http`, `bluepencil/react`). Split into scoped packages only if the server part later drags dependencies. |
+| D1 | Package shape | **One package** with subpath exports (`@popoboxxo/bluepencil/adapters/http`, `@popoboxxo/bluepencil/react`). Split into scoped packages only if the server part later drags dependencies. |
 | D2 | Marker rendering | **Overlay layer** that tracks element geometry; host DOM stays untouched. Sibling-injection fallback documented for hosts where tracking breaks (virtualised lists, transformed containers). |
 | D3 | Author identity | **Config-driven, three modes**: `identity: { getUser }` (host auth), `identity: "prompt"` (free text field, persisted locally), `identity: "anonymous"`. Fallback when nothing is configured: `"prompt"`. |
 | D4 | Default visibility of done notes | **Configurable per host** (`defaultShowDone`, default `false`). |
@@ -399,7 +399,7 @@ the authenticated `/admin/status` (FR-6.29), deliberately **not** on the credent
 | D7 | Retention defaults | Configurable; defaults 90 days (done) / 180 days (all). Low priority — this is a review/debug layer, not a data store. |
 | D8 | Primary use | **A library that can be activated and deactivated at runtime inside arbitrary products** — from a simple website to a complex web tool to a Home Assistant custom card/panel. Drives FR-12. |
 | D9 | Developer systems | During debugging the layer **reads and writes**: tooling (tests, build, agent) can create and update notes in the running system via the headless API. Drives FR-13. |
-| D10 | Live systems & exchange | Integration into live systems is admin-only; note sets travel via **portable export/import bundles**. The read/write logic lives in a **headless data library + CLI** (`bluepencil/data`, `bluepencil/cli`) that the UI and server reuse. Drives FR-14 and FR-15. |
+| D10 | Live systems & exchange | Integration into live systems is admin-only; note sets travel via **portable export/import bundles**. The read/write logic lives in a **headless data library + CLI** (`@popoboxxo/bluepencil/data`, `@popoboxxo/bluepencil/cli`) that the UI and server reuse. Drives FR-14 and FR-15. |
 | D11 | Agent access | The final tool needs an **MCP interface** (not optional): agents read, write, answer and move bundles over MCP. Drives FR-16. |
 
 ### Still open (before/while M1)

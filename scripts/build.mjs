@@ -19,6 +19,7 @@ import { cp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { rewriteDeclarationSpecifiers } from "./lib/dts-specifiers.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -386,6 +387,7 @@ async function main() {
 
   // Declarations (types only) — tsc is used for types, esbuild for code.
   execFileSync("npx", ["tsc", "-p", "tsconfig.types.json"], { cwd: root, stdio: "inherit" });
+  rewriteDeclarationSpecifiers(join(root, "dist/types"));
 
   // The element build is also shipped under a stable, documented name.
   await cp(

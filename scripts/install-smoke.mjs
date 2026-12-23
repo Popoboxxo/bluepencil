@@ -6,9 +6,9 @@
  * `pack-smoke.mjs` checks the exports map **in the repo** (on disk and in `npm pack --dry-run`).
  * It cannot catch a class of bug that only appears in a consumer's tree: an `exports` target that
  * exists in the working copy but is not shipped in the tarball, or a bare specifier that resolves
- * differently once the package sits in `node_modules/bluepencil`. This smoke closes that gap by
+ * differently once the package sits in `node_modules/@popoboxxo/bluepencil`. This smoke closes that gap by
  * packing, installing the tarball into a scratch project with its own `package.json`, and importing
- * every subpath **by package specifier** (`import "bluepencil/data"`), so Node's real resolution
+ * every subpath **by package specifier** (`import "@popoboxxo/bluepencil/data"`), so Node's real resolution
  * algorithm runs against the installed copy.
  *
  * Two legs:
@@ -57,11 +57,11 @@ const DIST_BIN = join(root, "dist/cli.js");
  * dist. Kept explicit (not "import and expect non-empty") so a dropped export is a failure, not a
  * smaller pass.
  *
- * `bluepencil/element` is browser-only (needs `customElements`/`HTMLElement` at import time) and is
+ * `@popoboxxo/bluepencil/element` is browser-only (needs `customElements`/`HTMLElement` at import time) and is
  * handled like `pack-smoke.mjs` does: syntax-checked with `node --check`, never imported.
  */
 const EXPECTED_EXPORTS = {
-  bluepencil: [
+  "@popoboxxo/bluepencil": [
     "init",
     "mount",
     "createBlueprint",
@@ -73,7 +73,7 @@ const EXPECTED_EXPORTS = {
     "BluepencilValidationError",
     "VERSION",
   ],
-  "bluepencil/data": [
+  "@popoboxxo/bluepencil/data": [
     "validateNote",
     "validateBundle",
     "assertNote",
@@ -90,30 +90,30 @@ const EXPECTED_EXPORTS = {
     "migrateNote",
     "migrateBundle",
   ],
-  "bluepencil/adapters/memory": [
+  "@popoboxxo/bluepencil/adapters/memory": [
     "createMemoryAdapter",
     "MEMORY_ADAPTER_NAME",
     "serializeNoteSet",
     "parseNoteSet",
     "createJsonAdapter",
   ],
-  "bluepencil/adapters/local-storage": [
+  "@popoboxxo/bluepencil/adapters/local-storage": [
     "createLocalStorageAdapter",
     "LOCAL_STORAGE_ADAPTER_NAME",
     "localStorageKey",
     "STORAGE_KEY_VERSION",
   ],
-  "bluepencil/adapters/chrome-storage": [
+  "@popoboxxo/bluepencil/adapters/chrome-storage": [
     "createChromeStorageAdapter",
     "CHROME_STORAGE_ADAPTER_NAME",
     "chromeStorageKey",
   ],
-  "bluepencil/adapters/file": ["createFileAdapter", "FILE_ADAPTER_NAME"],
-  "bluepencil/adapters/http": ["createHttpAdapter", "HTTP_ADAPTER_NAME", "HttpAdapterError"],
-  "bluepencil/i18n/en": ["en"],
-  "bluepencil/i18n/de": ["de"],
-  "bluepencil/attach": ["attach", "attachFromDocument", "start"],
-  "bluepencil/server": [
+  "@popoboxxo/bluepencil/adapters/file": ["createFileAdapter", "FILE_ADAPTER_NAME"],
+  "@popoboxxo/bluepencil/adapters/http": ["createHttpAdapter", "HTTP_ADAPTER_NAME", "HttpAdapterError"],
+  "@popoboxxo/bluepencil/i18n/en": ["en"],
+  "@popoboxxo/bluepencil/i18n/de": ["de"],
+  "@popoboxxo/bluepencil/attach": ["attach", "attachFromDocument", "start"],
+  "@popoboxxo/bluepencil/server": [
     "startServer",
     "parseServerArgs",
     "DEFAULT_PORT",
@@ -127,7 +127,7 @@ const EXPECTED_EXPORTS = {
 };
 
 /** Subpaths that cannot be imported in Node (no DOM) — checked for syntax instead. */
-const BROWSER_ONLY = new Set(["bluepencil/element"]);
+const BROWSER_ONLY = new Set(["@popoboxxo/bluepencil/element"]);
 /** Every specifier this smoke knows about; used to flag an exports entry nothing covers. */
 const KNOWN = new Set([...Object.keys(EXPECTED_EXPORTS), ...BROWSER_ONLY]);
 
@@ -191,7 +191,7 @@ function locateTarball(raw, dir) {
   } catch {
     // Fall through to the directory scan.
   }
-  const candidates = readdirSync(dir).filter((name) => /^bluepencil-.*\.tgz$/.test(name));
+  const candidates = readdirSync(dir).filter((name) => /^popoboxxo-bluepencil-.*\.tgz$/.test(name));
   return candidates.length === 1 ? join(dir, candidates[0]) : null;
 }
 
@@ -204,9 +204,9 @@ function writeScratchManifest(dir) {
   );
 }
 
-/** Map an `exports` key to the specifier a consumer writes: "." → bluepencil, "./data" → bluepencil/data. */
+/** Map an `exports` key to the specifier a consumer writes: "." → @popoboxxo/bluepencil, "./data" → @popoboxxo/bluepencil/data. */
 function specifierFor(key) {
-  return key === "." ? "bluepencil" : `bluepencil${key.slice(1)}`;
+  return key === "." ? "@popoboxxo/bluepencil" : `@popoboxxo/bluepencil${key.slice(1)}`;
 }
 
 /** The import target of an `exports` entry (string form or the `import`/`default` condition). */
@@ -224,7 +224,7 @@ function freshDir(name) {
 
 /**
  * The probe, run *inside* the scratch dir so bare specifiers resolve through its
- * `node_modules/bluepencil`. It writes a JSON result file; the parent does the assertions.
+ * `node_modules/@popoboxxo/bluepencil`. It writes a JSON result file; the parent does the assertions.
  */
 function writeProbe(dir, specs, resultPath) {
   const source = `import { writeFileSync } from "node:fs";
@@ -249,6 +249,59 @@ function runProbe(dir) {
   return spawnSync(process.execPath, ["probe.mjs"], { cwd: dir, encoding: "utf8" });
 }
 
+// ---------------------------------------------------------------- consumer type check
+
+/** Subpaths that ship no declarations on purpose (no `types` condition in the exports map). */
+const UNTYPED = new Set(["@popoboxxo/bluepencil/server"]);
+
+/**
+ * Compile a consumer of the installed package under both module resolutions. Every runtime export the
+ * probe saw is re-exported by name, so a re-export lost in the declarations fails;
+ * `skipLibCheck: false` additionally checks the shipped declarations themselves.
+ */
+function typeCheckConsumer(dir, results) {
+  const lines = [];
+  const seen = [...Object.entries(results), ...[...BROWSER_ONLY].map((spec) => [spec, { keys: [] }])];
+  seen
+    .filter(([spec]) => !UNTYPED.has(spec))
+    .forEach(([spec, { keys = [] }], index) => {
+      lines.push(`import * as ns${index} from "${spec}";`, `export { ns${index} };`);
+      if (keys.length > 0) {
+        const aliased = keys.map((name) => `${name} as e${index}_${name}`).join(", ");
+        lines.push(`export { ${aliased} } from "${spec}";`);
+      }
+    });
+  writeFileSync(join(dir, "consumer.ts"), `${lines.join("\n")}\n`, "utf8");
+
+  const modes = [
+    { module: "nodenext", moduleResolution: "nodenext" },
+    { module: "esnext", moduleResolution: "bundler" },
+  ];
+  for (const mode of modes) {
+    for (const skipLibCheck of [true, false]) {
+      const label = `types: ${mode.moduleResolution}, skipLibCheck ${skipLibCheck}`;
+      const compilerOptions = {
+        ...mode,
+        skipLibCheck,
+        strict: true,
+        noEmit: true,
+        target: "es2022",
+        lib: ["es2022", "dom", "dom.iterable"],
+        types: [],
+      };
+      writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions, files: ["consumer.ts"] }), "utf8");
+      const tsc = join(root, "node_modules/typescript/bin/tsc");
+      const run = spawnSync(process.execPath, [tsc, "-p", "tsconfig.json"], { cwd: dir, encoding: "utf8" });
+      if (run.status === 0) {
+        pass(label);
+      } else {
+        const errors = String(run.stdout).split("\n").filter((row) => row.includes("error TS"));
+        fail(`${label}: ${errors.length} error(s)\n${errors.slice(0, 8).join("\n")}`);
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------- Leg 1 — tarball install
 
 function tarballLeg() {
@@ -267,7 +320,7 @@ function tarballLeg() {
   }
   const tarball = locateTarball(packed.stdout, packDir);
   if (tarball === null) {
-    fail(`npm pack produced no single bluepencil-*.tgz in ${packDir}`);
+    fail(`npm pack produced no single popoboxxo-bluepencil-*.tgz in ${packDir}`);
     return;
   }
   pass(`npm pack -> ${tarball.replace(`${root}/`, "")}`);
@@ -284,9 +337,9 @@ function tarballLeg() {
   }
   pass("npm install <tarball> (offline, no dependencies)");
 
-  const installedPkgPath = join(scratch, "node_modules/bluepencil/package.json");
+  const installedPkgPath = join(scratch, "node_modules/@popoboxxo/bluepencil/package.json");
   if (!existsSync(installedPkgPath)) {
-    fail("the installed tree has no node_modules/bluepencil/package.json");
+    fail("the installed tree has no node_modules/@popoboxxo/bluepencil/package.json");
     return;
   }
   const installedPkg = JSON.parse(readFileSync(installedPkgPath, "utf8"));
@@ -324,16 +377,18 @@ function tarballLeg() {
     }
   }
 
+  typeCheckConsumer(scratch, results);
+
   // Browser-only subpaths: emitted and syntactically valid, not imported.
   for (const spec of BROWSER_ONLY) {
-    const key = spec === "bluepencil" ? "." : `./${spec.slice("bluepencil/".length)}`;
+    const key = spec === "@popoboxxo/bluepencil" ? "." : `./${spec.slice("@popoboxxo/bluepencil/".length)}`;
     const entry = installedPkg.exports?.[key];
     const target = entry ? targetFor(entry) : undefined;
     if (!target) {
       fail(`${spec}: no import target in the installed exports map`);
       continue;
     }
-    const file = join(scratch, "node_modules/bluepencil", target);
+    const file = join(scratch, "node_modules/@popoboxxo/bluepencil", target);
     if (!existsSync(file) || !statSync(file).isFile()) {
       fail(`${spec}: ${target} was not shipped in the tarball`);
       continue;
@@ -347,7 +402,7 @@ function tarballLeg() {
   }
 
   // The bin must resolve and run. `--help` is a documented, exit-0 path (src/cli/bin.ts).
-  const binName = Object.keys(installedPkg.bin ?? { bluepencil: "bluepencil" })[0];
+  const binName = Object.keys(installedPkg.bin ?? { bluepencil: "dist/cli.js" })[0];
   const binPath = join(scratch, "node_modules/.bin", binName);
   if (!existsSync(binPath)) {
     fail(`${binName}: node_modules/.bin/${binName} was not created by the install`);
@@ -367,7 +422,7 @@ function gitLeg() {
   const scratch = freshDir("git");
   writeScratchManifest(scratch);
 
-  const specifier = `github:Popoboxxo/bluepencil${gitRef ? `#${gitRef}` : ""}`;
+  const specifier = `@popoboxxo/bluepencil@github:Popoboxxo/bluepencil${gitRef ? `#${gitRef}` : ""}`;
   console.log(`[install-smoke] git leg (diagnostic): npm install ${specifier}`);
   // Git installs run `prepare` in a clone, so this needs git + network + devDependencies (esbuild).
   const installed = spawnSync("npm", ["install", specifier, "--no-audit", "--no-fund"], {
@@ -385,8 +440,8 @@ function gitLeg() {
   writeProbe(
     scratch,
     [
-      { spec: "bluepencil", expected: EXPECTED_EXPORTS.bluepencil },
-      { spec: "bluepencil/data", expected: EXPECTED_EXPORTS["bluepencil/data"] },
+      { spec: "@popoboxxo/bluepencil", expected: EXPECTED_EXPORTS["@popoboxxo/bluepencil"] },
+      { spec: "@popoboxxo/bluepencil/data", expected: EXPECTED_EXPORTS["@popoboxxo/bluepencil/data"] },
     ],
     resultPath,
   );
@@ -396,7 +451,7 @@ function gitLeg() {
     return;
   }
   const results = JSON.parse(readFileSync(resultPath, "utf8"));
-  for (const spec of ["bluepencil", "bluepencil/data"]) {
+  for (const spec of ["@popoboxxo/bluepencil", "@popoboxxo/bluepencil/data"]) {
     const result = results[spec] ?? { ok: false, error: "not reported" };
     if (result.ok) pass(`git ${spec} (${result.keys.length} export(s))`);
     else if (result.error) fail(`git ${spec}: import threw ${result.error}`);

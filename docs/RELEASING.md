@@ -59,6 +59,68 @@ Assets: `attach.js`, `bluepencil.element.min.js`, `bluepencil-<version>.tgz`,
 `bluepencil-extension-<version>.zip` (unpack it and load the folder as an unpacked MV3 extension) and
 `SHA256SUMS`.
 
+The tarball keeps the asset name `bluepencil-<version>.tgz`; the package inside it is
+`@popoboxxo/bluepencil` (npm itself would name it `popoboxxo-bluepencil-<version>.tgz`, so the
+workflow renames it).
+
+## The npm registry
+
+The package `@popoboxxo/bluepencil` is published by the `npm` job of `release.yml`, after the release
+job. The job is **off** until the repository variable `NPM_PUBLISH_ENABLED` is `true`; while it is off
+it is skipped, and the release, store and image jobs behave as before.
+
+What the job does: it downloads `bluepencil-<version>.tgz` and `SHA256SUMS` from the GitHub release,
+checks the digest and the package name and version inside the tarball, and publishes that file. It
+does not build again. It authenticates with
+[npm trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC, no token), which also
+attaches provenance. Prerelease tags are skipped, so none reaches `latest`. A version that is already
+on the registry ends the job successfully without publishing. npm refuses to move `latest` to a lower
+version, so re-running an old tag that never reached the registry fails instead.
+
+### One-time setup
+
+The order matters: a trusted publisher can only be configured for a package that
+[already exists](https://docs.npmjs.com/cli/v11/commands/npm-trust), so the first publish is manual.
+
+1. **Scope.** Sign in to npmjs.com as the user `popoboxxo`, or as an owner of an organisation of that
+   name; only then may you publish under `@popoboxxo`. Enable two-factor authentication.
+2. **First publish, by hand.** Take a release that carries the new package name (0.18.1 or later;
+   v0.17.x tarballs are named `bluepencil` and must not be published). In an empty directory:
+
+   ```bash
+   gh release download v<version> --repo Popoboxxo/bluepencil --pattern 'bluepencil-<version>.tgz' --pattern SHA256SUMS
+   sha256sum -c --ignore-missing SHA256SUMS
+   npm login
+   npm publish ./bluepencil-<version>.tgz --access public
+   ```
+
+   This version has no provenance.
+3. **GitHub environment.** Repository *Settings → Environments → New environment* `npm`. Add required
+   reviewers and restrict deployment to `v*` tags (and `main`, if you dispatch from it). Create it
+   before step 5: a job naming a missing environment creates one without any protection.
+4. **Trusted publisher.** npmjs.com → package *Settings → Trusted publishing → GitHub Actions*:
+
+   | Field | Value |
+   |---|---|
+   | Organization or user | `Popoboxxo` |
+   | Repository | `bluepencil` |
+   | Workflow filename | `release.yml` |
+   | Environment name | `npm` |
+   | Allowed actions | **`npm publish`** (not only `npm stage publish`, the default) |
+
+   A new configuration expires unless it publishes successfully within **2 days**, so create it just
+   before you cut the next release.
+5. **Variable.** *Settings → Secrets and variables → Actions → Variables*: a **repository** variable
+   `NPM_PUBLISH_ENABLED` = `true`.
+6. **After the first automated publish.** Check `npm view @popoboxxo/bluepencil`, then set the
+   package's *Publishing access* to "Require two-factor authentication and disallow tokens", and
+   update the "not on the npm registry yet" statements in `README.md` and `docs/MCP.md`.
+
+To withdraw a bad version use `npm deprecate` and release a higher one; do not unpublish.
+
+A release created with `GITHUB_TOKEN` starts no other workflow, which is why the npm step is a job of
+this workflow and not a `release: published` listener.
+
 ## 0.10.3 — MCP protocol-version negotiation
 
 A patch release: the MCP server answers a client's protocol-version proposal with the revision it
@@ -174,10 +236,11 @@ required, not as performed.
 
 ## Deliberately not automated
 
-- **npm publish.** The package is installable from the tag —
-  `npm i github:Popoboxxo/bluepencil#v<version>` — because `prepare` builds `dist/` during install
-  (without it, a git install has no `dist/` and every entry in `exports` points at nothing). Publishing
-  to the registry is a separate decision and would need an `NPM_TOKEN` secret plus `--provenance`.
+- **The first npm publish.** It is manual, see [The npm registry](#the-npm-registry). Independently of
+  the registry the package is installable from the tag —
+  `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v<version>` — because `prepare` builds
+  `dist/` during install (without it, a git install has no `dist/` and every entry in `exports` points
+  at nothing).
 - **The first store submission, and the listing.** The Web Store API can publish a new *version* of an
   item that exists; it cannot create one. Listing copy, permission justifications and screenshots are
   dashboard work, and the review that follows is not something a workflow can hurry. Everything after

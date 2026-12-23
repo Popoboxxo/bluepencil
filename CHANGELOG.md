@@ -1,5 +1,19 @@
 ## [0.18.1] - 2026-12-23
 
+### Package name
+
+- **The package is now `@popoboxxo/bluepencil`** (was `bluepencil`). If you install from a tag or a
+  release tarball, change `from "bluepencil"` and `from "bluepencil/…"` to `from
+  "@popoboxxo/bluepencil…"`, or keep the old name with
+  `npm i bluepencil@github:Popoboxxo/bluepencil#<tag>`. The commands (`bluepencil`, `bluepencil-hub`,
+  `bluepencil-federator`), the global names and the release asset names are unchanged.
+- The release workflow can publish the released tarball to npm with trusted publishing. It is off
+  until it is set up ([docs/RELEASING.md](docs/RELEASING.md#the-npm-registry)); the package is not on
+  the registry yet.
+- **The type declarations now work with `moduleResolution: "nodenext"`.** Their relative imports had no
+  file extension, so TypeScript reported exports such as `mergeNotes` from `@popoboxxo/bluepencil/data`
+  as missing.
+
 ### Security
 
 - **A revoked device no longer gets back in after a restart.** Without `--revoked-tokens` a restarted hub

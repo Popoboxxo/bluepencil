@@ -242,8 +242,15 @@ Every stdio client takes a `command` and an `args` array. The command is the `bl
 (or `node` plus the absolute path to `dist/cli.js`); the first argument is the `mcp` subcommand.
 The federator is a **separate binary** (`bluepencil-federator`), not an `mcp` subcommand.
 
-If you run from a checkout instead of an installed package, replace `npx -y bluepencil` with
-`node /absolute/path/to/dist/cli.js`.
+The recipes expect `bluepencil` on the `PATH`, installed globally from a release tarball (the
+package, `@popoboxxo/bluepencil`, is not on the npm registry yet):
+
+```bash
+npm i -g https://github.com/Popoboxxo/bluepencil/releases/download/v0.17.4/bluepencil-0.17.4.tgz
+```
+
+If you run from a checkout instead, use `node` as the command and
+`/absolute/path/to/dist/cli.js` as the first argument, in place of `bluepencil`.
 
 ### Any MCP client (stdio)
 
@@ -254,18 +261,18 @@ Two entries are shown so the safe default and the opt-in are both visible.
 {
   "mcpServers": {
     "bluepencil": {
-      "command": "npx",
+      "command": "bluepencil",
       "args": [
-        "-y", "bluepencil", "mcp",
+        "mcp",
         "--store", "/absolute/path/notes.bluepencil.json",
         "--environment", "dev",
         "--app", "my-web-tool"
       ]
     },
     "bluepencil-dev-write": {
-      "command": "npx",
+      "command": "bluepencil",
       "args": [
-        "-y", "bluepencil", "mcp",
+        "mcp",
         "--store", "/absolute/path/notes.bluepencil.json",
         "--environment", "dev",
         "--app", "my-web-tool",
@@ -302,18 +309,18 @@ Add the entries to `claude_desktop_config.json` (macOS:
 {
   "mcpServers": {
     "bluepencil": {
-      "command": "npx",
+      "command": "bluepencil",
       "args": [
-        "-y", "bluepencil", "mcp",
+        "mcp",
         "--store", "/absolute/path/notes.bluepencil.json",
         "--environment", "dev",
         "--app", "my-web-tool"
       ]
     },
     "bluepencil-dev-write": {
-      "command": "npx",
+      "command": "bluepencil",
       "args": [
-        "-y", "bluepencil", "mcp",
+        "mcp",
         "--store", "/absolute/path/notes.bluepencil.json",
         "--environment", "dev",
         "--app", "my-web-tool",
@@ -335,7 +342,7 @@ Put this in `opencode.json` (project) or the global opencode config:
     "bluepencil": {
       "type": "local",
       "command": [
-        "npx", "-y", "bluepencil", "mcp",
+        "bluepencil", "mcp",
         "--store", "/absolute/path/notes.bluepencil.json",
         "--environment", "dev",
         "--app", "my-web-tool"
@@ -345,7 +352,7 @@ Put this in `opencode.json` (project) or the global opencode config:
     "bluepencil-dev-write": {
       "type": "local",
       "command": [
-        "npx", "-y", "bluepencil", "mcp",
+        "bluepencil", "mcp",
         "--store", "/absolute/path/notes.bluepencil.json",
         "--environment", "dev",
         "--app", "my-web-tool",

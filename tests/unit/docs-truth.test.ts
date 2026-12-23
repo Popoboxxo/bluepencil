@@ -81,11 +81,11 @@ describe("docs.architecture_layout (AC-K02)", () => {
     expect(architecture).toMatch(/Home-Assistant/);
   });
 
-  /* AC-K01 — the docs-truth half: the example names symbols that `bluepencil/data` really has.
+  /* AC-K01 — the docs-truth half: the example names symbols that `@popoboxxo/bluepencil/data` really has.
    * `smoke:pack` owns the execution half (T-K4); this check fails the moment a fix reverts it. */
   it("keeps the headless example on the real data surface", () => {
     const example = codeBlockAfter(architecture, "### Headless use");
-    const imports = [...example.matchAll(/import\s*\{([^}]*)\}\s*from\s*"bluepencil\/data"/gu)]
+    const imports = [...example.matchAll(/import\s*\{([^}]*)\}\s*from\s*"@popoboxxo\/bluepencil\/data"/gu)]
       .flatMap((match) => (match[1] ?? "").split(","))
       .map((name) => name.trim())
       .filter((name) => name !== "");
@@ -93,7 +93,7 @@ describe("docs.architecture_layout (AC-K02)", () => {
     expect(imports.length).toBeGreaterThan(0);
     const exported = new Set(Object.keys(data));
     for (const name of imports) {
-      expect(exported.has(name), `${name} is not exported by bluepencil/data`).toBe(true);
+      expect(exported.has(name), `${name} is not exported by @popoboxxo/bluepencil/data`).toBe(true);
     }
     expect(example).not.toContain("mergeBundles");
     expect(example).not.toContain("createStore");
@@ -160,7 +160,7 @@ describe("docs.package_allowlist (AC-K06)", () => {
    * `smoke:pack` additionally runs the block verbatim against `dist/data.js`. */
   it("resolves the headless example against callable data exports", () => {
     const example = codeBlockAfter(doc("docs/ARCHITECTURE.md"), "### Headless use");
-    const imports = [...example.matchAll(/import\s*\{([^}]*)\}\s*from\s*"bluepencil\/data"/gu)]
+    const imports = [...example.matchAll(/import\s*\{([^}]*)\}\s*from\s*"@popoboxxo\/bluepencil\/data"/gu)]
       .flatMap((match) => (match[1] ?? "").split(","))
       .map((name) => name.trim())
       .filter((name) => name !== "");
@@ -168,7 +168,7 @@ describe("docs.package_allowlist (AC-K06)", () => {
     expect(imports.length).toBeGreaterThan(0);
     const live = data as unknown as Record<string, unknown>;
     for (const name of imports) {
-      expect(typeof live[name], `${name} is not callable on bluepencil/data`).toBe("function");
+      expect(typeof live[name], `${name} is not callable on @popoboxxo/bluepencil/data`).toBe("function");
     }
   });
 });
