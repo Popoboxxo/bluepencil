@@ -24,7 +24,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { bundleToJson, createBundle, inspectBundle } from "../data/bundle";
 import { canonicalBundle, canonicalNote, serializeCanonical } from "../data/canonical";
-import { mergeNotes } from "../data/merge";
+import { mergeNotes, singleEnvironment } from "../data/merge";
 import type { MergeConflict, MergeMode, MergeResult } from "../data/merge";
 import { migrateBundle, migrateNote } from "../data/migrate";
 import { validateBundle, validateNote } from "../data/schema";
@@ -365,13 +365,12 @@ function readNoteArray(path: string, entries: readonly unknown[]): NoteSet {
   // A bare `Note[]` carries its own environment tags; inventing `dev` for them would silently
   // re-tag a `live` note (FR-14.1/NFR-18). Derive it from the notes instead and let
   // createBundle refuse a mixed set — the same rule the UI/Blueprint path already applies.
-  const found = [...new Set(notes.map((note) => note.environment))];
   const bundle: Bundle = {
     kind: BUNDLE_KIND,
     schemaVersion: SCHEMA_VERSION,
     exportedAt: systemClock.now(),
     exportedBy: EXPORTED_BY,
-    environment: found.length === 1 ? (found[0] as Environment) : DEFAULT_ENVIRONMENT,
+    environment: singleEnvironment(notes) ?? DEFAULT_ENVIRONMENT,
     app: { name: basename(path) },
     sessions: deriveSessions(notes),
     notes,
@@ -590,6 +589,18 @@ function mergeCommand(command: string, positionals: string[], flags: Record<stri
   const writeTarget =
     typeof flags.out === "string" ? flags.out : command === "import" ? basePath : null;
   const wantsWrite = writeTarget !== null && flags["dry-run"] !== true;
+
+  // The result is one bundle with one environment. Only incoming notes are ever promoted (FR-14.8),
+  // so a base note of another environment would be re-tagged silently (NFR-18).
+  const foreign = [...new Set(base.notes.map((note) => note.environment))].filter(
+    (environment) => environment !== targetEnvironment,
+  );
+  if (foreign.length > 0) {
+    fail(
+      `environment mismatch: ${basePath} holds ${foreign.sort().join(", ")} note(s), which writing it as "${targetEnvironment}" would re-tag`,
+      EXIT.envMismatch,
+    );
+  }
 
   const promotion = promoteIncoming(incoming.notes, targetEnvironment, allowEnvMismatch);
   const { origin } = parseNoteFilter(flags);

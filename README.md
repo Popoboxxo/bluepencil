@@ -137,7 +137,7 @@ What is in the tree:
   `app` — a missing `federates` is a start error, not a warning.
 - **Distribution.** The package is named `@popoboxxo/bluepencil` and is not on the npm registry
   yet — install from the tag
-  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.17.4`; the `prepare` script builds
+  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.0`; the `prepare` script builds
   `dist/` during install; tags up to v0.17.x carry the old name `bluepencil`, which the
   `@popoboxxo/bluepencil@` prefix overrides) or use the release artifacts: loader, layer, package tarball, the MV3 browser
   extension, one `SHA256SUMS` over all of them, and the hub image on
@@ -495,7 +495,7 @@ process: `/notes` for the page, `/mcp` for the agent, `/config` to describe it w
 ```yaml
 services:
   hub:
-    image: ghcr.io/popoboxxo/bluepencil:0.17.4
+    image: ghcr.io/popoboxxo/bluepencil:0.19.0
     ports: ["127.0.0.1:8787:8787"]
     volumes: ["bluepencil-notes:/data"]
     environment:
@@ -587,7 +587,7 @@ docker run -i --rm --network bluepencil-federation \
   --env-file .env \
   --no-healthcheck \
   -v "$PWD/instances.json:/etc/bluepencil/instances.json:ro" \
-  ghcr.io/popoboxxo/bluepencil:0.17.4 bluepencil-federator \
+  ghcr.io/popoboxxo/bluepencil:0.19.0 bluepencil-federator \
   --registry /etc/bluepencil/instances.json --read-only --allow-insecure
 ```
 
@@ -1108,7 +1108,7 @@ tagged commit, builds the assets and publishes them — no manual upload steps.
   job publishes the digest-checked release tarball with trusted publishing
   ([docs/RELEASING.md](docs/RELEASING.md#the-npm-registry)).
 
-Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.17.4`. The full procedure, failure modes
+Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.0`. The full procedure, failure modes
 and the store workflow are in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Documentation
