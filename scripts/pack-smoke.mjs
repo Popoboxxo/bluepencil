@@ -10,7 +10,7 @@
  *
  * It also guards the published surface itself (SEC-23, AC-K01/AC-K06): the tarball must not
  * contain internal working material, and the headless example in `docs/ARCHITECTURE.md` must
- * really execute against the built `bluepencil/data` entry point.
+ * really execute against the built `@popoboxxo/bluepencil/data` entry point.
  *
  * Usage: node scripts/pack-smoke.mjs      (requires `npm run build` first)
  */
@@ -205,18 +205,18 @@ try {
   } else {
     const architecture = readFileSync(join(root, "docs/ARCHITECTURE.md"), "utf8");
     const example = codeBlockAfter(architecture, "### Headless use");
-    if (!example.includes('from "bluepencil/data"')) {
-      fail('the headless example no longer imports from "bluepencil/data"');
+    if (!example.includes('from "@popoboxxo/bluepencil/data"')) {
+      fail('the headless example no longer imports from "@popoboxxo/bluepencil/data"');
     } else {
       for (const gone of ["mergeBundles", "createStore"]) {
         if (example.includes(gone)) {
-          fail(`the headless example still calls ${gone}, which bluepencil/data does not export`);
+          fail(`the headless example still calls ${gone}, which @popoboxxo/bluepencil/data does not export`);
         }
       }
       const dataUrl = pathToFileURL(dataEntry).href;
       // Keep the example verbatim; only resolve the documented package subpath to the built file.
       const executable = example
-        .split('"bluepencil/data"')
+        .split('"@popoboxxo/bluepencil/data"')
         .join(JSON.stringify(dataUrl));
       const encoded = Buffer.from(executable, "utf8").toString("base64");
       try {

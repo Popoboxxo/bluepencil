@@ -133,9 +133,11 @@ What is in the tree:
   hubs older than `0.10` are not federatable and are refused with `federates_missing`, never
   silently reported as "no notes"; and `unverified` appears only when a peer's `/config` omits
   `app` — a missing `federates` is a start error, not a warning.
-- **Distribution.** No npm publish — install from the tag
-  (`npm i github:Popoboxxo/bluepencil#v0.17.4`; the `prepare` script builds `dist/` during
-  install) or use the release artifacts: loader, layer, package tarball, the MV3 browser
+- **Distribution.** The package is named `@popoboxxo/bluepencil` and is not on the npm registry
+  yet — install from the tag
+  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.17.4`; the `prepare` script builds
+  `dist/` during install; tags up to v0.17.x carry the old name `bluepencil`, which the
+  `@popoboxxo/bluepencil@` prefix overrides) or use the release artifacts: loader, layer, package tarball, the MV3 browser
   extension, one `SHA256SUMS` over all of them, and the hub image on
   `ghcr.io/popoboxxo/bluepencil` ([docs/DOCKER.md](docs/DOCKER.md)).
 - **Operations.** Revoking through the admin surface is live and survives a restart for the devices minted
@@ -222,7 +224,7 @@ node scripts/serve-example.mjs
 
 | Artifact | Host type | Entry |
 |---|---|---|
-| `dist/bluepencil.js` (with `dist/data.js`, `dist/adapters/*.js`, `dist/i18n/*.js`) | npm dependency / bundler | the package entry — `import { init } from "bluepencil"` |
+| `dist/bluepencil.js` (with `dist/data.js`, `dist/adapters/*.js`, `dist/i18n/*.js`) | npm dependency / bundler | the package entry — `import { init } from "@popoboxxo/bluepencil"` |
 | `dist/bluepencil.iife.js` | classic `<script>` tag, bookmarklet | global `bluepencil` |
 | `dist/bluepencil.element.js` and `.min.js` | no-build host: one ES module resource (static page, CMS, Home Assistant) | defines `<bluepencil-notes>` |
 | `dist/bluepencil.element.iife.js` | classic script — the browser extension's MAIN world | global `bluepencilElement` |
@@ -251,7 +253,7 @@ no control in the fixture. The checklist for a manual round is in
 ### Put it on your page
 
 On your own page it is one call — with the classic build from the table above (a bundler host uses
-`import { init } from "bluepencil"` instead and has no global):
+`import { init } from "@popoboxxo/bluepencil"` instead and has no global):
 
 ```html
 <script src="/dist/bluepencil.iife.js"></script>
@@ -462,8 +464,8 @@ You keep the data; bluepencil only speaks the documented store contract. Any bac
 `{base}/health` works — the adapter maps transport only and adds no business logic.
 
 ```ts
-import { init } from "bluepencil";
-import { createHttpAdapter } from "bluepencil/adapters/http";
+import { init } from "@popoboxxo/bluepencil";
+import { createHttpAdapter } from "@popoboxxo/bluepencil/adapters/http";
 
 const bp = init({
   enabled: () => currentUser.roles.includes("admin"),
@@ -626,7 +628,7 @@ one is what makes a round local to one browser or shared with a server.
 
 | How it gets in | What you add | Works when |
 |---|---|---|
-| **npm dependency** | `import { init } from "bluepencil"`, with `bluepencil/data`, `bluepencil/element`, `bluepencil/attach` and `bluepencil/adapters/*` as subpaths | you own the app and build it: tree-shaken, and a host pays only for the adapter it uses |
+| **npm dependency** | `import { init } from "@popoboxxo/bluepencil"`, with `@popoboxxo/bluepencil/data`, `@popoboxxo/bluepencil/element`, `@popoboxxo/bluepencil/attach` and `@popoboxxo/bluepencil/adapters/*` as subpaths | you own the app and build it: tree-shaken, and a host pays only for the adapter it uses |
 | **Classic `<script>`** | `dist/bluepencil.iife.js` → global `bluepencil` | a page with no build step of its own |
 | **One tag, any host** | `dist/attach.js` plus `data-*` attributes; it defines `<bluepencil-notes>` and mounts it | static page, CMS, Home Assistant resource — nothing to build, nothing to call |
 | **The element alone** | `dist/bluepencil.element.min.js` and a `<bluepencil-notes …>` tag you place yourself | you want to control when and where it mounts, and to read its events |
@@ -635,7 +637,7 @@ one is what makes a round local to one browser or shared with a server.
 | **Hub viewer** | `--viewer --viewer-port … --viewer-assets … --viewer-allow … --admin-secret …` on that hub | the page is not yours, you cannot deploy it, and you cannot install an extension either |
 | **Hub with a registry** | `bluepencil-hub --store … --registry ./instances.json` | one hub whose `/mcp` door also reads leaf hubs — see [Deployment shapes](#deployment-shapes) |
 | **Chromium extension** | load `extension/dist` unpacked — see [the next section](#the-browser-extension) | any page, without editing it |
-| **Headless** | the `bluepencil` CLI, `node dist/mcp.js`, `bluepencil/data` | CI, scripts and agents, against the same data and validators as the UI |
+| **Headless** | the `bluepencil` CLI, `node dist/mcp.js`, `@popoboxxo/bluepencil/data` | CI, scripts and agents, against the same data and validators as the UI |
 | **Agent over several hubs** | `bluepencil-federator --registry ./instances.json` | one agent session must read and write several hubs; no browser involved |
 
 Where the notes land is a separate switch, the adapter:
@@ -1098,8 +1100,11 @@ tagged commit, builds the assets and publishes them — no manual upload steps.
 - **Store leg:** the job dispatches `.github/workflows/chrome-webstore.yml`, which hands the
   release's own extension zip to the Chrome Web Store (a release published with `GITHUB_TOKEN` does
   not start workflow runs, so the dispatch is explicit).
+- **npm leg:** off until the repository variable `NPM_PUBLISH_ENABLED` is `true`; then a separate
+  job publishes the digest-checked release tarball with trusted publishing
+  ([docs/RELEASING.md](docs/RELEASING.md#the-npm-registry)).
 
-Install without npm: `npm i github:Popoboxxo/bluepencil#v0.17.4`. The full procedure, failure modes
+Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.17.4`. The full procedure, failure modes
 and the store workflow are in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Documentation
@@ -1155,7 +1160,7 @@ came from. Browser clients never take part in that.
 Sets of notes move between environments as portable bundles — `schema`-versioned JSON with an
 environment tag, importable with `merge` / `upsert` / `replace-session`, a dry run that reports
 conflicts instead of overwriting, and a deliberate *promotion* path from `dev` to `live` and back.
-The reading and writing logic lives in a DOM-free data library with a CLI (`bluepencil/data` when
+The reading and writing logic lives in a DOM-free data library with a CLI (`@popoboxxo/bluepencil/data` when
 imported, the `bluepencil` binary in a shell) so CI, scripts and agents use exactly the same data
 and validators as the UI.
 

@@ -6,6 +6,7 @@
 > Live-Verifikation 2026-12-23: siehe Abschnitt "Verifikationsstand".
 > Nutzerentscheidungen 2026-12-23: **E6 = ja** (`@popoboxxo/bluepencil`), **E7 = b**, Behebung der neuen Defekte **K14, K15, K16 freigegeben**. E5 bleibt offen.
 > P0 (task-13, task-14) ist in PR #184 umgesetzt (0.18.0), Commit und Review offen. Dieser Plan selbst ist nicht Teil von PR #184.
+> task-6 ist vorbereitet (Branch `chore/npm-package`): Paketname umgestellt, npm-Job in `release.yml` (statt eigener `npm-publish.yml`), standardmässig aus. Nicht veröffentlicht; manuelle Schritte in `docs/RELEASING.md`.
 > task-15, task-16, task-17 (K14, K15, K16) sind in 0.18.1 umgesetzt, Branch `fix/usage-defects`; dieser Plan wird mit demselben PR committet. Review offen.
 
 **Goal:** Die drei Hauptwege stehen im README vor dem ersten Status- oder Versionsblock; die Reichweite des Hub-Relays ist begrenzt; die Extension verliert das Overlay nicht bei jedem Seitenwechsel; Hub + MCP ist als Hauptstärke sichtbar; bekannte Defekte sind behoben.
@@ -220,7 +221,7 @@ unverified: Branded Chrome, Windows, macOS. Unter macOS war `Alt+Shift+B` nach d
 **Files:** `.github/workflows/npm-publish.yml`, `.github/workflows/release.yml` (expliziter Dispatch; per `GITHUB_TOKEN` erzeugte Releases lösen keine Workflows aus), `package.json`, `docs/RELEASING.md`, `README.md`
 **Inhalt:** das geprüfte Release-`.tgz` nach Digest-Prüfung veröffentlichen, kein zweiter Build; `id-token: write`, geschützte Environment, keine Prereleases unter `latest`. npm-Version für Trusted Publishing (laut Doku >= 11.5.1, ungeprüft) sicherstellen.
 **Verification:** `npm run smoke:pack && npm run smoke:install && npm publish --dry-run`; nach Release `npm i <name>@<version>` in leerem Projekt, Import und `npx bluepencil --help`.
-- [ ] Name/Konto - [ ] Workflow - [ ] Dry-Run - [ ] Veröffentlichung nur nach ausdrücklicher Freigabe - [ ] commit
+- [ ] Name/Konto (Scope-Besitz erst beim Publish belegbar) - [x] Workflow (in `release.yml`, nie in CI gelaufen) - [x] Dry-Run - [ ] Veröffentlichung nur nach ausdrücklicher Freigabe - [ ] commit
 
 ### Task task-7: Spec Navigation
 **Files:** `docs/specs/extension-navigation-persistence.md`

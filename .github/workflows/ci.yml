@@ -310,7 +310,7 @@ jobs:
     # A package a consumer cannot install is not shipped. `pack-smoke` proves the exports map is
     # right *in the repo*; this job proves it is right from the *installed tarball*: it packs,
     # installs the tarball into a scratch project and imports every subpath by package specifier, so
-    # Node's real resolution runs against `node_modules/bluepencil` (FR-10.2, FR-15.1, NFR-16).
+    # Node's real resolution runs against `node_modules/@popoboxxo/bluepencil` (FR-10.2, FR-15.1, NFR-16).
     #
     # The tarball leg is the REQUIRED (fail-red) gate: the package has no runtime dependencies, so it
     # is offline and deterministic. The git leg (`github:…#<sha>`) is a NON-BLOCKING diagnostic — a
