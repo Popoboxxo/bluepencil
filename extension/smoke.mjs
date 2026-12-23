@@ -1479,6 +1479,22 @@ async function checkInBrowserOptionsVersion(browser) {
         (builtInfo.gitSha === null || versionBlock.commitTitle === builtInfo.gitSha),
       `${JSON.stringify(versionBlock)} vs ${JSON.stringify(builtInfo)}`);
 
+    // K16: the page states what Chrome assigned, which is not necessarily what the manifest suggests.
+    const shortcut = JSON.parse(await browser.evaluate(`(async () => {
+      const command = (await chrome.commands.getAll()).find((entry) => entry.name === "toggle-bluepencil");
+      return JSON.stringify({
+        assigned: command?.shortcut ?? null,
+        text: document.getElementById("shortcut")?.textContent ?? null,
+      });
+    })()`));
+    ok("the options page shows the shortcut Chrome really assigned",
+      shortcut.assigned !== null && shortcut.text !== null &&
+        (shortcut.assigned === ""
+          ? shortcut.text.startsWith("No keyboard shortcut is assigned.")
+          : shortcut.text.includes(shortcut.assigned)),
+      JSON.stringify(shortcut));
+    ok("Chrome assigned the suggested shortcut", (shortcut.assigned ?? "") !== "", JSON.stringify(shortcut));
+
     // Six hours out, in the JWT's own unit (seconds since the epoch). The signature is nonsense on
     // purpose: nothing on this page may look at it.
 }

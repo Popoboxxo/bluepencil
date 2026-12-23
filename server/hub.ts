@@ -93,7 +93,8 @@ import {
 import { asHandlerVerifier, createTokenIssuer } from "./tokens";
 import { createOidcVerifier, type OidcOptions } from "./oidc";
 // The admin surface's device registry lives next to the store; the page itself is only a route.
-import { devicesPathFor } from "./admin";
+import { devicesPathFor, revokedDevices } from "./admin";
+import { openRevocationList, readRevocationList } from "./revocations";
 import {
   createViewerSessions,
   createViewerTickets,
@@ -1826,6 +1827,43 @@ export async function startHub(options: HubOptions): Promise<RunningServer> {
   }
 }
 
+/**
+ * Every id this hub refuses from its first request on (K15a): the ids the caller handed in, the
+ * `--revoked-tokens` file, and the devices the registry next to the store marks as revoked. Without
+ * the last one a restart let a device back in that the admin page still called "revoked".
+ *
+ * Throws instead of starting when one of the files cannot be read — a hub that cannot tell who was
+ * cut off must not accept signed tokens. A hub without a token key accepts none, so there a broken
+ * registry stays what it was: an error on the admin page.
+ */
+function loadRevocations(resolved: ResolvedOptions): Set<string> {
+  const revoked = new Set<string>(resolved.revokedTokens ?? []);
+  if (resolved.revokedPath !== undefined) {
+    // Looked at before anything is written: the hub creates neither file before this point.
+    const devicesPath = devicesPathFor(resolved.storePath);
+    const firstRun =
+      !existsSync(resolved.storePath) && (devicesPath === undefined || !existsSync(devicesPath));
+    const list = openRevocationList(resolved.revokedPath, firstRun);
+    for (const id of list.ids) revoked.add(id);
+    // Not suppressed by --quiet: on anything but a first run this line means a wrong path.
+    if (list.created) {
+      process.stderr.write(
+        `bluepencil server: created an empty revocation list at ${resolved.revokedPath} — if you ` +
+          "expected revoked ids in it, check the path\n",
+      );
+    }
+  }
+  const registry = revokedDevices(devicesPathFor(resolved.storePath));
+  if (registry.error !== undefined && resolved.tokenKey !== undefined) {
+    throw new Error(
+      `${registry.error} — it records which devices were revoked, so the hub does not accept ` +
+        "signed tokens without it; repair the file or restore it from a backup",
+    );
+  }
+  for (const id of registry.ids) revoked.add(id);
+  return revoked;
+}
+
 async function startListeners(
   resolved: ResolvedOptions,
   journal: Journal,
@@ -1862,7 +1900,7 @@ async function startListeners(
   // request, and the file is what survives a restart. Doing only one of the two would make a
   // revocation either a speed bump (memory) or invisible until restart (file). The admin surface
   // adds to both through `revokeToken`.
-  const liveRevoked = new Set<string>(resolved.revokedTokens ?? []);
+  const liveRevoked = loadRevocations(resolved);
 
   // One presence tracker for the whole process, so a credential accepted on the viewer surface is
   // visible in the hub's `/admin/status` — it is the same deployment, not a second hub.
@@ -1914,11 +1952,10 @@ async function startListeners(
       const path = resolved.revokedPath;
       if (path === undefined) return { durable: false };
       try {
-        // A file that does not exist at runtime is treated as an empty list; startup already
-        // validated the configured path (`parseHubArgs` refuses a missing file), so this is a file
-        // that disappeared after the hub came up. Anything that is not a JSON array of strings is
-        // refused instead of overwritten: replacing a corrupt list with `[jti]` would silently
-        // un-revoke every id it used to hold.
+        // What is written is the union of the file and the live set, so a file that disappeared or
+        // lost entries after the hub came up does not take earlier revocations with it. Anything
+        // that is not a JSON array of strings is refused instead of overwritten: replacing a corrupt
+        // list would silently un-revoke every id it used to hold.
         const raw = readTextIfExists(path);
         let list: string[] = [];
         if (raw !== null) {
@@ -1931,8 +1968,7 @@ async function startListeners(
           }
           list = parsed;
         }
-        if (!list.includes(jti)) list.push(jti);
-        writeAtomic(path, JSON.stringify(list, null, 2));
+        writeAtomic(path, JSON.stringify([...new Set([...list, ...liveRevoked])], null, 2));
         return { durable: true };
       } catch (error) {
         return {
@@ -3027,26 +3063,14 @@ function parseHubRevocation(argv: string[]): HubArgResult<HubRevocationSettings>
       error: "--revoked-tokens must not be empty — omit it entirely to run with an empty list",
     };
   }
-  // Revoked ids, read once at startup. Read here rather than per request so a corrupt or unreadable
-  // file is a startup failure an operator sees, not a silent empty list that un-revokes everything.
+  // Read here so a corrupt or unreadable file is a usage error an operator sees, not a silent empty
+  // list that un-revokes everything. A missing file is the first run: `startHub()` creates it, since
+  // parsing arguments must not write.
   let revokedTokens: ReadonlySet<string> | undefined;
   if (revokedPath !== undefined) {
-    try {
-      const raw = readFileSync(revokedPath, "utf8");
-      const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed) || !parsed.every((entry) => typeof entry === "string")) {
-        return {
-          ok: false,
-          error: `${revokedPath} must contain a JSON array of token id strings`,
-        };
-      }
-      revokedTokens = new Set(parsed);
-    } catch (error) {
-      return {
-        ok: false,
-        error: `could not read ${revokedPath}: ${error instanceof Error ? error.message : String(error)}`,
-      };
-    }
+    const read = readRevocationList(revokedPath);
+    if (read.kind === "error") return { ok: false, error: read.error };
+    revokedTokens = new Set(read.kind === "ids" ? read.ids : []);
   }
   return { ok: true, value: { revokedPath, revokedTokens } };
 }
@@ -3259,8 +3283,11 @@ Authentication:
   the surface does not exist at all (404, not a locked page). The admin secret is a second
   credential on the notes routes only (never on /mcp), so the page edits notes with the one value it
   holds. Minting tokens additionally needs --token-key (at least 32 characters, token_key_too_short
-  below that; bluepencil token enforces the same floor); a revocation is live at once and written to
-  --revoked-tokens so it survives a restart (without that file it is live only until restart).
+  below that; bluepencil token enforces the same floor); a revocation is live at once and survives a
+  restart: it is recorded in devices.json next to the store and in --revoked-tokens, both read at
+  startup. An id that is not in devices.json (minted with bluepencil token) needs --revoked-tokens,
+  or it is live only until restart. A missing --revoked-tokens file is created; an unreadable one
+  stops the start.
   Failed secret checks are throttled: after 10 wrong attempts from one address within 5 minutes the
   answer is 429 with Retry-After: 300. Minting and revoking are credential management rather than
   note writes, so they stay available under --read-only while note writes remain 403. The surface

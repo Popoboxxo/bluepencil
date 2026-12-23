@@ -40,7 +40,8 @@ describe("options page — the page toggle controls are gone (AC-B48)", () => {
 
   it("names the toolbar button and the keyboard shortcut as the remaining way to mount", () => {
     expect(OPTIONS_HTML).toMatch(/toolbar button/i);
-    expect(OPTIONS_HTML).toMatch(/Alt<\/kbd>\+<kbd>Shift<\/kbd>\+<kbd>B/);
+    // Which key it is comes from Chrome at runtime (K16) — see extension-shortcut.test.ts.
+    expect(OPTIONS_HTML).toMatch(/id="shortcut">[^<]*keyboard shortcut/);
   });
 
   it("links to the review page for stored notes", () => {

@@ -14,7 +14,7 @@ shared by UI, CLI, hub and MCP.
 
 | Section | What you find |
 |---|---|
-| [Status](#status) | What `0.18.0` contains — and what it honestly does not |
+| [Status](#status) | What `0.18.1` contains — and what it honestly does not |
 | [Which way do I need?](#which-way-do-i-need) | **Start here:** one row per usage mode × what it requires |
 | [Why the name](#why-the-name) | Where the metaphor comes from |
 | [Quick start](#quick-start) | Build, artifact table, one `init()` call, the runtime handle |
@@ -36,7 +36,10 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.18.0`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+**`0.18.1`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.18.1 fixes three hub defects (revoked devices stay revoked after a restart, viewer notes carry the
+address of the viewed page, `--revoked-tokens` works on the first run) and gives the extension a keyboard
+shortcut that Chrome can assign.
 0.18.0 limits what the extension passes on to a hub: only the notes of the site you are on, and no
 deletes. A page's hub access ends for certain when you reload or close it or select another storage mode.
 0.17.7 prepares the extension for the Chrome Web Store (icons, listing copy that matches per-site
@@ -114,7 +117,7 @@ What is in the tree:
 
 - **The viewer.** A proxied page runs on the viewer's origin, so its JavaScript can use the viewer
   session same-origin — the viewer is an operator surface (own session, allowlist, admin gate), not
-  a sandbox. The session cookie is not port-isolated: a viewer that shares the hub's host name warns
+  a sandbox: it can also write notes under any address. The session cookie is not port-isolated: a viewer that shares the hub's host name warns
   (`viewer_cookie_shared_host`), and true cookie isolation needs a separate host name. Viewer
   sessions live in memory and end on restart, and the bookmarklet's token is readable by the page
   being annotated while the session lives. The viewer page itself carries the live session token in
@@ -135,9 +138,9 @@ What is in the tree:
   install) or use the release artifacts: loader, layer, package tarball, the MV3 browser
   extension, one `SHA256SUMS` over all of them, and the hub image on
   `ghcr.io/popoboxxo/bluepencil` ([docs/DOCKER.md](docs/DOCKER.md)).
-- **Operations.** Revocation is live through the admin surface when `--revoked-tokens` is
-  configured (and durable across restarts); without that file it is lost on restart. Token refresh
-  remains manual.
+- **Operations.** Revoking through the admin surface is live and survives a restart for the devices minted
+  there; a token from `bluepencil token` stays revoked after a restart only with `--revoked-tokens`.
+  Token refresh remains manual.
 - **Testing.** The E2E suite is hand-rolled over the CDP pipe rather than Playwright (NFR-4 says no
   test framework).
 - **UI.** No import/merge surface; no bulk delete or retention control; i18n only `en`/`de`.
@@ -163,7 +166,7 @@ in the detail for that row.
 | 5 | **Shared store + agent on the same notes** | `bluepencil-hub` or the container, `--store` | one JSON file on the hub | **yes**, `POST {base}/mcp` | `--auth-secret` or `--token-key` as soon as `--host` leaves loopback |
 | 6 | **Several environments, one agent session** | two leaf hubs + `--registry` (aggregating hub) or `bluepencil-federator` | one file per leaf hub | **yes**, 10 tools instead of 9 | one credential per leaf hub |
 | 7 | **A page reviewed without touching it or installing anything** | hub with `--viewer` **plus all four** of `--viewer-port`, `--viewer-assets`, `--viewer-allow`, `--admin-secret` | the hub's store | yes, as row 5 | operator secret → one-time ticket → viewer session |
-| 8 | **Operate the hub** (mint/revoke, see devices) | hub with `--admin-secret` (≥ 16 characters), `--revoked-tokens` for durable revocation | the hub's store | no (admin is notes-only, never `/mcp`) | `x-bluepencil-admin` |
+| 8 | **Operate the hub** (mint/revoke, see devices) | hub with `--admin-secret` (≥ 16 characters), `--revoked-tokens` to make revoking CLI-minted tokens durable | the hub's store | no (admin is notes-only, never `/mcp`) | `x-bluepencil-admin` |
 | 9 | **Agent over one store file**, no server | `bluepencil mcp --store …` (stdio) | that file | it *is* the agent surface | none; read-only until `--allow-write` |
 | 10 | **CI, scripts, offline exchange** | the `bluepencil` CLI (`export`, `merge`, `import`, `validate`, `inspect`) | a file or a portable bundle | after you hand the bundle over | none |
 
@@ -739,13 +742,15 @@ answers the ordinary 404. It is the operator's console, not a second client.
 | mint and revoke per-device tokens (`--token-key` required) | reach `/mcp`, `/sessions` or `/bundle` with the admin secret |
 | show status, devices and the last accepted credential per door | act as a client credential — its presence does not enable authentication |
 | edit notes through a notes-only bridge | see *which* browser wrote a note through a shared secret (indistinguishable) |
-| open the viewer with a one-time ticket | survive a hub restart with its state: presence is kept in memory, revoked ids only when `--revoked-tokens` names a file |
+| open the viewer with a one-time ticket | survive a hub restart with its state: presence is kept in memory. Revoked devices stay revoked |
 
 The secret must be **at least 16 characters**. Failed attempts are rate-limited (10 per remote per 5
 minutes → `429` with `Retry-After: 300`). The page is served `no-store`, `x-frame-options: DENY`,
 `frame-ancestors 'none'` and `referrer-policy: no-referrer`; *Remember in this tab* is opt-in and warns
-about that tab's storage. With `--revoked-tokens <file>` a revocation survives a restart; without it,
-revocation is lost with the process.
+about that tab's storage. A revocation survives a restart: the hub records it in `devices.json` next to
+the store and enforces it from there at the next start. Tokens minted with `bluepencil token` are not in
+that file, so revoking one of them is durable only with `--revoked-tokens <file>`; without it the answer
+says *live only*. If `devices.json` cannot be read, a hub with `--token-key` does not start.
 
 Deeper: [INTEGRATION §5](docs/INTEGRATION.md#authentication--and-when-it-is-needed).
 
@@ -902,8 +907,9 @@ content of `extension/dist`, which is exactly what *Load unpacked* takes — see
 
 ### What it does
 
-* The toolbar button (**Alt+Shift+B** by default, rebindable under `chrome://extensions/shortcuts`)
-  mounts the layer on the tab you are looking at. Nothing runs on a page you did not ask for.
+* The toolbar button mounts the layer on the tab you are looking at. Nothing runs on a page you did not
+  ask for. There is a keyboard shortcut too: the extension suggests Alt+Shift+U, but Chrome decides
+  whether it is assigned. The options page shows the real one; `chrome://extensions/shortcuts` changes it.
 * The options page has no on/off buttons. A page can switch a mounted layer off and on again with the
   `toggle` message below; switching off sets the element's `enabled="false"` rather than removing it,
   so open notes survive and the layer comes back without a second injection.
@@ -956,15 +962,24 @@ are *different headers*, so picking the wrong one produces a `401` that reads li
 | **Signed token** | `Authorization: Bearer <token>` | `--token-key` / `BLUEPENCIL_TOKEN_KEY` | per device, expiring, revocable on its own — the right choice as soon as more than one device is involved |
 
 ```sh
-# the hub, reachable from another device
-export BLUEPENCIL_TOKEN_KEY=…                    # the same value on both sides
+# once: the signing key, in a file only you can read. The hub and the minting command need the same one
+(umask 077; echo "export BLUEPENCIL_TOKEN_KEY=$(openssl rand -hex 32)" > .env.hub)
+
+# terminal 1: the hub, reachable from another device
+. ./.env.hub
 node dist/server.js --store notes.json --host 0.0.0.0 --revoked-tokens revoked.json
 
-# one credential per device — minted locally, never over the wire
-bluepencil token --device work-laptop --scope read --ttl 43200
+# terminal 2: one credential per device — minted locally, never over the wire
+. ./.env.hub
+node dist/cli.js token --device work-laptop --scope read --ttl 43200
 ```
 
-`bluepencil token` prints the token on stdout and everything else on stderr (device, scope, expiry,
+On a new hub (no store file and no `devices.json` yet) `revoked.json` does not have to exist: the first
+start creates an empty list and says so. On a hub that was used before, a missing file stops the start,
+because it usually means a wrong path or a missing volume; if nothing was revoked, create it with
+`echo '[]' > revoked.json`. A file that cannot be read or is not a JSON array of ids stops the start too.
+
+`bluepencil token` (`dist/cli.js token` in a checkout) prints the token on stdout and everything else on stderr (device, scope, expiry,
 and the **id** that belongs in `--revoked-tokens`), so `export TOKEN=$(bluepencil token --device
 laptop)` works. Paste the token into the options page and keep the device name: it is recorded in the
 token, and it is what keeps a revocation list readable by a human. The page then reads the expiry out

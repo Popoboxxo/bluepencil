@@ -147,7 +147,8 @@ At `{base}/admin` (`/admin/` is the same page) the operator:
 
 - **mints per-device tokens** — this needs `--token-key`; without a signing key the page says so
   and offers the shared secret instead;
-- **revokes by `jti`** — live at once and durable when `--revoked-tokens` names a file;
+- **revokes by `jti`** — live at once. Devices minted here stay revoked after a restart through
+  `devices.json`; an id from `bluepencil token` needs `--revoked-tokens` for that;
 - **reads status and activity** — version, environment, credential mode, the number of issued
   client credentials, whether token issuing and durable revocation are available, and when each
   credential kind was last accepted (see below).
@@ -156,7 +157,9 @@ Issued ids are recorded in `devices.json` next to the store (for example `/data/
 to `/data/notes.bluepencil.json`). The token itself is shown once and never stored; the hub keeps
 the id. A token minted with `bluepencil token` is not listed there, but it can still be revoked by
 its jti. That file is a list of **issued credentials**, one row per token — not a list of connected
-clients; the page labels it accordingly.
+clients; the page labels it accordingly. It also records which devices were revoked, and the hub enforces
+that at every start: keep it with the store, and if it is damaged a hub with a token key does not start.
+Deleting it forgets those revocations, unless `--revoked-tokens` holds them too.
 
 **What the surface can and cannot see.** It records note writes, the credentials issued from this
 page and the last acceptance time per credential kind: `presence: { "token": …, "secret": … }` in
@@ -440,12 +443,9 @@ positional argument that names one of those two wrappers dispatches to it (so
   credential is not a substitute for transport encryption on an untrusted path.
 - **A bind mount ignores the image's ownership.** The image prepares `/data` for uid 1000 (`node`),
   and a *named* volume inherits that. A host bind mount does not, so it needs `chown 1000:1000` on the
-  host first — otherwise the hub cannot write its store. When a file such as `revoked.json` must
-  exist before the flags are honoured, create it inside the image's uid:
-  ```sh
-  docker run --rm -v bp-data:/data --entrypoint sh ghcr.io/popoboxxo/bluepencil:<version> \
-    -c 'echo "[]" > /data/revoked.json && chown -R node:node /data'
-  ```
+  host first — otherwise the hub cannot write its store. A `--revoked-tokens /data/revoked.json` that does
+  not exist yet is created at the first start of an empty volume. If `/data` already holds the store or
+  `devices.json`, create it first (`echo '[]' > /data/revoked.json`); otherwise the hub does not start.
 - **One writer per store file.** Two hubs on the same file is two truths fighting; run one container
   per store.
 - **`latest` tracks the newest stable release.** Prerelease tags publish `<version>` and `hub` only.

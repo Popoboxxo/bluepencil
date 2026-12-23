@@ -22,10 +22,11 @@
  * - **Token issuing needs the hub's signing key.** Minting reuses `server/tokens.ts`'s issuer, which
  *   only exists when the hub runs with `--token-key`. Without it the page says so and offers the
  *   shared secret, which is the other credential this hub speaks.
- * - **Revocation is durable.** A revoked id joins the live set *and* the `--revoked-tokens` file, so
- *   the cut-off device stays cut off after a restart (a memory-only revocation would be a speed
- *   bump, not a revocation). Without that file the revocation is live until restart and the answer
- *   says so, rather than pretending.
+ * - **Revocation is durable.** A revoked id joins the live set, its record in `devices.json` *and*
+ *   the `--revoked-tokens` file; a starting hub reads both files, so the cut-off device stays cut off
+ *   after a restart (a memory-only revocation would be a speed bump, not a revocation). Only an id
+ *   that neither file can record — minted with the CLI, on a hub without `--revoked-tokens` — is
+ *   live until restart, and the answer says so, rather than pretending.
  * - **A corrupt registry is never overwritten.** Every route reads `devices.json` first and reports
  *   `registry_unreadable` instead of replacing a file it could not parse — losing the record of
  *   which devices exist is worse than a 500 on one route.
@@ -361,6 +362,13 @@ function readRegistry(path: string | undefined): RegistryRead {
         error: `the device registry ${path} contains an entry without a string "jti" and "device"`,
       };
     }
+    // `"true"` or `1` must not read as "not revoked": that would let the device back in.
+    if (record.revoked !== undefined && typeof record.revoked !== "boolean") {
+      return {
+        records: [],
+        error: `the device registry ${path} contains an entry whose "revoked" is not true or false`,
+      };
+    }
     records.push({
       jti: record.jti,
       device: record.device,
@@ -373,6 +381,13 @@ function readRegistry(path: string | undefined): RegistryRead {
     });
   }
   return { records };
+}
+
+/** The ids the registry records as revoked — what a starting hub has to refuse (K15a). */
+export function revokedDevices(path: string | undefined): { ids: string[]; error?: string } {
+  const { records, error } = readRegistry(path);
+  const ids = records.filter((record) => record.revoked).map((record) => record.jti);
+  return error === undefined ? { ids } : { ids, error };
 }
 
 /** Writes the registry atomically; a write failure is reported, never swallowed. */
@@ -439,7 +454,9 @@ function revocationNote(durable: boolean, known: boolean, error: string | undefi
       ? "live only for this process"
       : "live only for this process — the revocation list could not be written";
   }
-  return error === undefined ? "live only (no revocation file configured)" : "live only — the revocation list could not be written";
+  return error === undefined
+    ? "live only for this process — the device registry could not be updated"
+    : "live only for this process — neither the revocation list nor the device registry could be written";
 }
 
 /** What the body-dependent half of the admin surface needs after the gate let the request through. */
@@ -636,14 +653,14 @@ export function handleAdmin(request: ServerRequest, context: HandlerContext): Se
     if (registry.error !== undefined) {
       return refusal(context, 500, "registry_unreadable", registry.error);
     }
-    // "Currently revoked" is the live set, not the flag on disk: after a restart without a
-    // `--revoked-tokens` file the record may still say `revoked: false` while the process holds a
-    // revocation from earlier, or the reverse after a hand-edited registry.
+    // "Currently revoked" is the live set the verifier asks, never the flag on disk: the start put
+    // every recorded revocation into it, so a flag that is not in there was edited behind this
+    // process — showing it would call a token revoked that still works.
     const revoked = context.revokedTokens;
     return json(context, 200, {
       devices: registry.records.map((record) => ({
         ...record,
-        revoked: record.revoked || revoked?.has(record.jti) === true,
+        revoked: revoked?.has(record.jti) === true,
       })),
       tokenIssuing: context.tokenIssuer !== undefined,
       revocationDurable: context.revocationPath !== undefined,
@@ -756,21 +773,25 @@ export function handleAdmin(request: ServerRequest, context: HandlerContext): Se
     const registry = readRegistry(context.devicesPath);
     const known = registry.records.some((record) => record.jti === jti);
     let registryError = registry.error;
+    let recorded = false;
     if (registryError === undefined && known) {
       try {
         writeRegistry(
           context.devicesPath,
           registry.records.map((record) => (record.jti === jti ? { ...record, revoked: true } : record)),
         );
+        recorded = true;
       } catch (error) {
         registryError = `the device registry ${context.devicesPath ?? "devices.json"} could not be updated: ${errorText(error)}`;
       }
     }
-    const note = revocationNote(revocation.durable, known, revocation.error);
+    // Either file brings the revocation back after a restart.
+    const durable = revocation.durable || recorded;
+    const note = revocationNote(durable, known, revocation.error);
     return json(context, 200, {
       revoked: jti,
       known,
-      durable: revocation.durable,
+      durable,
       ...(note === undefined ? {} : { note }),
       ...(registryError === undefined ? {} : { registryError }),
       ...(revocation.error === undefined ? {} : { revocationError: revocation.error }),

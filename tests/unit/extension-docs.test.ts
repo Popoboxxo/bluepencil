@@ -132,7 +132,8 @@ describe("docs.release_checklist (AC-B50, AC-B59)", () => {
     const text = releasing();
     expect(text).toMatch(/hub origin/i);
     expect(text).toMatch(/toolbar/i);
-    expect(text).toMatch(/Alt\+Shift\+B/);
+    expect(text).toMatch(/keyboard shortcut/i);
+    expect(text).toContain("chrome://extensions/shortcuts");
   });
 });
 

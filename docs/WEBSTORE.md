@@ -77,7 +77,7 @@ the settings are not written.
 
 **What is injected, and when.** The manifest declares no `content_scripts` and no
 `web_accessible_resources`; the overlay is injected on demand through `chrome.scripting` after an
-explicit gesture — the toolbar click or Alt+Shift+B — or a mount request from the page of a tab the
+explicit gesture — the toolbar click or the keyboard shortcut — or a mount request from the page of a tab the
 extension can already access. Two packaged files are injected as files (the isolated-world bridge and
 the MAIN-world bootstrap) and the element is mounted in the page's own world. There is no persistent content-script registration to survive a navigation, and no string
 evaluation.
@@ -105,7 +105,7 @@ test.
 - The hub origin's optional grant already covers the URL of every tab that matters; nothing reads a
   tab URL outside it.
 
-It is not needed by mounting or by the on/off message either: the toolbar button and Alt+Shift+B go
+It is not needed by mounting or by the on/off message either: the toolbar button and the keyboard shortcut go
 through the worker, and the options page never touches `chrome.tabs`. `npm run smoke:webstore` fails if `tabs` comes back,
 and `sw.ts` records the reasoning next to the `chrome.tabs` declaration, so the decision is visible
 where a future reader would look.
@@ -179,7 +179,7 @@ direction (the FAQ treats a dashboard/policy/behaviour mismatch as a violation):
 Bluepencil adds a review layer to a web page so that a reviewer can point at any element and leave a
 note about its content or its appearance.
 
-When you click the toolbar button (or press Alt+Shift+B) on a page, the extension injects an
+When you click the toolbar button (or press its keyboard shortcut) on a page, the extension injects an
 annotation overlay into that page only. You click an element and type a note; the note is anchored to
 that element and kept in your browser profile, separately per site, so a set of notes can later be exported as Markdown or
 JSON and handed to a developer or an AI agent to work off.
@@ -207,7 +207,7 @@ Two files and one function are injected, all into the active tab only:
 3. a function that hands the layer the user's settings.
 
 chrome.scripting is also what switches a mounted overlay off and on again on the same tab, when the
-page asks for it. The overlay is injected only after the toolbar button, the Alt+Shift+B keyboard
+page asks for it. The overlay is injected only after the toolbar button, the keyboard
 shortcut, or a mount request from the page of a tab the extension can already access. No other tab and
 no other page is touched.
 ```
@@ -231,7 +231,7 @@ store to a hub URL they supply themselves. There is no server, no account and no
 
 ```
 activeTab is the extension's core privacy property. The annotation overlay is injected only into the
-tab the user invoked it on: after a toolbar click, the Alt+Shift+B keyboard shortcut, or a mount
+tab the user invoked it on: after a toolbar click, the keyboard shortcut, or a mount
 request from the page of a tab the extension can already access. The grant expires when the user
 navigates away.
 
@@ -257,7 +257,7 @@ requested at install. The browser asks for a hub's origin the first time the use
 endpoint in the options page, inside the click that pressed Save; the grant is per origin and is
 remembered. The grant alone never puts the extension on a page.
 
-Injection runs through chrome.scripting on demand — only after the toolbar button, Alt+Shift+B, or a
+Injection runs through chrome.scripting on demand — only after the toolbar button, the keyboard shortcut, or a
 mount request from the page of a tab the extension can already access, and only into that tab. Two
 packaged files are injected (a bridge in the isolated world and the bootstrap in the page's own
 world); no code is fetched or evaluated at runtime. The overlay does not survive a navigation.
@@ -335,7 +335,7 @@ Annotate and review any page: design and text notes, stored per site and shared 
 **Detailed description:**
 
 ```
-Bluepencil turns any web page into a review surface. Click the toolbar button (or press Alt+Shift+B),
+Bluepencil turns any web page into a review surface. Click the toolbar button (or press its keyboard shortcut),
 click the element you want to talk about, and leave a note — about the wording, or about how it looks.
 The note is anchored to that element, so it survives a later edit elsewhere on the page.
 

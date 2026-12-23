@@ -167,12 +167,16 @@ It shares one JavaScript world with the layer, so the extension cannot tell them
 credential. Treat note text that an agent reads from a hub as untrusted input.
 
 Notes without an origin (written by an agent, the CLI or an import without one) belong to no site and are
-not shown in the overlay. Notes taken through the viewer proxy carry the viewer's origin.
+not shown in the overlay. Notes taken through the [viewer](VIEWER.md#where-a-note-is-filed) carry the
+origin of the viewed page since 0.18.1, so they appear on the real page as well. A page opened in the
+viewer can write such a note itself, under any origin: only what comes in through this relay is bound to a
+site.
 
 **Do not activate the extension on viewer pages (`/view`) with targets you do not trust.** The viewer
 serves all proxied pages from its own origin and their JavaScript runs there, so for the relay they are
-one site. With the extension in hub mode on such a page, a hostile target can read and change the notes of
-the other proxied targets. The viewer injects its own layer; the extension is not needed there.
+one site, the viewer's. With the extension in hub mode on such a page, a hostile target can read and
+change the notes stored under the viewer's origin: those from before 0.18.1 and those the extension took
+there. The viewer injects its own layer; the extension is not needed there.
 
 Only `accept` and `content-type` are forwarded. A request that arrives with any other header —
 `authorization` and `x-bluepencil-auth` included — is refused with `disallowed_header` rather than
@@ -238,8 +242,9 @@ expired"*, or plainly that the expiry could not be read. That line is a warning,
 the hub decides whether a token is good.
 
 Mint with a narrower `--scope read` for a device that should only look, and `--ttl <seconds>` for a
-shorter life than the default day. To cut a device off, put the id that `bluepencil token` printed
-into the hub's `--revoked-tokens` file and restart it. The hub answers
+shorter life than the default day. A hub with the admin surface (`--admin-secret`) revokes a device
+live. Without it, to cut a device off, put the id that `bluepencil token` printed into the hub's
+`--revoked-tokens` file and restart it. The hub answers
 `401 token_revoked` — which means *do not mint a new one* — as opposed to `401 token_expired`, which
 means replace it, and `403 insufficient_scope` for a valid token that may not do what was asked.
 
@@ -254,8 +259,12 @@ notes without a session, as before.
 
 ### Switching the layer on and off
 
-The toolbar button and the Alt+Shift+B keyboard shortcut **mount** the layer on the tab you are
-looking at; they do not switch it off again. The options page no longer carries *Turn on here* /
+The toolbar button and the keyboard shortcut **mount** the layer on the tab you are looking at; they do
+not switch it off again. The extension suggests Alt+Shift+U. Chrome leaves a suggested key unassigned
+when the browser or another extension already uses it, and it says nothing about that, so the options page
+shows the shortcut that is really assigned. Set or change it at `chrome://extensions/shortcuts`. (Up to
+0.18.0 the suggestion was a key that Chrome itself uses on Windows and Linux, so it was never assigned
+there.) The options page no longer carries *Turn on here* /
 *Turn off here* buttons; it links the **review page** instead. Switching a mounted layer off and on is
 done by the page over the bridge. Switching off sets the element's `enabled` attribute rather than
 removing it, so your open notes survive and the layer can be brought back without a second injection
@@ -274,8 +283,8 @@ tick is still resolving, so awaiting it there deadlocks into a timeout even thou
 
 Both credential phases of [#36](https://github.com/Popoboxxo/bluepencil/issues/36) are in this
 release. What is deliberately *not* here: there is no token refresh (an expired token is replaced by
-hand) and the revocation list is read when the hub starts, so revoking a device means restarting
-it. See *Known gaps* in [CHANGELOG.md](../CHANGELOG.md) for the current list.
+hand), and without the admin surface the revocation list is only read when the hub starts, so
+revoking a device there means restarting it. See *Known gaps* in [CHANGELOG.md](../CHANGELOG.md) for the current list.
 
 ### Page-side storage relay
 
@@ -321,7 +330,7 @@ options page asks for a hub's origin the first time an HTTP endpoint is saved, i
 pressed Save, because `chrome.permissions.request` only answers while the user gesture is live. The
 grant is per origin (`scheme://host/*`; Chrome patterns have no port), a second hub asks for its own
 origin, and a granted origin is not prompted again. Injection itself is on demand under `activeTab`:
-the overlay enters a page only after an explicit gesture (toolbar click or Alt+Shift+B), or a mount
+the overlay enters a page only after an explicit gesture (toolbar click or keyboard shortcut), or a mount
 request from the page of a tab the extension can already access.
 
 The overlay does **not** survive a navigation in this release: a fresh document has no
@@ -338,7 +347,8 @@ three steps are manual and every release depends on them:
   asks for that origin and accepts the save.
 - **RC-2 — toolbar mount on a real profile page.** Click the toolbar button on an ordinary page and
   confirm the overlay mounts.
-- **RC-3 — Alt+Shift+B.** On a freshly reloaded page, press the shortcut and confirm the overlay mounts.
+- **RC-3 — keyboard shortcut.** Compare the shortcut on the options page with `chrome://extensions/shortcuts`,
+  then press it on a freshly reloaded page and confirm the overlay mounts.
 
 The `release` job is bound to the protected GitHub `release` environment; that environment is
 approved only after RC-1…RC-3 are confirmed, and the approval confirms the steps rather than proving
@@ -366,7 +376,7 @@ is a confidentiality regression if you downgrade.
   worker-only; a page that still sets one of them gets an `issues` entry pointing at the extension
   instead of a silently unauthenticated request.
 - **The options buttons are gone.** *Turn on here* / *Turn off here* no longer exist; use the toolbar
-  button or Alt+Shift+B, and open the review page from the options page.
+  button or the keyboard shortcut, and open the review page from the options page.
 - **The route the extension writes is path-only.** The hand-off writes `route="url"`, so a note
   stores `location.pathname` and never the query; the extension offers no query opt-in in 0.12.0
   and never writes `url-with-query`.

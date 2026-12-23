@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Bluepencil Review Layer",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "Annotate and review any page: design and text notes, stored per site and shared across its tabs.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -30,7 +30,7 @@
   "commands": {
     "toggle-bluepencil": {
       "suggested_key": {
-        "default": "Alt+Shift+B"
+        "default": "Alt+Shift+U"
       },
       "description": "Annotate this page with Bluepencil"
     }

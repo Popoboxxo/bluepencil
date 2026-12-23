@@ -56,6 +56,7 @@ import {
 import { verifyOperatorSecret, verifyOidcAdmin } from "./admin";
 import { bookmarkletSnippet, bookmarkletTextArtifact } from "./viewer-bookmarklet";
 import { renderViewerHtml } from "./viewer-html";
+import { VIEWER_TARGET_HEADER, viewerTargetValue } from "./viewer-target";
 
 /** The length of a viewer session token in bytes (hex-doubled on the wire). */
 const SESSION_BYTES = 24;
@@ -432,6 +433,8 @@ export interface ViewDocumentInput {
   environment: string;
   /** UI language of the layer. */
   language?: string;
+  /** `<origin><path>` of the proxied page; the layer sends it so its notes are filed there. */
+  target?: string;
 }
 
 /** A `<meta http-equiv="content-security-policy">` element, whatever the quoting style. */
@@ -447,18 +450,21 @@ function attribute(value: string): string {
 /**
  * Inserts `<base>`, the element and the loader into a fetched document.
  *
- * Three properties are load-bearing and each is a measured failure mode:
+ * Four properties are load-bearing and each is a measured failure mode:
  * 1. the CSP `<meta>` policies are **removed** (a page-served policy blocks the loader and the writes);
  * 2. `<base href>` is inserted so relative assets keep resolving against the target, not the hub;
  * 3. the element `endpoint` and the script `src` are **absolute** — with a `<base>` in the document a
- *    relative endpoint would resolve against the target site and every write would 404.
+ *    relative endpoint would resolve against the target site and every write would 404;
+ * 4. the element's `headers` name the **target page**: on this origin `location` is the viewer's, so
+ *    without them every note would be filed under the viewer (`server/viewer-target.ts`).
  */
 export function buildViewDocument(input: ViewDocumentInput): string {
   const withoutCsp = input.html.replace(META_CSP, "").replace(META_CSP_REVERSED, "");
   const injection = [
     `<base href=${attribute(input.baseHref)}>`,
     `<bluepencil-notes endpoint=${attribute(input.endpoint)} environment=${attribute(input.environment)}` +
-      `${input.language === undefined ? "" : ` language=${attribute(input.language)}`} enabled="true"></bluepencil-notes>`,
+      `${input.language === undefined ? "" : ` language=${attribute(input.language)}`}` +
+      `${input.target === undefined ? "" : ` headers=${attribute(JSON.stringify({ [VIEWER_TARGET_HEADER]: input.target }))}`} enabled="true"></bluepencil-notes>`,
     `<script type="module" src=${attribute(input.elementSrc)}></script>`,
   ].join("\n");
 
@@ -1336,6 +1342,8 @@ async function proxyTarget(
       elementSrc: `${origin}${context.base.replace(/\/+$/, "")}/viewer/assets/bluepencil.element.min.js`,
       environment: context.environment,
       language: "de",
+      // The final hop, not the requested URL: it is the page the reviewer actually sees.
+      target: viewerTargetValue(current),
     });
     return {
       status: 200,
