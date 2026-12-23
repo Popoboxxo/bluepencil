@@ -14,7 +14,7 @@ shared by UI, CLI, hub and MCP.
 
 | Section | What you find |
 |---|---|
-| [Status](#status) | What `0.17.7` contains — and what it honestly does not |
+| [Status](#status) | What `0.18.0` contains — and what it honestly does not |
 | [Which way do I need?](#which-way-do-i-need) | **Start here:** one row per usage mode × what it requires |
 | [Why the name](#why-the-name) | Where the metaphor comes from |
 | [Quick start](#quick-start) | Build, artifact table, one `init()` call, the runtime handle |
@@ -36,7 +36,9 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.17.7`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+**`0.18.0`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.18.0 limits what the extension passes on to a hub: only the notes of the site you are on, and no
+deletes. A page's hub access ends for certain when you reload or close it or select another storage mode.
 0.17.7 prepares the extension for the Chrome Web Store (icons, listing copy that matches per-site
 storage). 0.17.5 and 0.17.6 were internal refactors.
 0.17.4 fixes two operator-facing defects: the viewer page now puts the live session token into the

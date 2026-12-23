@@ -72,12 +72,19 @@ them: uninstalling the extension removes them, and the notes panel lets you remo
 If you choose "in the page (per site)", notes are kept in that site's own browser storage instead,
 where the site's scripts can read them and uninstalling the extension does not remove them. In the
 default mode, too, scripts on a page where you have activated Bluepencil can access (read, change or
-delete) the notes stored for that site, but never those stored for another site. While the hub mode
-is selected, scripts on a page where you have activated Bluepencil can use that hub connection to
-read and change notes on the hub, including notes for other sites; they cannot see your credential.
-Switching to another storage mode stops this, but keeps the saved URL and credential. If you use the
-hub mode, the notes also live in the hub's
-own store, on a machine you control, for as long as you keep them there.
+delete) the notes stored for that site, but never those stored for another site.
+
+While the hub mode is selected, scripts on a page where you have activated Bluepencil can use that hub
+connection for the notes of **that page's own site**: read them, add new ones, change them and answer
+them. They cannot reach notes of other sites or notes without a site, cannot delete notes, and cannot
+see your credential. This access ends for certain when you close or reload the page, or when you select
+another storage mode; the saved URL and credential are kept. It also ends when the overlay on that page is
+switched off or removed, but a malicious script on that page may prevent this. The toolbar button and the
+keyboard shortcut only switch the overlay on; it is the page that can switch it off. Pages opened through
+a hub's viewer all count as one site, so a script on one of them can reach the notes of the others.
+Bluepencil cannot tell the overlay's own requests from those of another script on the same page.
+If you use the hub mode, the notes also live in the hub's own store, on a machine you control, for as
+long as you keep them there. Notes on a hub are deleted on the hub, not from the page overlay.
 
 ## Your choices
 

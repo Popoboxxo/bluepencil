@@ -466,3 +466,33 @@ requires-trace-from: []
 The launcher speaks the same two languages as the admin page: every string on the launcher page — field label, submit button, help text and the message shown after a refused attempt — comes from the existing admin translation table (server/admin-i18n.ts) with en and de chosen by Accept-Language exactly as on {base}/admin, and the page declares the matching lang
 
 *Acceptance criteria:* `Accept-Language: de` renders German text with `lang="de"`, `en` renders English; a refused POST re-renders in the same language; both variants are complete — no untranslated string and no raw key on the page
+
+## FR-6.31 The extension's hub relay is bound to the site of the sending page: the service worker r…
+
+```attr
+prio: P0
+origin: N
+milestone: "M5"
+status: approved
+version: 1
+requires-trace-from: []
+```
+
+The extension's hub relay is bound to the site of the sending page: the service worker relays only the layer's own four requests (GET /notes, POST /notes, PATCH /notes/{id}, POST /notes/{id}/messages) and refuses every other route, deletes included; it takes the site from the sender the browser reports, never from the message; lists contain that site's notes only, creates are stored under it, and a change by id happens only after the note was found to belong to it; a page without an http(s) origin gets no access. Scripts of the same site are not distinguishable from the layer; that residual risk is documented
+
+*Acceptance criteria:* With a running hub holding notes of two sites, a script on one of them cannot read, forge, change or delete a note of the other, not with a forged `origin` and not with a known id; `/bundle`, `/sessions`, `/journal`, `/mcp` and `/notes/bulk-delete` are refused without a request to the hub; a foreign and an unknown id get the same answer; the layer offers no delete button in hub mode
+
+## FR-6.32 Hub access of a page ends without a reload when the overlay does: the relay closes when…
+
+```attr
+prio: P0
+origin: N
+milestone: "M5"
+status: approved
+version: 1
+requires-trace-from: []
+```
+
+Hub access of a page ends without a reload when the overlay does: the relay closes when any layer on the page is switched off (attribute or API) or removed, also before its first request; a switch-off through the extension closes it in the isolated world, independent of the DOM; only a toolbar click or the keyboard shortcut opens it again — no page message does. Certain ends are a reload, closing the page and another storage mode; a hostile script on the page may keep up the appearance of an enabled layer, and that residual risk is documented
+
+*Acceptance criteria:* After `enabled="false"`, `blueprint.disable()` or removing the element a relay request is answered `relay_closed`, also with a second enabled element on the page and after a page script switched the layer on again; after a `toggle` with `enabled: false` also on a page that ignores the attribute change; after a toolbar click with the layer on it works

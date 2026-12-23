@@ -13,8 +13,9 @@
  *
  *   - **Target:** only the configured endpoint's origin *and* base path. `{base}/admin` is denied
  *     explicitly (defence in depth — the admin credential header is not on the allowlist anyway).
- *   - **Methods:** `GET`, `POST`, `PATCH`. The adapter never sends `DELETE` (`remove()` uses
- *     `POST /notes/bulk-delete`), so the relay does not offer it.
+ *   - **Routes:** exactly the four requests the layer needs ({@link HubRoute}). Everything else below
+ *     the base — `bulk-delete`, `/bundle`, `/sessions`, `/journal`, `/mcp`, the probes — is refused.
+ *   - **Methods:** `GET`, `POST`, `PATCH`, each only on its own route.
  *   - **Headers:** `accept` and `content-type`, and nothing else. The two credential headers are
  *     **not** forwarded: the page never holds a credential (SEC-14), so `authorization` and
  *     `x-bluepencil-auth` are refused as `disallowed_header` (AC-B14). The worker attaches the one
@@ -26,6 +27,9 @@
  *     target cannot be checked before it is contacted. The caller is told to save the final URL.
  *   - **Budgets:** 30 s, 1 MiB request, 8 MiB response. A non-2xx status is a normal answer, not a
  *     transport error — the adapter turns it into an `HttpAdapterError` with the real status.
+ *
+ * Which *site* a request may read or change is the second half of the boundary and lives in
+ * `hub-site.ts`; it calls this module for the validation and for every single request.
  *
  * The module is free of DOM and `chrome.*` so every rule above is unit-testable (the pattern is
  * `connection.ts` / `handoff.ts`). Nothing about the note content is inspected here: it is bytes and
@@ -60,6 +64,30 @@ export type HubFetchMethod = (typeof HUB_FETCH_METHODS)[number];
  */
 export const HUB_FETCH_HEADERS = ["accept", "content-type"] as const;
 
+/** The requests the layer's HTTP adapter makes, and the only ones the relay performs. */
+export type HubRoute =
+  | { kind: "list"; query: URLSearchParams }
+  | { kind: "create" }
+  | { kind: "update"; id: string }
+  | { kind: "message"; id: string };
+
+/** The list filters `src/adapters/http.ts` sends (`toQuery`). */
+const LIST_FILTERS: ReadonlySet<string> = new Set([
+  "route",
+  "origin",
+  "intent",
+  "type",
+  "session",
+  "source",
+  "environment",
+  "includeDone",
+  "since",
+  "status",
+]);
+
+/** A note id as one literal path segment. Percent-encoding is refused before this is asked. */
+const NOTE_ID = /^[A-Za-z0-9._~:@+-]+$/;
+
 /** One header value may not exceed this; a header blob is not a payload channel. */
 const MAX_HEADER_VALUE_BYTES = 4 * 1024;
 /** A request with more headers than this is refused rather than truncated. */
@@ -70,6 +98,9 @@ export type HubFetchErrorCode =
   | "disallowed_method"
   | "disallowed_header"
   | "invalid_request"
+  | "origin_unavailable"
+  | "origin_mismatch"
+  | "relay_closed"
   | "permission_missing"
   | "payload_too_large"
   | "timeout"
@@ -101,7 +132,7 @@ export interface HubFetchSuccess {
 export type HubFetchReply = HubFetchSuccess | { ok: false; error: HubFetchError };
 
 export type HubFetchValidation =
-  | { ok: true; request: HubFetchRequest }
+  | { ok: true; request: HubFetchRequest; route: HubRoute; base: string }
   | { ok: false; error: HubFetchError };
 
 export interface HubFetchPolicy {
@@ -166,7 +197,7 @@ export function refuse(code: HubFetchErrorCode, message: string): HubFetchReply 
   return fail(code, message);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -247,6 +278,43 @@ function checkTarget(rawUrl: string, base: URL): string | null {
 }
 
 /**
+ * Match method and path (below the base) against the route table, or `null` when it is not in it.
+ *
+ * The match is exact: no trailing slash, no empty segment, no query outside the list. The hub is more
+ * lenient (it drops empty segments), so a tolerant match here would let the two disagree on a route.
+ */
+function matchRoute(method: string, path: string, query: URLSearchParams): HubRoute | null {
+  if (path === "/notes" && method === "GET") {
+    return [...query.keys()].every((name) => LIST_FILTERS.has(name)) ? { kind: "list", query } : null;
+  }
+  if ([...query.keys()].length > 0) return null;
+  if (path === "/notes") return method === "POST" ? { kind: "create" } : null;
+
+  const [, notes, id, messages, ...rest] = path.split("/");
+  if (notes !== "notes" || id === undefined || rest.length > 0) return null;
+  // `bulk-delete` sits where a note id would: it must not be addressable as one.
+  if (!NOTE_ID.test(id) || id === "bulk-delete") return null;
+  if (messages === undefined) return method === "PATCH" ? { kind: "update", id } : null;
+  return messages === "messages" && method === "POST" ? { kind: "message", id } : null;
+}
+
+/** The outgoing URL of a route, built here so the page's own string is never sent. */
+export function hubRouteUrl(base: string, route: HubRoute): string {
+  switch (route.kind) {
+    case "list": {
+      const query = route.query.toString();
+      return `${base}/notes${query === "" ? "" : `?${query}`}`;
+    }
+    case "create":
+      return `${base}/notes`;
+    case "update":
+      return `${base}/notes/${route.id}`;
+    case "message":
+      return `${base}/notes/${route.id}/messages`;
+  }
+}
+
+/**
  * Validate an untrusted request envelope from the bridge.
  *
  * Pure: no network, no globals, no clock. Every rejection is a named code, so a page (or the smoke
@@ -276,6 +344,12 @@ export function validateHubRequest(raw: unknown, policy: HubFetchPolicy): HubFet
   const targetError = checkTarget(rawUrl, base);
   if (targetError !== null) {
     return fail("disallowed_target", targetError);
+  }
+  const target = new URL(rawUrl);
+  const basePath = basePathOf(base);
+  const route = matchRoute(method, target.pathname.slice(basePath.length), target.searchParams);
+  if (route === null) {
+    return fail("disallowed_target", "the relay does not offer this hub route to pages");
   }
 
   const rawHeaders = raw.headers;
@@ -331,9 +405,11 @@ export function validateHubRequest(raw: unknown, policy: HubFetchPolicy): HubFet
 
   return {
     ok: true,
+    route,
+    base: `${base.origin}${basePath}`,
     request: {
       method: method as HubFetchMethod,
-      url: rawUrl,
+      url: hubRouteUrl(`${base.origin}${basePath}`, route),
       headers,
       ...(typeof rawBody === "string" ? { body: rawBody } : {}),
     },

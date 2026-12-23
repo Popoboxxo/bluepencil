@@ -192,6 +192,16 @@ async function startHost() {
       res.end(HOST_HTML);
       return;
     }
+    // An opaque document: `sandbox` without `allow-same-origin` keeps the http URL, but the origin is
+    // "null". The hub relay has no site to bind such a page to.
+    if (url.startsWith("/opaque")) {
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "sandbox allow-scripts",
+      });
+      res.end(HUB_HTML);
+      return;
+    }
     // The legacy hub fixture drops the CSP meta so the layer may fetch the hub cross-origin (HUB_HTML).
     if (url.startsWith("/hub")) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -1078,6 +1088,39 @@ async function pageStorage(browser, payload) {
       );
     });
   })()`);
+}
+
+/** A plain page of another site: `localhost` is a different origin than the fixture's `127.0.0.1`. */
+async function openOtherSiteTab(browser, path) {
+  await attachToWorker(browser);
+  await browser.evaluate(
+    `chrome.tabs.create({ url: 'http://localhost:${HOST_PORT}${path}', active: true }).then(() => true)`,
+  );
+  await attachToHostPath(browser, path);
+}
+
+/**
+ * Fire the worker's own toolbar handler for the active tab. Not a real click (that needs a human or an
+ * X server), but the registered listener itself, so the gesture-only path is what runs.
+ */
+async function clickToolbar(browser) {
+  await attachToWorker(browser);
+  const fired = await browser.evaluate(`(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (typeof chrome.action.onClicked.dispatch !== 'function') return false;
+    chrome.action.onClicked.dispatch(tab);
+    return true;
+  })()`);
+  await new Promise((done) => setTimeout(done, 1000));
+  return fired;
+}
+
+/** Post one control message (`toggle`, `request-mount`) the way any page script can. */
+async function pageControl(browser, message) {
+  await browser.evaluate(
+    `window.postMessage(${JSON.stringify({ source: "bluepencil-page", ...message })}, window.location.origin)`,
+  );
+  await new Promise((done) => setTimeout(done, 800));
 }
 
 /**
@@ -2169,12 +2212,265 @@ async function caseRelayRejectsForeignOrigin(browser) {
 
     // The positive control: the same channel *does* answer a request the worker allows, so the four
     // refusals above cannot be explained by "the relay is deaf".
-    const allowedReply = await pageRelay(browser, { url: `${hub.base}/health`, method: "GET" });
+    const allowedReply = await pageRelay(browser, { url: `${hub.base}/notes`, method: "GET" });
     ok("the relay answers an allowlisted request", allowedReply?.ok === true,
       JSON.stringify(allowedReply));
   } finally {
     if (hub !== undefined) await hub.stop();
     await foreign.stop();
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * Case 1c — a hostile script on an activated page (docs/specs/extension-relay-origin-binding.md).
+ *
+ * The hub holds notes of the fixture's site, of another site and of no site. Every attack goes through
+ * the channel a page script really has, and what counts is the hub's store read from Node afterwards.
+ */
+async function caseRelayHostilePage(browser) {
+  const dir = await mkdtemp(join(tmpdir(), "bp-ext-hub-"));
+  const own = `http://127.0.0.1:${HOST_PORT}`;
+  const foreign = "https://other-site.example";
+  let hub;
+  try {
+    hub = await startHub(dir);
+    const post = async (path, body) => {
+      const response = await fetch(`${hub.base}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return response.json();
+    };
+    const seed = async (body, origin) =>
+      (await post("/notes", { type: "text", body, anchor: { selector: "#target", route: "/hub-csp" }, origin })).note.id;
+    const ownId = await seed("own note", own);
+    const foreignId = await seed("foreign secret", foreign);
+    const looseId = await seed("unassigned secret", null);
+    const store = async () => (await (await fetch(`${hub.base}/notes`)).json()).notes;
+    const attack = (method, path, body) =>
+      pageRelay(browser, {
+        url: `${hub.base}${path}`,
+        method,
+        headers: { "content-type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const refused = (reply, code) => reply?.ok === false && reply?.error?.code === code;
+    const short = (reply) => JSON.stringify(reply).slice(0, 200);
+
+    await writeExtensionSettings(browser, { store: "http", endpoint: hub.base });
+    await openHostTab(browser, "/hub-csp?hostile");
+    await attachToWorker(browser);
+    await mountViaWorker(browser);
+    await browser.attachToPageWhere((t) => t.url.endsWith("/hub-csp?hostile"));
+    await waitForLayer(browser);
+    const loaded = await poll(browser,
+      `document.querySelector('bluepencil-notes').blueprint.store.notes().length > 0`, 8000);
+    const inLayer = await notesInStore(browser);
+    ok("hub mode shows the layer this site's notes only",
+      loaded && inLayer.length === 1 && inLayer[0].id === ownId, JSON.stringify(inLayer.map((n) => n.body)));
+
+    // The own site keeps working through the very same channel.
+    const list = await attack("GET", "/notes");
+    const listed = JSON.parse(list?.body ?? "{}");
+    ok("a page script reads its own site's notes and nothing else",
+      list?.ok === true && listed.notes?.length === 1 && listed.notes[0].id === ownId
+        && Object.keys(listed).join() === "notes", short(list));
+    const patched = await attack("PATCH", `/notes/${ownId}`, { status: "done" });
+    ok("a note of the own site can be changed", patched?.status === 200, short(patched));
+    const replied = await attack("POST", `/notes/${ownId}/messages`,
+      { text: "own reply", author: "page", author_type: "human", kind: "reply" });
+    ok("a note of the own site can be answered", replied?.status === 200, short(replied));
+    const created = await attack("POST", "/notes",
+      { type: "text", body: "created without origin", anchor: { selector: "#target" } });
+    ok("a create without an origin is stored under the page's site",
+      created?.status === 200 && (await store()).find((n) => n.body === "created without origin")?.origin === own,
+      short(created));
+
+    // Everything below must leave the store exactly as it is now.
+    const before = JSON.stringify(await store());
+    for (const origin of [foreign, null]) {
+      const query = `/notes?origin=${origin === null ? "null" : encodeURIComponent(origin)}`;
+      ok(`reading with origin ${origin} is refused`, refused(await attack("GET", query), "origin_mismatch"));
+    }
+    for (const [name, body] of [
+      ["origin", { origin: foreign, anchor: { selector: "#target" } }],
+      ["anchor.origin", { anchor: { selector: "#target", origin: foreign } }],
+    ]) {
+      const reply = await attack("POST", "/notes", { type: "text", body: "forged", ...body });
+      ok(`a create with a forged ${name} is refused`, refused(reply, "origin_mismatch"), short(reply));
+    }
+    const unknown = await attack("PATCH", "/notes/n-does-not-exist", { status: "done" });
+    for (const [name, id] of [["foreign", foreignId], ["unassigned", looseId]]) {
+      const patch = await attack("PATCH", `/notes/${id}`, { status: "done" });
+      ok(`changing a ${name} note by id looks like an unknown id`,
+        patch?.status === 404 && JSON.stringify(patch) === JSON.stringify(unknown), short(patch));
+      const reply = await attack("POST", `/notes/${id}/messages`, { text: "injected", kind: "reply" });
+      ok(`answering a ${name} note by id is refused`, reply?.status === 404, short(reply));
+    }
+    const moved = await attack("PATCH", `/notes/${ownId}`, { anchor: { selector: "#target", origin: foreign } });
+    ok("a note cannot be moved to another site", refused(moved, "origin_mismatch"), short(moved));
+    for (const [method, path, body] of [
+      ["GET", `/notes/${foreignId}`],
+      ["POST", "/notes/bulk-delete", { ids: [foreignId], confirm: true }],
+      ["POST", "/notes/bulk-delete", { ids: [ownId], confirm: true }],
+      ["POST", "/notes/bulk-delete", { filter: { status: "open" }, confirm: true }],
+      ["POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }],
+      ["GET", "/bundle"],
+      ["GET", "/journal"],
+      ["GET", "/sessions"],
+      ["GET", "/config"],
+      ["GET", "/notes/../bundle"],
+      ["GET", "/notes/"],
+    ]) {
+      const reply = await attack(method, path, body);
+      ok(`${method} ${path.replace(foreignId, "{foreign}")} is refused`, refused(reply, "disallowed_target"), short(reply));
+    }
+    ok("none of the attacks changed the hub's store", JSON.stringify(await store()) === before);
+
+    // Delete is not offered where it cannot work.
+    await armMode(browser, "panel");
+    const buttons = JSON.parse(await browser.evaluate(`JSON.stringify(
+      [...document.querySelectorAll('.bp-panel-body [data-bp-action="delete"]')].map((b) => getComputedStyle(b).display))`));
+    ok("the panel shows no delete button in hub mode",
+      buttons.length > 0 && buttons.every((display) => display === "none"), JSON.stringify(buttons));
+
+    // Switched off: access ends, and no page message brings it back.
+    await pageControl(browser, { kind: "toggle", enabled: false });
+    ok("after switching off the relay is closed", refused(await attack("GET", "/notes"), "relay_closed"));
+    await pageControl(browser, { kind: "toggle", enabled: true });
+    ok("a page script cannot reopen it with toggle", refused(await attack("GET", "/notes"), "relay_closed"));
+    await pageControl(browser, { kind: "request-mount", force: true });
+    ok("nor with request-mount", refused(await attack("GET", "/notes"), "relay_closed"));
+
+    const fired = await clickToolbar(browser);
+    await browser.attachToPageWhere((t) => t.url.endsWith("/hub-csp?hostile"));
+    const reopened = await attack("GET", "/notes");
+    ok("the toolbar handler opens it again", fired === true && reopened?.ok === true, `fired=${fired} ${short(reopened)}`);
+    const once = await attack("POST", `/notes/${ownId}/messages`,
+      { text: "only once", author: "page", author_type: "human", kind: "reply" });
+    const copies = (await store()).find((n) => n.id === ownId).messages.filter((m) => m.text === "only once").length;
+    ok("a second activation does not relay a request twice", once?.status === 200 && copies === 1, `copies: ${copies}`);
+
+    // Removed: access ends, and a look-alike element does not help.
+    await browser.evaluate(`document.querySelector('bluepencil-notes').remove()`);
+    ok("after removing the layer the relay is closed", refused(await attack("GET", "/notes"), "relay_closed"));
+    await browser.evaluate(`document.body.append(document.createElement('bluepencil-notes'))`);
+    ok("a look-alike element does not reopen it", refused(await attack("GET", "/notes"), "relay_closed"));
+
+    // A long address is an ordinary page: the 512-character limit is about origins.
+    const openMounted = async (url) => {
+      await openHostTab(browser, url);
+      await attachToWorker(browser);
+      await mountViaWorker(browser);
+      await browser.attachToPageWhere((t) => t.url.endsWith(url));
+      await waitForLayer(browser);
+    };
+    await openMounted(`/hub-csp?long=${"x".repeat(600)}`);
+    const long = await attack("GET", "/notes");
+    ok("a page with an address over 512 characters reaches the hub",
+      long?.ok === true && JSON.parse(long.body).notes.some((n) => n.id === ownId), short(long));
+
+    // A second element that stays on must not keep the relay open for a layer that is off or gone. The
+    // toolbar click arms the gate while only the decoy is there; the real layer comes back afterwards.
+    await openMounted("/hub-csp?decoy");
+    const boundToDecoy = async () => {
+      await browser.evaluate(`(() => {
+        window.__bpReal ??= document.querySelector('bluepencil-notes');
+        document.querySelector('#bp-decoy')?.remove();
+        window.__bpReal.remove();
+        const decoy = document.createElement('bluepencil-notes');
+        decoy.id = 'bp-decoy';
+        decoy.setAttribute('adapter', 'memory');
+        document.body.append(decoy);
+        return true;
+      })()`);
+      await clickToolbar(browser);
+      await browser.attachToPageWhere((t) => t.url.endsWith("/hub-csp?decoy"));
+      const reply = await attack("GET", "/notes");
+      await browser.evaluate(`(() => {
+        window.__bpReal.setAttribute('enabled', 'true');
+        document.body.prepend(window.__bpReal);
+        return document.querySelectorAll('bluepencil-notes').length;
+      })()`);
+      return reply?.ok === true && (await attack("GET", "/notes"))?.ok === true;
+    };
+    for (const [name, end] of [
+      ["switched off", `window.__bpReal.setAttribute('enabled', 'false')`],
+      ["removed", `window.__bpReal.remove()`],
+      ["disabled through its API", `window.__bpReal.blueprint.disable()`],
+    ]) {
+      const open = await boundToDecoy();
+      await browser.evaluate(`(() => { ${end}; return true; })()`);
+      const reply = await attack("GET", "/notes");
+      ok(`with a second element on the page the relay closes when the layer is ${name}`,
+        open && refused(reply, "relay_closed"), `open before: ${open} ${short(reply)}`);
+    }
+
+    // The worker shuts the gate itself: a page whose DOM ignores the switch-off loses access all the same.
+    const opened = await boundToDecoy();
+    await browser.evaluate(`(() => { Element.prototype.setAttribute = () => {}; return true; })()`);
+    await pageControl(browser, { kind: "toggle", enabled: false });
+    const stillOn = await browser.evaluate(
+      `[...document.querySelectorAll('bluepencil-notes')].every((el) => el.getAttribute('enabled') !== 'false')`);
+    const ignored = await attack("GET", "/notes");
+    ok("switching off through the extension closes the relay even if the page ignores it",
+      opened && stillOn === true && refused(ignored, "relay_closed"), `${opened} ${stillOn} ${short(ignored)}`);
+
+    // The same extension on another site: it sees neither site's notes.
+    await openOtherSiteTab(browser, "/hub-csp-other");
+    await mountViaWorker(browser);
+    await attachToHostPath(browser, "/hub-csp-other");
+    await waitForLayer(browser);
+    const other = await attack("GET", "/notes");
+    ok("a page on another site does not see these notes",
+      other?.ok === true && JSON.parse(other.body).notes.length === 0, short(other));
+    const crossPatch = await attack("PATCH", `/notes/${ownId}`, { status: "open" });
+    ok("nor can it change them by id", crossPatch?.status === 404, short(crossPatch));
+
+    // An opaque document (CSP sandbox): http(s) URL, no origin. Nothing may be relayed.
+    await openHostTab(browser, "/opaque");
+    await attachToHostPath(browser, "/opaque");
+    await mountViaWorker(browser);
+    await attachToHostPath(browser, "/opaque");
+    await browser.waitFor(`document.querySelector('bluepencil-notes') !== null`, { timeoutMs: 10000 });
+    // Its replies never arrive (`location.origin` still names the http origin, the document has none), so
+    // the attack is a blind write. The worker records what it saw: without that, "nothing was written"
+    // would also pass if the message had been lost on the way.
+    const worker = await attachToWorker(browser);
+    await browser.evaluate(`(() => {
+      self.__bpSeen = [];
+      chrome.runtime.onMessage.addListener((message, sender) => {
+        if (message?.type === 'bluepencil:fetch' && message.request?.method === 'POST') {
+          self.__bpSeen = [...self.__bpSeen, sender.origin];
+        }
+        return false;
+      });
+      return true;
+    })()`);
+    await attachToHostPath(browser, "/opaque");
+    const beforeOpaque = JSON.stringify(await store());
+    const blind = {
+      source: "bluepencil-page",
+      kind: "fetch",
+      requestId: "blind",
+      request: {
+        method: "POST",
+        url: `${hub.base}/notes`,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ type: "text", body: "from nowhere", anchor: { selector: "#target" } }),
+      },
+    };
+    await browser.evaluate(`window.postMessage(${JSON.stringify(blind)}, '*')`);
+    await new Promise((done) => setTimeout(done, 1500));
+    await attachToWorker(browser, worker);
+    const seen = JSON.parse(await browser.evaluate(`JSON.stringify(self.__bpSeen ?? null)`));
+    ok("a sandboxed page without an origin cannot write",
+      seen?.length === 1 && seen[0] === "null" && JSON.stringify(await store()) === beforeOpaque,
+      `worker saw ${JSON.stringify(seen)}`);
+  } finally {
+    if (hub !== undefined) await hub.stop();
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
@@ -2500,6 +2796,7 @@ async function checkExtended(browser) {
     () => caseHubRoundTrip(browser, { path: "/hub-csp", suffix: " (strict CSP)" }));
   await runCase("worker relay refuses requests outside the configured hub (#116)",
     () => caseRelayRejectsForeignOrigin(browser));
+  await runCase("hub relay against a hostile page script", () => caseRelayHostilePage(browser));
   await runCase("chromeStorage reload persistence", () => caseChromeStorageReload(browser));
   await runCase("same-origin navigation", () => caseNavigationPersistence(browser));
   await runCase("unforced double mount is a no-op", () => caseDoubleMount(browser));

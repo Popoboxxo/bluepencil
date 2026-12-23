@@ -79,9 +79,15 @@ function refusal(raw: unknown, policy: HubFetchPolicy = POLICY) {
  * ---------------------------------------------------------------------------------------------- */
 
 describe("hub relay — target allowlist", () => {
-  it("allows the configured base and the paths below it", () => {
-    for (const url of [`${BASE}`, `${BASE}/notes`, `${BASE}/notes/n-1/messages`, `${BASE}/health`]) {
-      expect(validateHubRequest({ method: "GET", url, headers: {} }, POLICY).ok).toBe(true);
+  it("allows the layer's four routes and builds their URL itself", () => {
+    for (const [method, path, kind] of [
+      ["GET", "/notes?status=open", "list"],
+      ["POST", "/notes", "create"],
+      ["PATCH", "/notes/n-1", "update"],
+      ["POST", "/notes/n-1/messages", "message"],
+    ] as const) {
+      const result = validateHubRequest({ method, url: `${BASE}/x/..${path}`, headers: {} }, POLICY);
+      expect(result).toMatchObject({ ok: true, route: { kind }, request: { url: `${BASE}${path}` } });
     }
   });
 
@@ -189,12 +195,8 @@ describe("hub relay — target allowlist", () => {
  * ---------------------------------------------------------------------------------------------- */
 
 describe("hub relay — method allowlist", () => {
-  it("allows GET, POST and PATCH", () => {
+  it("knows GET, POST and PATCH only", () => {
     expect([...HUB_FETCH_METHODS]).toEqual(["GET", "POST", "PATCH"]);
-    for (const method of HUB_FETCH_METHODS) {
-      const body = method === "GET" ? {} : { body: "{}" };
-      expect(validateHubRequest({ method, url: `${BASE}/notes`, headers: {}, ...body }, POLICY).ok).toBe(true);
-    }
   });
 
   it("rejects DELETE, HEAD, OPTIONS, TRACE and CONNECT", () => {
@@ -427,7 +429,7 @@ describe("hub relay — transport", () => {
       throw new TypeError(`failed: http://127.0.0.1:8787/api/v1/bluepencil/notes?token=${credentialValue} (${credentialValue})`);
     });
     const reply = await runHubRequest(
-      request({ headers: { accept: "application/json" }, url: `${BASE}/notes?token=${credentialValue}` }),
+      request({ headers: { accept: "application/json" }, url: `${BASE}/notes?session=${credentialValue}` }),
       POLICY,
       deps({ fetchImpl }),
     );
