@@ -11,9 +11,11 @@
   service worker for the notes of a configured hub, and renders text. It never reaches the network
   itself.
   `style-src 'unsafe-inline'` covers the single inline <style> block below; scripts stay external
-  and same-origin.
+  and same-origin. `img-src 'self'` is there for the packaged icon (header and favicon) and
+  allows nothing from outside the package.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<link rel="icon" type="image/png" href="icons/icon32.png">
 <style>
   :root {
     color-scheme: light dark;
@@ -36,6 +38,7 @@
     background: Canvas; color: CanvasText;
   }
   h1 { font-size: 1.35rem; margin: 0 0 .25rem; }
+  .brand { display: flex; align-items: center; gap: .6rem; }
   p.lede { margin: 0 0 1rem; color: var(--bp-muted); }
   #review-status { margin: 0 0 1.5rem; font-size: .9rem; color: var(--bp-muted); }
   section.bp-review-group {
@@ -70,7 +73,7 @@
 </head>
 <body>
   <main>
-    <h1 data-i18n="title">All notes</h1>
+    <header class="brand"><img src="icons/icon48.png" alt="" width="32" height="32"><h1 data-i18n="title">All notes</h1></header>
     <p class="lede" data-i18n="lede"></p>
     <div id="list-root"></div>
   </main>

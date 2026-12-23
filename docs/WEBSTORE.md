@@ -11,21 +11,51 @@ form's own (1,000 per field, 2,048 for the privacy-policy URL) and each block st
 
 > **Status: submittable.** The decisions below are taken — host access is **optional** and granted
 > per hub origin, `tabs` is gone, the in-product disclosure is in the options page, and the plain-http
-> hub endpoint is justified rather than a gap. What is left is mechanical: enable Pages once, then
-> fill the form from the blocks below.
+> hub endpoint is justified rather than a gap. The privacy policy is published (see **D5**). What is
+> left is mechanical: fill the form from the blocks below.
 
 ## How to use this page
 
-1. Enable GitHub Pages once: *Settings → Pages → Deploy from a branch*, branch `gh-pages`, folder `/`.
-   `.github/workflows/pages.yml` builds the site and publishes it there; the branch appears with the
-   first run, and the first run needs the workflow on `main`.
-2. `npm run build:ext` and upload `extension/dist` (zipped) as a new item.
-3. Fill in the **Privacy practices** tab from the copy blocks below.
-4. Paste `https://popoboxxo.github.io/bluepencil/privacy/` into the *Privacy policy* field. The
-   *Limited Use* paragraph is on that page, and the README links `docs/PRIVACY.md`, so the statement is
-   one click from the project homepage as well.
-5. `npm run smoke:webstore` — it fails if the copy, the manifest and the shipped code have drifted
+1. `npm run smoke:webstore` — it fails if the copy, the manifest and the shipped code have drifted
    apart.
+2. `npm run build:ext` and upload `extension/dist` (zipped) in the
+   [developer dashboard](https://chrome.google.com/webstore/devconsole) as a new item. The upload
+   creates a **draft**; nothing is submitted or published yet. If the draft already exists, check that
+   its package version is the one you mean to submit.
+3. Fill in every tab as listed in [Dashboard walkthrough](#dashboard-walkthrough) and save the draft.
+4. Only then click *Submit for review*. To publish by hand after the review, untick automatic
+   publishing in the submit dialog.
+
+GitHub Pages is already set up for this repository (source: branch `gh-pages`, folder `/`, published
+by `.github/workflows/pages.yml`). A fork has to enable it once before the privacy-policy URL works.
+
+## Dashboard walkthrough
+
+The tabs in the order the form is filled in. Dashboard labels depend on the dashboard language. Field
+texts live only in the sections linked here.
+
+**Before the first tab (account settings, publisher only):**
+
+- Enable 2-Step Verification on the publisher's Google account.
+- Enter the contact e-mail address under *Account* and confirm it through the verification mail.
+  Nothing can be published before that.
+- If the dashboard asks for an EU trader/non-trader declaration, answer it yourself; this page does
+  not decide it.
+
+| Tab | Field | Source |
+| --- | --- | --- |
+| Package | Version | check only; comes from `extension/manifest.json` |
+| Store listing | Title, short description | come from the manifest; see [Listing copy](#listing-copy) |
+| Store listing | Detailed description | [Listing copy](#listing-copy) |
+| Store listing | Category, language, URLs, mature content | [Other listing fields](#other-listing-fields) |
+| Store listing | Icon, screenshots, promo tile | [Graphic assets](#graphic-assets) |
+| Privacy practices | Single purpose | [Single purpose description](#single-purpose-description) |
+| Privacy practices | `activeTab`, `scripting`, `storage`, host permission | [Permission justifications](#permission-justifications) |
+| Privacy practices | Remote code | [Remote code](#remote-code) |
+| Privacy practices | Data usage and the three certifications | [Data usage](#data-usage) |
+| Privacy practices | Privacy policy URL | [Privacy policy URL](#privacy-policy-url) |
+| Distribution | Payment, visibility, regions | [Distribution](#distribution) |
+| Test instructions | Credentials, instructions | [Test instructions](#test-instructions) |
 
 ## Compliance at a glance
 
@@ -180,8 +210,9 @@ Bluepencil adds a review layer to a web page so that a reviewer can point at any
 note about its content or its appearance.
 
 When you click the toolbar button (or press its keyboard shortcut) on a page, the extension injects an
-annotation overlay into that page only. You click an element and type a note; the note is anchored to
-that element and kept in your browser profile, separately per site, so a set of notes can later be exported as Markdown or
+annotation overlay into that page only. You choose a mode in its bar (Text, Design, Bug or Feature),
+click an element and type a note; for links, buttons and form fields you use Alt+click. The note is
+anchored to that element and kept in your browser profile, separately per site, so a set of notes can later be exported as Markdown or
 JSON and handed to a developer or an AI agent to work off.
 
 That is the extension's entire purpose: taking and organising review notes on a page you are already
@@ -199,15 +230,17 @@ Each block answers: *why this permission and not a narrower one.* Keep the permi
 
 ```
 chrome.scripting injects the extension's annotation overlay into the page the user chose to annotate.
-Two files and one function are injected, all into the active tab only:
+Two files and three small functions are injected, all into that one tab only:
 
 1. the review layer itself, into the page's own JavaScript world (a custom element can only be
    registered there — in an isolated world the customElements registry is null);
 2. a small relay script that carries messages between the page and the extension's service worker;
-3. a function that hands the layer the user's settings.
+3. a function that hands the layer the user's settings;
+4. a function that switches a mounted overlay off and on again, when the page asks for it;
+5. a function that closes the relay's access to the user's hub when the overlay is switched off, and
+   allows it again on the next toolbar click or keyboard shortcut.
 
-chrome.scripting is also what switches a mounted overlay off and on again on the same tab, when the
-page asks for it. The overlay is injected only after the toolbar button, the keyboard
+The overlay is injected only after the toolbar button, the keyboard
 shortcut, or a mount request from the page of a tab the extension can already access. No other tab and
 no other page is touched.
 ```
@@ -337,7 +370,9 @@ Annotate and review any page: design and text notes, stored per site and shared 
 
 ```
 Bluepencil turns any web page into a review surface. Click the toolbar button (or press its keyboard shortcut),
-click the element you want to talk about, and leave a note — about the wording, or about how it looks.
+choose a mode in the bar (Text, Design, Bug or Feature), then click the element you want to talk about
+and leave a note. For links, buttons and form fields use Alt+click; a normal click on them still does
+what the page intends.
 The note is anchored to that element, so it survives a later edit elsewhere on the page.
 
 Notes can be exported as Markdown or JSON and handed to a developer or an AI coding agent, which can
@@ -363,6 +398,55 @@ session label or status. Nothing leaves your machine unless you configure a hub 
 Privacy policy: https://popoboxxo.github.io/bluepencil/privacy/
 ```
 
+## Other listing fields
+
+| Field | Value |
+| --- | --- |
+| Category | *Developer Tools* (suggestion, not a settled decision) |
+| Language | English |
+| Official URL | leave empty |
+| Homepage URL (optional) | `https://github.com/Popoboxxo/bluepencil` |
+| Support URL (optional) | `https://github.com/Popoboxxo/bluepencil/issues` |
+| Mature content | no |
+
+## Graphic assets
+
+| Dashboard field | File | Size (px) |
+| --- | --- | --- |
+| Store icon | `extension/icons/icon128.png` | 128×128 |
+| Screenshot 1 — new note | `docs/images/extension-new-note.png` | 1280×800 |
+| Screenshot 2 — note list | `docs/images/extension-note-list.png` | 1280×800 |
+| Screenshot 3 — overlay with markers | `docs/images/store-screenshot-overlay.png` | 1280×800 |
+| Screenshot 4 — options page | `docs/images/extension-options.png` | 1280×800 |
+| Screenshot 5 — review page | `docs/images/extension-review-list.png` | 1280×800 |
+| Small promo tile | `docs/images/store-promo-440x280.png` | 440×280 |
+| Marquee promo tile (1400×560), video | leave empty (optional) | — |
+
+## Distribution
+
+Not settled; these are suggestions for the publisher to decide:
+
+- Payment: free.
+- Visibility: *Public*, or *Unlisted* for a cautious start.
+- Regions: all.
+
+## Test instructions
+
+Leave user name and password empty. Instructions for the reviewer:
+
+```
+No account or server is needed. The default store keeps notes in the browser profile.
+
+1. Open any http or https page.
+2. Click the Bluepencil toolbar button (Extensions menu) or press Alt+Shift+U.
+3. In the bar at the top of the page choose "Text" or "Design", then click an element. For links, buttons and form fields use Alt+click.
+4. Type a note and press "Save note".
+5. Press "Notes" in the bar to see the list and the Markdown/JSON export.
+6. Open the extension's options page and follow "Open the review page" to see all notes in one list.
+
+The optional hub mode (options page, "Where notes are kept" -> "on a hub") needs a server that the user runs; it is off by default and not needed for the steps above.
+```
+
 ## The *Limited Use* statement
 
 The policy asks for an affirmative statement on a page belonging to the extension ("Limited Use" §6).
@@ -382,7 +466,10 @@ Policy, including the Limited Use requirements.
 - [ ] **D5** Pages serving `https://popoboxxo.github.io/bluepencil/privacy/` (it is, as of 2026-10-02)
 - [ ] `npm run build:ext` and `npm run smoke:ext` green on the exact zip that is uploaded
 - [ ] `npm run smoke:webstore` green (manifest ↔ dashboard copy ↔ shipped code ↔ options page in step)
-- [ ] Store icon (`extension/icons/icon128.png`), screenshots and category filled in the dashboard ("Listing Requirements" §1)
+- [ ] Store icon, screenshots, promo tile ([Graphic assets](#graphic-assets)) and category filled in the dashboard ("Listing Requirements" §1)
+- [ ] Distribution chosen and test instructions filled in
+- [ ] RC-1…RC-3 confirmed on a real Chrome profile (`docs/RELEASING.md`)
+- [ ] All tabs saved in the draft before *Submit for review*
 - [ ] The short-description field matches the manifest's `description` (the block in "Listing copy")
 - [ ] 2-Step Verification enabled on the publisher account ("2-Step Verification" §1)
 - [ ] Contact e-mail address in the developer account is correct and reachable (Best Practices §7)

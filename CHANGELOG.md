@@ -1,3 +1,27 @@
+## [0.19.3] - 2026-12-23
+
+### Added
+
+- **The project icon is part of the product.** The extension's options and review pages show it in
+  their header and as favicon; the hub's admin, viewer, login and launcher pages show it in their
+  heading, admin and viewer as favicon too. The review page's policy now allows images from the
+  extension package (`img-src 'self'`, was `'none'`); no other policy changed.
+- The README shows the icon and screenshots of the extension.
+
+### Fixed
+
+- **The text fields of the options page stay inside their frame.**
+
+### Changed
+
+- The Chrome Web Store copy names the mode that has to be chosen before a click annotates, mentions
+  Alt+click for links, buttons and form fields, and lists the relay gate under `scripting`.
+
+### Known gaps
+
+- The overlay on a page carries no icon: there is no room for it in the element bundle's size budget.
+- The login and launcher pages have no favicon: their policy allows no image.
+
 ## [0.19.2] - 2026-12-23
 
 ### Fixed
