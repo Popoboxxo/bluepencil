@@ -166,7 +166,7 @@ function uniqueEnvironments(notes: readonly Note[]): Environment[] {
 }
 
 /** The single environment of a note set, or `undefined` when it is empty or mixed. */
-function singleEnvironment(notes: readonly Note[]): Environment | undefined {
+export function singleEnvironment(notes: readonly Note[]): Environment | undefined {
   const found = uniqueEnvironments(notes);
   return found.length === 1 ? found[0] : undefined;
 }

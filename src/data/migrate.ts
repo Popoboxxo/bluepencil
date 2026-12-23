@@ -23,6 +23,7 @@ import {
   newId,
   systemClock,
 } from "../core/model";
+import { singleEnvironment } from "./merge";
 import type {
   Anchor,
   Bundle,
@@ -327,14 +328,17 @@ export function migrateBundle(value: unknown): Bundle {
   const doc = runMigrations(source, version, BUNDLE_MIGRATIONS);
   const now = systemClock.now();
 
-  const environment = pickLiteral(doc.environment, ENVIRONMENTS, DEFAULT_ENVIRONMENT);
+  const declared = pickOptionalLiteral(doc.environment, ENVIRONMENTS);
   let notes: Note[] = [];
   if (doc.notes !== undefined && doc.notes !== null) {
     if (!Array.isArray(doc.notes)) throw new BluepencilValidationError(["bundle.notes must be an array"]);
     notes = doc.notes.map((entry, index) =>
-      upgradeNote(entry, { environment, source: "cli:import" }, `bundle.notes[${index}]`),
+      upgradeNote(entry, { environment: declared, source: "cli:import" }, `bundle.notes[${index}]`),
     );
   }
+
+  // A store blob or a bare array has no header: it has the environment of its notes (FR-14.1).
+  const environment = declared ?? singleEnvironment(notes) ?? DEFAULT_ENVIRONMENT;
 
   const bundle: Bundle = {
     kind: BUNDLE_KIND,

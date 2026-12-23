@@ -111,6 +111,14 @@ describe("bluepencil assign-origin", () => {
     });
   });
 
+  it("takes the environment of the notes for a legacy bundle without one", () => {
+    const { schemaVersion: _v, ...old } = note("n-1", null);
+    const path = join(WORK, "legacy-no-environment.json");
+    writeFileSync(path, JSON.stringify({ app: { name: "shop" }, notes: [{ ...old, environment: "live" }] }));
+    expect(run("assign-origin", path, "--origin", A).status).toBe(0);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ environment: "live", notes: [{ environment: "live" }] });
+  });
+
   it.each(["app", "environment", "sessions", "exportedAt", "exportedBy"])(
     "does not take a document with only the bundle key %s for a store",
     (key) => {
