@@ -1,3 +1,22 @@
+## [0.19.2] - 2026-12-23
+
+### Fixed
+
+- **The hub no longer re-tags stored notes.** A `dev` hub on a store file holding `live` notes stamped them
+  `dev` on the next write and on `GET /bundle`. It now refuses to start on such a file (exit 2), and refuses
+  writes and the export (400 `environment_mismatch`) when such a note appears while it runs.
+  `--allow-env-mismatch` still promotes the note a request names, not the notes stored next to it.
+- **A legacy note without an environment gets the hub's**, over HTTP and over the hub's MCP endpoint.
+
+### Upgrading
+
+- A hub started with another `--environment` than its store file's notes no longer starts. Start it with the
+  environment of the notes, or use another store file.
+
+### Known gaps
+
+- Notes that a hub already re-tagged are not restored by this release.
+
 ## [0.19.1] - 2026-12-23
 
 ### Fixed
