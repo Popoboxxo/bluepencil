@@ -397,7 +397,9 @@ The bundled hub (`node dist/server.js`) implements the above
 endpoints **plus**:
 
 * **Environment isolation (NFR-18):** writing a note in another
-  environment returns `400` unless `--allow-env-mismatch` is passed.
+  environment returns `400` unless `--allow-env-mismatch` is passed. Stored
+  notes are never re-tagged: a store file holding notes of another environment
+  refuses the start.
 * **Persistence:** canonical bundle JSON on disk (atomic write: temp
   file + rename, temp removed in `finally`).
 * **Markdown mirror:** optional `--mirror notes.md` generates a
