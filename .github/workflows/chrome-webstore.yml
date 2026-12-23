@@ -63,8 +63,8 @@ jobs:
         with:
           node-version: "22"
 
-      # Everything the run needs is resolved in one place, including what to do: a release publishes,
-      # a dispatch may stage instead. Reading `inputs` into an env var here keeps the later `if:`
+      # Everything the run needs is resolved in one place, including what to do: a dispatch names
+      # the action (`release.yml` sends `upload`), a `release` event falls back to `publish`. Reading `inputs` into an env var here keeps the later `if:`
       # conditions away from the `inputs` context, which only exists for a dispatch.
       - name: Resolve the release tag and the action
         id: release

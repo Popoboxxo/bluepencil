@@ -16,6 +16,8 @@
 
 - The Chrome Web Store copy names the mode that has to be chosen before a click annotates, mentions
   Alt+click for links, buttons and form fields, and lists the relay gate under `scripting`.
+- A release uploads the extension to the Chrome Web Store and no longer publishes it; publishing is a
+  manual step in the developer dashboard.
 
 ### Known gaps
 
