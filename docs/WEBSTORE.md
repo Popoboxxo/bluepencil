@@ -180,8 +180,9 @@ Bluepencil adds a review layer to a web page so that a reviewer can point at any
 note about its content or its appearance.
 
 When you click the toolbar button (or press its keyboard shortcut) on a page, the extension injects an
-annotation overlay into that page only. You click an element and type a note; the note is anchored to
-that element and kept in your browser profile, separately per site, so a set of notes can later be exported as Markdown or
+annotation overlay into that page only. You choose a mode in its bar (Text, Design, Bug or Feature),
+click an element and type a note; for links, buttons and form fields you use Alt+click. The note is
+anchored to that element and kept in your browser profile, separately per site, so a set of notes can later be exported as Markdown or
 JSON and handed to a developer or an AI agent to work off.
 
 That is the extension's entire purpose: taking and organising review notes on a page you are already
@@ -199,15 +200,17 @@ Each block answers: *why this permission and not a narrower one.* Keep the permi
 
 ```
 chrome.scripting injects the extension's annotation overlay into the page the user chose to annotate.
-Two files and one function are injected, all into the active tab only:
+Two files and three small functions are injected, all into that one tab only:
 
 1. the review layer itself, into the page's own JavaScript world (a custom element can only be
    registered there — in an isolated world the customElements registry is null);
 2. a small relay script that carries messages between the page and the extension's service worker;
-3. a function that hands the layer the user's settings.
+3. a function that hands the layer the user's settings;
+4. a function that switches a mounted overlay off and on again, when the page asks for it;
+5. a function that closes the relay's access to the user's hub when the overlay is switched off, and
+   allows it again on the next toolbar click or keyboard shortcut.
 
-chrome.scripting is also what switches a mounted overlay off and on again on the same tab, when the
-page asks for it. The overlay is injected only after the toolbar button, the keyboard
+The overlay is injected only after the toolbar button, the keyboard
 shortcut, or a mount request from the page of a tab the extension can already access. No other tab and
 no other page is touched.
 ```
@@ -337,7 +340,9 @@ Annotate and review any page: design and text notes, stored per site and shared 
 
 ```
 Bluepencil turns any web page into a review surface. Click the toolbar button (or press its keyboard shortcut),
-click the element you want to talk about, and leave a note — about the wording, or about how it looks.
+choose a mode in the bar (Text, Design, Bug or Feature), then click the element you want to talk about
+and leave a note. For links, buttons and form fields use Alt+click; a normal click on them still does
+what the page intends.
 The note is anchored to that element, so it survives a later edit elsewhere on the page.
 
 Notes can be exported as Markdown or JSON and handed to a developer or an AI coding agent, which can
