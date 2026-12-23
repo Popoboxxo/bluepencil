@@ -23,14 +23,16 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { bundleToJson, createBundle, inspectBundle } from "../data/bundle";
-import { canonicalBundle, serializeCanonical } from "../data/canonical";
+import { canonicalBundle, canonicalNote, serializeCanonical } from "../data/canonical";
 import { mergeNotes } from "../data/merge";
 import type { MergeConflict, MergeMode, MergeResult } from "../data/merge";
 import { migrateBundle, migrateNote } from "../data/migrate";
 import { validateBundle, validateNote } from "../data/schema";
+import { serializeNoteSet } from "../data/note-set";
+import { assignOriginToNotes } from "../data/origin-assign";
 import { deriveSessions } from "../data/sessions";
 import { excludeDone, filterNotes, matchesFilter } from "../core/adapter";
-import { parseOriginInput } from "../core/origin";
+import { INVALID_ORIGIN_MESSAGE, parseOriginInput, placeOriginOf } from "../core/origin";
 import { toMarkdown } from "../core/export/markdown";
 import { sortForReview } from "../core/protocol";
 import {
@@ -50,7 +52,7 @@ import {
   isNoteType,
   systemClock,
 } from "../core/model";
-import type { Bundle, Environment, Note, NoteFilter, NoteOrigin } from "../core/model";
+import type { Bundle, Environment, Note, NoteFilter, NoteOrigin, Session } from "../core/model";
 import { VERSION } from "../version";
 import { createMemoryAdapter } from "../adapters/memory";
 import { createStore } from "../core/store";
@@ -225,10 +227,7 @@ function parseOriginFlag(flags: Record<string, FlagValue>): NoteOrigin | undefin
   if (raw === undefined) return undefined;
   const parsed = parseOriginInput(raw);
   if (!parsed.ok) {
-    fail(
-      "--origin must be a canonical http(s) origin or \"null\" " +
-        `(invalid_origin; got ${JSON.stringify(String(raw))})`,
-    );
+    fail(`--origin: ${INVALID_ORIGIN_MESSAGE}; "null" means no site`);
   }
   return parsed.origin;
 }
@@ -313,14 +312,17 @@ function isLegacy(doc: Record<string, unknown>): boolean {
  * coerced. A missing file stays a usage error (exit 1).
  */
 function readSet(path: string): NoteSet {
+  const parsed = readJson(path);
+  return Array.isArray(parsed) ? readNoteArray(path, parsed) : readBundleDocument(path, parsed);
+}
+
+function readJson(path: string): unknown {
   const text = readText(path);
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(text) as unknown;
+    return JSON.parse(text) as unknown;
   } catch (error) {
     fail(`${path} is not valid: JSON parse error: ${messageOf(error)}`, EXIT.invalid);
   }
-  return Array.isArray(parsed) ? readNoteArray(path, parsed) : readBundleDocument(path, parsed);
 }
 
 function readBundleDocument(path: string, value: unknown): NoteSet {
@@ -409,13 +411,16 @@ Usage:
   bluepencil merge <base> <incoming>           merge an incoming set into a base set
       [--mode merge|upsert|replace-session] [--dry-run] [--json]
       [--out <file>] [--on-conflict fail|keep-incoming|keep-existing]
-      [--allow-env-mismatch] [--environment dev|staging|live]
+      [--allow-env-mismatch] [--environment dev|staging|live] [--origin <origin>]
   bluepencil export <input> [--format md|json] [--out <file>] [--include-done[=true|false]]
       [--status open|done|needs_decision] [--intent implement|feedback]
       [--type text|design|bug|feature] [--priority high|medium|low] [--route <route>]
       [--origin <origin>|null]
   bluepencil import <incoming> <target>        import a set into a target set (alias of merge --out target)
-      [--mode ...] [--dry-run] [--json] [--on-conflict ...] [--allow-env-mismatch]
+      [--mode ...] [--dry-run] [--json] [--on-conflict ...] [--allow-env-mismatch] [--origin <origin>]
+  bluepencil assign-origin <file> --origin <origin>  give a site to the notes that have none
+      [--ids <id,id>] [--session <label>] [--route ...] [--status ...] [--type ...] [--intent ...]
+      [--priority ...] [--out <file>] [--dry-run] [--json]
   bluepencil notes <file>                      print the notes of a file as canonical JSON
   bluepencil mcp --store <file> --environment dev [--app name] [--allow-write]
   bluepencil instances validate --registry <file> [--json] [--allow-insecure]  offline registry check
@@ -438,9 +443,13 @@ Reports (--json):
 Read path: a document without "schemaVersion" is migrated to the current schema, everything else
 is validated exactly as written — invalid input is refused with exit 4.
 
-Origin (export): --origin https://app.example selects exactly that canonical origin, --origin null
-the unassigned notes; without the flag no origin filter is applied. The value is parsed by the same
-function the MCP tool and the hub use; an invalid origin is a usage error (exit 1).
+Origin: the site a note belongs to, scheme, host and port only (http://localhost:3000). A URL with a
+path, query, fragment or credentials is a usage error (exit 1).
+  export         --origin selects exactly that site, --origin null the notes without one.
+  merge, import  --origin goes to the incoming notes that have none; the others keep theirs.
+  assign-origin  writes it into the file. A note that already has another origin is never changed: it
+                 is reported, and refused with exit 2 when --ids names it. Stop a hub that is serving
+                 the file first.
 
 Instances: --allow-insecure admits http and private IPs in the registry (link-local and metadata
 stay blocked). validate/list stay offline — the flag only changes the URL policy, never DNS;
@@ -583,10 +592,14 @@ function mergeCommand(command: string, positionals: string[], flags: Record<stri
   const wantsWrite = writeTarget !== null && flags["dry-run"] !== true;
 
   const promotion = promoteIncoming(incoming.notes, targetEnvironment, allowEnvMismatch);
+  const { origin } = parseNoteFilter(flags);
+  const stamped =
+    origin === undefined || origin === null ? undefined : assignOriginToNotes(promotion.notes, { origin });
+  if (stamped?.ok === false) fail(stamped.message);
 
   let result: MergeResult;
   try {
-    result = mergeNotes(base.notes, promotion.notes, {
+    result = mergeNotes(base.notes, stamped?.notes ?? promotion.notes, {
       mode,
       // A merge that writes nothing only has to report conflicts, not refuse them here.
       dryRun: !wantsWrite,
@@ -625,6 +638,7 @@ function mergeCommand(command: string, positionals: string[], flags: Record<stri
     applied: written,
     out: writeTarget,
     promoted: promotion.promoted,
+    ...(stamped === undefined ? {} : { origin_assigned: stamped.assigned.length }),
     added: result.added,
     updated: result.updated,
     skipped: result.skipped,
@@ -648,6 +662,102 @@ function mergeCommand(command: string, positionals: string[], flags: Record<stri
     process.exit(EXIT.conflict);
   }
   return;
+}
+
+const ASSIGN_ORIGIN_FLAGS = new Set([
+  "origin", "ids", "session", "route", "status", "type", "intent", "priority", "out", "dry-run", "json",
+]);
+
+/** Every key of a bundle but `notes`: a document with one of them is no store blob. */
+const BUNDLE_HEADER_KEYS = [
+  "kind", "schemaVersion", "exportedAt", "exportedBy", "environment", "app", "sessions",
+];
+
+/** Sessions that list their origins also list those of `notes`; the others stay without a list. */
+function sessionsWithOrigins(sessions: readonly Session[], notes: readonly Note[]): Session[] {
+  return sessions.map((session) => {
+    if (session.origins === undefined) return session;
+    const found = notes.filter((note) => note.sessionRef === session.ref).map(placeOriginOf);
+    const origins = new Set([...session.origins, ...found.filter((origin) => origin !== null)]);
+    return { ...session, origins: [...origins] };
+  });
+}
+
+/**
+ * A set that will be written back, with the writer for the shape it came in: a bare array, a store blob
+ * (`{ version, notes }`) or a bundle. The notes of a store blob are read as they are: `readSet` would
+ * migrate them, because the blob itself has no `schemaVersion`, and a migration keeps only the fields it
+ * knows.
+ */
+function readForRewrite(path: string): { notes: Note[]; serialize: (notes: Note[]) => string } {
+  const source = readJson(path);
+  if (Array.isArray(source)) {
+    return {
+      notes: readNoteArray(path, source).notes,
+      serialize: (notes) => serializeCanonical(notes.map(canonicalNote)),
+    };
+  }
+  if (isRecord(source) && Array.isArray(source.notes) && !BUNDLE_HEADER_KEYS.some((key) => key in source)) {
+    return {
+      notes: readNoteArray(path, source.notes).notes,
+      serialize: (notes) => serializeNoteSet(notes.map(canonicalNote)),
+    };
+  }
+  const { bundle } = readBundleDocument(path, source);
+  return {
+    notes: bundle.notes,
+    serialize: (notes) =>
+      bundleToJson({ ...bundle, notes, sessions: sessionsWithOrigins(bundle.sessions, notes) }, { pretty: true }),
+  };
+}
+
+function assignOriginCommand(positionals: string[], flags: Record<string, FlagValue>): void {
+  const path = positionals[0] ?? fail("assign-origin needs a file");
+  // A mistyped selector would otherwise select every note, and this command writes.
+  const unknown = Object.keys(flags).filter((flag) => !ASSIGN_ORIGIN_FLAGS.has(flag));
+  if (unknown.length > 0) fail(`assign-origin does not know --${unknown.join(", --")}`);
+  for (const flag of ["ids", "session", "out"]) {
+    if (flags[flag] === true || flags[flag] === "") fail(`--${flag} needs a value`);
+  }
+  const { origin, ...filter } = parseNoteFilter(flags);
+  if (origin === undefined || origin === null) fail("assign-origin needs --origin <origin>");
+  if (typeof flags.session === "string") filter.session = flags.session;
+
+  const set = readForRewrite(path);
+  const named =
+    typeof flags.ids === "string" ? flags.ids.split(",").map((id) => id.trim()).filter(Boolean) : undefined;
+  if (named?.length === 0) fail("--ids needs a value");
+  if (named !== undefined && Object.keys(filter).length > 0) fail("--ids cannot be combined with a filter");
+  const result = assignOriginToNotes(set.notes, {
+    origin,
+    ids: named ?? filterNotes(set.notes, filter).map((note) => note.id),
+  });
+  if (!result.ok) fail(result.message);
+  if (named !== undefined && result.conflicts.length > 0) {
+    fail(
+      `an existing origin is never changed; nothing was written: ${result.conflicts.map((c) => `${c.id} (${c.origin})`).join(", ")}`,
+      EXIT.conflict,
+    );
+  }
+
+  const target = typeof flags.out === "string" ? flags.out : path;
+  const written = flags["dry-run"] !== true && (result.assigned.length > 0 || target !== path);
+  if (written) writeFileOrFail(target, set.serialize(result.notes));
+  print(
+    {
+      origin,
+      dry_run: !written,
+      applied: written,
+      out: target,
+      assigned: result.assigned,
+      unchanged: result.unchanged,
+      other_origin: result.conflicts.map((conflict) => conflict.id),
+    },
+    flags.json === true,
+    `${path}: ${result.assigned.length} note(s) ${written ? "now belong" : "would belong"} to ${origin}, ` +
+      `${result.unchanged.length} already did, ${result.conflicts.length} left with another origin` +
+      `${written ? `, wrote ${target}` : ", nothing written"}`,
+  );
 }
 
 async function mcpCommand(): Promise<void> {
@@ -711,6 +821,9 @@ async function dispatchCommand(
     case "merge":
     case "import":
       mergeCommand(command, positionals, flags);
+      return;
+    case "assign-origin":
+      assignOriginCommand(positionals, flags);
       return;
     case "mcp":
       await mcpCommand();

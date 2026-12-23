@@ -11,7 +11,8 @@
  * result without refusing, so a report can be produced before anything is written.
  */
 import { BluepencilValidationError } from "../core/model";
-import type { Environment, Message, Note } from "../core/model";
+import type { Anchor, Environment, Message, Note } from "../core/model";
+import { assignedOriginOf, normaliseOrigin, placeOriginOf } from "../core/origin";
 import { canonicalNote, serializeCanonical } from "./canonical";
 
 export type MergeMode = "merge" | "upsert" | "replace-session";
@@ -43,8 +44,22 @@ export interface MergeResult {
 /** Sentinels used to compare content while ignoring `updatedAt` (that is what diverges by design). */
 const IGNORED_UPDATED_AT = "0000-01-01T00:00:00.000Z";
 
+/** The anchor without its copy of the origin, which is compared once per note, not per field. */
+function anchorContent(note: Note): Anchor {
+  const { origin: _origin, ...anchor } = note.anchor;
+  return anchor;
+}
+
+/** Two notes with the same origin have the same key, whichever of the two fields carries it. */
 function contentKey(note: Note): string {
-  return serializeCanonical(canonicalNote({ ...note, updatedAt: IGNORED_UPDATED_AT }));
+  return serializeCanonical(
+    canonicalNote({
+      ...note,
+      updatedAt: IGNORED_UPDATED_AT,
+      origin: assignedOriginOf(note),
+      anchor: anchorContent(note),
+    }),
+  );
 }
 
 function laterTimestamp(a: string, b: string): string {
@@ -66,22 +81,25 @@ function divergingFields(existing: Note, incoming: Note): string[] {
   if (left.body !== right.body) fields.push("body");
   if (left.author !== right.author) fields.push("author");
   if (left.authorType !== right.authorType) fields.push("authorType");
-  if (serializeCanonical(left.anchor) !== serializeCanonical(right.anchor)) fields.push("anchor");
+  if (serializeCanonical(anchorContent(left)) !== serializeCanonical(anchorContent(right))) fields.push("anchor");
   if (serializeCanonical(left.context) !== serializeCanonical(right.context)) fields.push("context");
   if (serializeCanonical(left.messages) !== serializeCanonical(right.messages)) fields.push("messages");
   if (left.source !== right.source) fields.push("source");
   if (left.environment !== right.environment) fields.push("environment");
   // FR-14.3: only a clash of two assigned origins is a divergence — filling a gap is not.
-  const leftOrigin = left.origin ?? null;
-  const rightOrigin = right.origin ?? null;
+  const leftOrigin = assignedOriginOf(left);
+  const rightOrigin = assignedOriginOf(right);
   if (leftOrigin !== null && rightOrigin !== null && leftOrigin !== rightOrigin) fields.push("origin");
   if ((left.sessionRef ?? null) !== (right.sessionRef ?? null)) fields.push("sessionRef");
   if ((left.ticketRef ?? null) !== (right.ticketRef ?? null)) fields.push("ticketRef");
   if ((left.severity ?? null) !== (right.severity ?? null)) fields.push("severity");
   if ((left.priority ?? null) !== (right.priority ?? null)) fields.push("priority");
   if (serializeCanonical(left.debug ?? null) !== serializeCanonical(right.debug ?? null)) fields.push("debug");
+  if (serializeCanonical(left.timing ?? null) !== serializeCanonical(right.timing ?? null)) fields.push("timing");
   if (left.createdAt !== right.createdAt) fields.push("createdAt");
   if (left.schemaVersion !== right.schemaVersion) fields.push("schemaVersion");
+  // The gap is named only when nothing else explains why the two versions differ.
+  if (fields.length === 0 && leftOrigin !== rightOrigin) fields.push("origin on one side only");
   return fields;
 }
 
@@ -97,19 +115,30 @@ function concatMessages(existing: readonly Message[], incoming: readonly Message
   return merged;
 }
 
+/**
+ * FR-14.3: the assigned origin is identity, not content — incoming only fills an empty slot. Both fields
+ * come from the same note, so they cannot disagree; an instance-qualified anchor origin stays as it is.
+ */
+function mergedOrigin(existing: Note, incoming: Note): { origin: string | null; anchorOrigin: string | null } {
+  const owner = assignedOriginOf(existing) === null ? incoming : existing;
+  const origin = placeOriginOf(owner);
+  const own = owner.anchor.origin ?? null;
+  return { origin, anchorOrigin: own !== null && normaliseOrigin(own) === null ? own : origin };
+}
+
 /** Incoming content wins; the note keeps its identity and history (FR-14.3 upsert). */
 function mergeNoteInto(existing: Note, incoming: Note): Note {
   const sessionRef = incoming.sessionRef ?? existing.sessionRef;
   const ticketRef = incoming.ticketRef ?? existing.ticketRef;
   const debug = incoming.debug ?? existing.debug;
+  const timing = incoming.timing ?? existing.timing;
+  const { origin, anchorOrigin } = mergedOrigin(existing, incoming);
   return {
     id: existing.id,
     schemaVersion: incoming.schemaVersion,
     createdAt: existing.createdAt,
     updatedAt: laterTimestamp(existing.updatedAt, incoming.updatedAt),
-    // FR-14.3: the assigned origin is identity, not content — incoming only fills an empty slot.
-    // `?? null` keeps the canonical invariant that a merged note always names its origin.
-    origin: existing.origin ?? incoming.origin ?? null,
+    origin,
     ...(sessionRef !== undefined ? { sessionRef } : {}),
     type: incoming.type,
     // FR-3.6: incoming content wins, like every other field of an upsert.
@@ -121,13 +150,14 @@ function mergeNoteInto(existing: Note, incoming: Note): Note {
     body: incoming.body,
     author: incoming.author,
     authorType: incoming.authorType,
-    anchor: { ...incoming.anchor },
+    anchor: { ...anchorContent(incoming), ...(anchorOrigin === null ? {} : { origin: anchorOrigin }) },
     context: incoming.context === null ? null : { ...incoming.context },
     messages: concatMessages(existing.messages, incoming.messages),
     source: incoming.source,
     environment: incoming.environment,
     ...(ticketRef !== undefined ? { ticketRef } : {}),
     ...(debug !== undefined ? { debug: { ...debug } } : {}),
+    ...(timing !== undefined ? { timing: { ...timing } } : {}),
   };
 }
 

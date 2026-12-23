@@ -162,6 +162,8 @@ describe("[FR-6.33] a note taken through the viewer belongs to the proxied page"
     const created = send(context, "POST", "/notes", { [TARGET_HEADER]: value }, draft("x"));
     expect(created.status).toBe(400);
     expect(created.json.error?.code).toBe("invalid_origin");
+    // The value may carry a password or a token; the refusal names the header, not the value.
+    if (value !== "") expect(JSON.stringify(created.json)).not.toContain(value);
     expect(context.store.notes).toHaveLength(0);
     expect(send(context, "GET", "/notes", { [TARGET_HEADER]: value }).status).toBe(400);
   });

@@ -20,6 +20,7 @@ export * from "./order";
 export * from "./origin";
 export * from "./note-set";
 export * from "./legacy-assign";
+export * from "./origin-assign";
 export * from "./sessions";
-export { normaliseOrigin, parseOriginInput, originOf, currentOrigin } from "../core/origin";
+export { normaliseOrigin, parseOriginInput, originOf, placeOriginOf, currentOrigin } from "../core/origin";
 export type { Note, NoteOrigin } from "../core/model";

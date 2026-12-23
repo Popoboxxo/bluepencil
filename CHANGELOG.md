@@ -1,3 +1,34 @@
+## [0.19.0] - 2026-12-23
+
+### Added
+
+- **The extension's review page lists all notes**, those of a configured hub included. Group them by site,
+  page, session label or status, and filter by site, session label and status; notes without a site are a
+  group of their own. The list is read-only and in English or German. Websites cannot get it: the service
+  worker answers only the extension's own page ([docs/EXTENSION.md](docs/EXTENSION.md#all-notes-on-one-page)).
+- **Agents are told to set the site of a note.** The MCP tool descriptions and
+  [docs/PROTOCOL.md](docs/PROTOCOL.md#5-reporting-rules) ask for `origin`, without which the extension shows
+  a note on no page. `create_note` also takes `origin_from`, the id of a note whose origin to take over.
+- **`bluepencil assign-origin`** gives a site to notes that have none. `--origin` on `merge` and `import`,
+  and `origin` on the MCP tool `import_bundle`, do so for incoming notes. An existing origin is never
+  replaced.
+
+### Changed
+
+- **An `origin` that is more than an origin is refused.** The hub, MCP and the CLI used to cut
+  `https://app.example/shop?x=1` down to `https://app.example`; now a path, query, fragment or credentials
+  give `invalid_origin` (400 on the hub, exit 1 in the CLI). Upper case, a default port and a trailing slash
+  are still accepted. The message no longer repeats the value. `planAssignToOrigin` and `planUndoAssign` in
+  `@popoboxxo/bluepencil/data` follow the same rule and say so in their message.
+
+### Fixed
+
+- **An import cannot replace an origin that only the note's anchor carries.** `merge`, `import` and
+  `import_bundle` with `upsert` and `keep-incoming` compared and kept only the note's own field, and took the
+  anchor's copy from the incoming note. They now treat both as one origin and write it to both.
+- **The presentation cue (`timing`) survives** an `upsert` and the reading of a file without `schemaVersion`;
+  a different cue is named in the conflict.
+
 ## [0.18.1] - 2026-12-23
 
 ### Package name

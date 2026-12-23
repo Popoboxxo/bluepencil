@@ -130,6 +130,17 @@ describe("planAssignToOrigin — a plan is pure and total (AC-B10, AC-B31, AC-B3
     }
   });
 
+  it("says what an origin is when assign or undo gets a full URL, without repeating it", () => {
+    const entries = { [LEGACY_STORAGE_KEY]: blob([note("n1", null)]) };
+    const request = { ids: ["n1"], origin: "https://user:pw@a.example/shop" };
+    for (const planned of [planAssignToOrigin(entries, request), planUndoAssign(entries, request)]) {
+      expect(planned).toMatchObject({ ok: false, code: "invalid_origin" });
+      if (planned.ok) continue;
+      expect(planned.message).toMatch(/scheme, host and port only/);
+      expect(planned.message).not.toContain("user:pw");
+    }
+  });
+
   it("refuses an empty or whitespace-only selection (AC-B32)", () => {
     const entries = { [LEGACY_STORAGE_KEY]: blob([note("n1", null)]) };
     expect(planAssignToOrigin(entries, { ids: [], origin: A })).toMatchObject({

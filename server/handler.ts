@@ -70,7 +70,7 @@ import {
   type NoteStatus,
 } from "../src/core/model";
 import { applyPatch, filterNotes, isRecord } from "../src/core/adapter";
-import { parseAnchorOriginInput, parseOriginInput } from "../src/core/origin";
+import { INVALID_ORIGIN_MESSAGE, parseAnchorOriginInput, parseOriginInput } from "../src/core/origin";
 import { sortForReview } from "../src/core/protocol";
 import { VERSION } from "../src/version";
 import { canonicalNote } from "../src/data/canonical";
@@ -182,9 +182,9 @@ function refuse(status: number, code: ServerErrorCode, message: string): never {
  *
  * The strict parser is the single implementation of "what is a usable origin"; this helper only
  * maps its refusal onto the hub's wire contract (`400 invalid_origin`). `null`, `""` and the
- * literal `"null"` mean "unassigned" and are accepted, everything else that is not a canonical
- * http(s) origin is refused rather than silently stored as `null` — a typo must not look like
- * "this note belongs to no site".
+ * literal `"null"` mean "unassigned" and are accepted, everything else that is not an http(s)
+ * origin — a full URL included — is refused rather than silently stored as `null` or cut down: a
+ * typo must not look like "this note belongs to no site".
  */
 function originField(value: unknown): NoteOrigin {
   const parsed = parseOriginInput(value);
@@ -192,7 +192,7 @@ function originField(value: unknown): NoteOrigin {
     refuse(
       400,
       "invalid_origin",
-      `origin must be a canonical http(s) origin, "null" or empty for unassigned (got ${JSON.stringify(value)})`,
+      `${INVALID_ORIGIN_MESSAGE}; "null" or empty means unassigned`,
     );
   }
   return parsed.origin;
@@ -211,7 +211,7 @@ function anchorField(value: unknown): Record<string, unknown> {
     refuse(
       400,
       "invalid_origin",
-      `anchor.origin must be a canonical http(s) origin (scheme, host and port only) or null (got ${JSON.stringify(value.origin)})`,
+      `anchor.origin must be a canonical http(s) origin (scheme, host and port only) or null`,
     );
   }
   if (parsed.origin === null) {
@@ -974,10 +974,11 @@ function viewerTargetOf(request: ServerRequest, context: HandlerContext): Viewer
   if (value === undefined) return undefined;
   const target = parseViewerTarget(value);
   if (target === null) {
+    // The value is not repeated: it may carry a password or a token.
     refuse(
       400,
       "invalid_origin",
-      `${VIEWER_TARGET_HEADER} must be the http(s) origin and path of the viewed page (got ${JSON.stringify(value)})`,
+      `${VIEWER_TARGET_HEADER} must be the http(s) origin and path of the viewed page, without query, fragment or credentials`,
     );
   }
   return target;

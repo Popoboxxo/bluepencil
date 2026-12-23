@@ -1,7 +1,7 @@
 /**
  * Service worker — the extension's entry point (#34).
  *
- * Three responsibilities, deliberately kept small:
+ * Its responsibilities, deliberately kept small:
  *
  * 1. **Inject the layer on demand.** The user asks for access to a page (toolbar click, keyboard
  *    shortcut) and the injection happens under `activeTab`, so the grant expires when they leave.
@@ -29,15 +29,20 @@
  *    (`authHeadersFor`). The page never holds or sends a credential (SEC-14, AC-B13/14/20).
  *    The worker — not the bridge — is the trust boundary.
  *
+ * 5. **List all notes for the review page (FR-6.35).** A separate message that only this extension's own
+ *    `review.html` can use (`all-notes.ts`).
+ *
  * The worker holds no state between events. A MV3 service worker is terminated aggressively, so
  * anything that must survive a restart has to live in `chrome.storage`, not in a module variable.
  */
 
+import { ALL_NOTES_MESSAGE, isReviewPage, listAllNotes, refuseAllNotes } from "./all-notes";
 import type { WorkerOutcome } from "./bridge-messages";
-import { hubFetchPolicy, refuse } from "./hub-fetch";
+import { hubFetchPolicy, refuse, type HubFetchDeps } from "./hub-fetch";
 import { relayForSite, siteOriginOf } from "./hub-site";
 import { mountOnTab, readSettings } from "./mount";
 import { RELAY_GATE_KEY } from "./relay-gate";
+import type { ExtensionSettings } from "./settings";
 import { dispatchTabMessage, type DispatchHooks } from "./tab-binding";
 
 /**
@@ -179,6 +184,20 @@ const dispatchHooks: DispatchHooks = {
   toggle: toggleOnTab,
 };
 
+/**
+ * What a hub request needs from the extension, from the settings read for this message. The credential is
+ * attached behind this; no page and no caller of the worker ever sees it. `contains` is Chrome's own check.
+ */
+function hubDeps(settings: ExtensionSettings): HubFetchDeps {
+  return {
+    endpoint: () => settings.endpoint,
+    permissions: {
+      contains: (pattern) => chrome.permissions.contains({ origins: [pattern] }),
+    },
+    credential: () => ({ auth: settings.auth, token: settings.token }),
+  };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (typeof message !== "object" || message === null) return false;
   const { type } = message as { type?: unknown };
@@ -235,17 +254,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
         const policy = hubFetchPolicy(settings.endpoint);
-        // Both deps are real, and the credential is attached here — the page never saw it. The
-        // endpoint is the settings value read for this message; `contains` is Chrome's own check.
-        sendResponse(
-          await relayForSite(request, site, policy, {
-            endpoint: () => settings.endpoint,
-            permissions: {
-              contains: (pattern) => chrome.permissions.contains({ origins: [pattern] }),
-            },
-            credential: () => ({ auth: settings.auth, token: settings.token }),
-          }),
-        );
+        sendResponse(await relayForSite(request, site, policy, hubDeps(settings)));
       } catch (error) {
         sendResponse(
           refuse("network", error instanceof Error ? error.message : "the relay request failed"),
@@ -253,6 +262,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     // The answer is asynchronous; keep the message channel open.
+    return true;
+  }
+
+  // The review page's list of all notes (FR-6.35). Not part of the relay above: it answers one document
+  // of this extension, takes no parameters, and nothing a website or the bridge sends gets past the check.
+  if (type === ALL_NOTES_MESSAGE) {
+    if (!isReviewPage(sender, { id: chrome.runtime.id, reviewUrl: chrome.runtime.getURL("review.html") })) {
+      sendResponse(refuseAllNotes("foreign_sender", "only the extension's review page can list all notes"));
+      return false;
+    }
+    void (async () => {
+      try {
+        const settings = await readSettings();
+        sendResponse(
+          settings.store === "http"
+            ? await listAllNotes(hubFetchPolicy(settings.endpoint), hubDeps(settings))
+            : refuseAllNotes("disallowed_target", "the hub store is not selected in the options"),
+        );
+      } catch (error) {
+        sendResponse(refuseAllNotes("network", error instanceof Error ? error.message : "the request failed"));
+      }
+    })();
     return true;
   }
 

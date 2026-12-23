@@ -167,7 +167,11 @@ It shares one JavaScript world with the layer, so the extension cannot tell them
 credential. Treat note text that an agent reads from a hub as untrusted input.
 
 Notes without an origin (written by an agent, the CLI or an import without one) belong to no site and are
-not shown in the overlay. Notes taken through the [viewer](VIEWER.md#where-a-note-is-filed) carry the
+not shown in the overlay. The [review page](#all-notes-on-one-page) lists them. Agents set `origin` when
+they create a note ([MCP.md](MCP.md#say-which-site-a-note-belongs-to)); for existing notes, stop the hub and
+run `bluepencil assign-origin <store> --origin https://app.example`. If the hub has to keep running, export
+a JSON bundle, run the command on it and import it again with mode `upsert` and `keep-incoming`; that
+overwrites changes made to those notes in between. Notes taken through the [viewer](VIEWER.md#where-a-note-is-filed) carry the
 origin of the viewed page since 0.18.1, so they appear on the real page as well. A page opened in the
 viewer can write such a note itself, under any origin: only what comes in through this relay is bound to a
 site.
@@ -226,6 +230,18 @@ and picking the wrong one produces a `401` that reads like a dead server:
 A shared secret has no expiry and no per-device revocation: every client holds the same string, so
 withdrawing it means rotating it everywhere at once. Prefer `BLUEPENCIL_AUTH_SECRET` over the flag —
 a secret on a command line is visible in the process list to every other user on the machine.
+
+### All notes on one page
+
+The review page (link in the options) lists every note the extension can reach: those stored in this
+browser and, with the hub store selected, those on the hub, notes without a site included. Group them by
+site, page, session label or status, and filter by site, session label and status. The list is for reading
+only. Notes kept in the page or in the tab cannot be listed there.
+
+The page makes no request. It asks the service worker, which checks that the sender is this extension's own
+`review.html`, as reported by the browser, and then sends one `GET /notes` to the configured endpoint. The
+message takes no parameters. Websites cannot use it: the bridge does not pass it on, and a content script is
+refused with `foreign_sender`. The credential stays in the worker.
 
 ### A signed token per device
 
@@ -387,9 +403,10 @@ is a confidentiality regression if you downgrade.
 
 ## Upgrading to 0.18 in hub mode
 
-- **The overlay shows the current site's notes only.** Before, it loaded every note on the hub. Use the
-  hub's admin page, its bundle or MCP for a view across sites.
-- **Notes without an origin are no longer shown** in the overlay. They are still on the hub.
+- **The overlay shows the current site's notes only.** Before, it loaded every note on the hub. Since 0.19
+  the [review page](#all-notes-on-one-page) lists the notes of all sites.
+- **Notes without an origin are no longer shown** in the overlay. They are still on the hub, and since 0.19
+  on the review page, and `bluepencil assign-origin` gives them a site.
 - **"Delete note" is gone in hub mode.** Set the note to done, or delete it on the hub: `bulk_delete` over
   MCP, `POST {base}/notes/bulk-delete`, or a whole session on the admin page.
 - **`file://` and sandboxed pages have no hub access.** Notes stay in the tab and are lost on reload.

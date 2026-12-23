@@ -217,6 +217,7 @@ VERIFY = {
     "FR-13.5": "Inspection", "FR-13.6": "Demonstration",
     "FR-14.1": "Test", "FR-14.2": "Test", "FR-14.3": "Test", "FR-14.4": "Test", "FR-14.5": "Test",
     "FR-14.6": "Test", "FR-14.7": "Test", "FR-14.8": "Test", "FR-14.9": "Test",
+    "FR-14.10": "Test",
     "FR-15.1": "Test", "FR-15.2": "Test", "FR-15.3": "Test", "FR-15.4": "Test", "FR-15.5": "Test",
     "FR-16.1": "Test", "FR-16.2": "Test", "FR-16.3": "Test", "FR-16.4": "Test",
     "FR-16.5": "Test", "FR-16.6": "Demonstration", "FR-16.7": "Test",

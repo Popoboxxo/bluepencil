@@ -1,6 +1,6 @@
 {
   "name": "@popoboxxo/bluepencil",
-  "version": "0.18.1",
+  "version": "0.19.0",
   "description": "Annotate any web app — text and design notes, anchored to the element, readable by humans and agents.",
   "license": "MIT",
   "repository": {
@@ -118,6 +118,7 @@
     "check:pins": "node scripts/ci-pins.mjs",
     "smoke:ext": "node extension/smoke.mjs",
     "smoke:ext:review": "node extension/smoke-review.mjs",
+    "smoke:ext:notes": "node extension/smoke-all-notes.mjs",
     "smoke:webstore": "node scripts/webstore-compliance.mjs",
     "webstore:publish": "node scripts/chrome-webstore.mjs",
     "build:site": "node scripts/build-site.mjs",

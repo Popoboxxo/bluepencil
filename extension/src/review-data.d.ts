@@ -16,8 +16,9 @@
  *
  * ## What it covers
  *
- * Exactly contract B.2's review-page import surface (§3.2 B.2): the note-set codec, the storage-key
- * helpers, the origin parser and the copy-only assign/undo functions. The assign half is declared
+ * Contract B.2's review-page import surface (§3.2 B.2): the note-set codec, the storage-key
+ * helpers, the origin parser and the copy-only assign/undo functions, plus the review order and the
+ * site reader the all-notes list uses. The assign half is declared
  * here although it lands with T-B5 — `review-data.d.ts` is not in T-B5's write set, so a page that
  * adds `planAssignToOrigin` later must not have to grow a declaration file in the same commit (and
  * the type surface is part of this task's contract, not the implementation's).
@@ -60,6 +61,12 @@ declare module "*/dist/data.js" {
    * canonical bundle order.
    */
   export function compareCodeUnits(a: string, b: string): number;
+
+  /** The review order of notes: open decisions, feedback, open, done (FR-4.6). */
+  export function compareForReview(a: Note, b: Note): number;
+
+  /** The site of a note: its own origin, else the one its anchor carries, else `null`. */
+  export function placeOriginOf(note: Note): NoteOrigin;
 
   /** Normalise any value to a canonical origin or `null` (FR-2.2). */
   export function normaliseOrigin(value: unknown): NoteOrigin;

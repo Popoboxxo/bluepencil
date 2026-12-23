@@ -526,3 +526,18 @@ requires-trace-from: []
 The extension names only a keyboard shortcut that exists: the options page shows the shortcut Chrome reports for the mount command, or that none is assigned, and points at chrome://extensions/shortcuts; the suggested key is one Chrome does not use itself; no new permission
 
 *Acceptance criteria:* In a fresh profile the suggested key is assigned and shown in Chrome's own spelling; after clearing it the page says that none is assigned
+
+## FR-6.35 The extension's review page lists all notes: it shows the notes stored in the browser pr…
+
+```attr
+prio: P1
+origin: N
+milestone: "M5"
+status: approved
+version: 1
+requires-trace-from: []
+```
+
+The extension's review page lists all notes: it shows the notes stored in the browser profile and, with the hub store selected, those of the hub, grouped by site, page, session label or status and filtered by site, session label and status; notes without a site or label are a group and a filter value of their own. The list is read-only, renders every value as text and speaks en and de. The page makes no request itself: the service worker answers a message without parameters, only from the extension's own review.html as the browser identifies the sender, with one GET {base}/notes under the rules of the relay (endpoint origin and base, host grant, no redirect, credential in the worker). The relay of FR-6.31 is unchanged
+
+*Acceptance criteria:* With a running hub holding notes of two sites and notes without one, the page lists all of them in the expected groups and every filter narrows the list; the same message from a website, a content script on it, another page of the extension or another extension is answered `foreign_sender` without a request to the hub; no page message reaches it through the bridge; an unreachable hub or a refused credential is named on the page and the local notes stay listed

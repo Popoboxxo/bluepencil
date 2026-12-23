@@ -328,6 +328,8 @@ async function main() {
     ok("review.js inlines the data bundle instead of importing it",
       !/from\s+["'][^"']*dist\/data\.js["']/.test(reviewSource) && /planAssignToOrigin/.test(reviewSource));
     // The assign path, end to end in the browser: only the target blob and the sidecar may change.
+    // The store section is collapsed below the list of all notes, so it is opened first, as a user would.
+    await browser.click("#stores > summary");
     await browser.click('button[data-action="assign"]');
     await browser.waitFor(
       `document.getElementById("review-status")?.textContent?.startsWith("Copied 1 note") === true`,

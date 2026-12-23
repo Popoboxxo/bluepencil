@@ -740,6 +740,44 @@ describe("T58 aggregate envelope", () => {
  * ---------------------------------------------------------------------------------------------- */
 
 describe("T59 write routing", () => {
+  it("inherits an origin across instances with origin_from (FR-16.1)", async () => {
+    const source = { ...note("n-1", "dev"), origin: "https://a.example" };
+    const dev = new FakePeer({ id: "dev", mode: "write", environment: "dev", notes: [source] });
+    const staging = new FakePeer({ id: "staging", mode: "write", environment: "staging", notes: [] });
+    const context = contextFor(createBackend({ sources: [dev, staging], includeSelf: false }));
+
+    const created = await call(context, "create_note", {
+      instance: "staging",
+      body: "follow-up",
+      hook: "h",
+      origin_from: "dev/n-1",
+    });
+    expect(created.isError).toBe(false);
+    expect(staging.calls.create).toBe(1);
+    expect(created.value<{ created: { origin: string } }>().created.origin).toBe("https://a.example");
+  });
+
+  it("takes over an origin that only the anchor carries, without the instance prefix", async () => {
+    for (const origin of ["https://a.example", "shop/https://a.example"]) {
+      const base = note("n-1", "dev");
+      const dev = new FakePeer({
+        id: "dev",
+        mode: "write",
+        environment: "dev",
+        notes: [{ ...base, origin: null, anchor: { ...base.anchor, origin } }],
+      });
+      const context = contextFor(createBackend({ sources: [dev], includeSelf: false }));
+      const created = await call(context, "create_note", {
+        instance: "dev",
+        body: "follow-up",
+        hook: "h",
+        origin_from: "dev/n-1",
+      });
+      expect(created.isError, created.text).toBe(false);
+      expect(created.value<{ created: { origin: string } }>().created.origin).toBe("https://a.example");
+    }
+  });
+
   it("routes every write to exactly one instance", async () => {
     const dev = new FakePeer({ id: "dev", mode: "write", environment: "dev", notes: [note("n-1", "dev")] });
     const staging = new FakePeer({ id: "staging", mode: "write", environment: "staging", notes: [note("n-2", "staging")] });

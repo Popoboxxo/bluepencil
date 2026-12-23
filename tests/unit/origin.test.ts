@@ -106,12 +106,26 @@ describe("parseOriginInput (AC-A14)", () => {
     }
   });
 
-  it("normalises a valid origin instead of rejecting it", () => {
-    expect(parseOriginInput("https://A.example:443/x")).toEqual({ ok: true, origin: "https://a.example" });
+  it("normalises the spelling of an origin (case, default port, trailing slash)", () => {
+    expect(parseOriginInput("https://a.example/")).toEqual({ ok: true, origin: "https://a.example" });
     expect(parseOriginInput("https://A.example")).toEqual({ ok: true, origin: "https://a.example" });
     expect(parseOriginInput("https://a.example:443")).toEqual({ ok: true, origin: "https://a.example" });
     expect(parseOriginInput("HTTPS://EXAMPLE.COM")).toEqual({ ok: true, origin: "https://example.com" });
-    expect(parseOriginInput("blob:https://a.example/u")).toEqual({ ok: true, origin: "https://a.example" });
+  });
+
+  it("refuses a URL that carries more than scheme, host and port", () => {
+    for (const value of [
+      "https://a.example/x",
+      "https://a.example/?q=1",
+      "https://a.example?token=secret",
+      "https://a.example/#top",
+      "https://user@a.example",
+      "https://user:pw@a.example",
+      "https://:pw@a.example",
+      "blob:https://a.example/u",
+    ]) {
+      expect(parseOriginInput(value), value).toEqual({ ok: false, code: "invalid_origin" });
+    }
   });
 
   it("rejects every other value with invalid_origin", () => {

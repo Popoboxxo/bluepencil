@@ -40,10 +40,11 @@ bluepencil/
 │  │  ├─ order.ts            #   the one review comparator (priority-first)
 │  │  ├─ origin.ts           #   storage-key layout: legacy, per-origin v2, assign sidecar
 │  │  ├─ note-set.ts         #   note-set codec (serializeNoteSet/parseNoteSet)
+│  │  ├─ origin-assign.ts    #   give a site to notes without one (CLI, MCP import)
 │  │  ├─ legacy-assign.ts    #   copy-only assign and provenance-based undo plans
 │  │  ├─ sessions.ts         #   deriveSessions — the one session projection
 │  │  └─ index.ts            #   public `@popoboxxo/bluepencil/data` surface
-│  ├─ cli/                   # `bluepencil inspect|validate|merge|export|import|instances|mcp`
+│  ├─ cli/                   # `bluepencil inspect|validate|merge|export|import|assign-origin|instances|mcp`
 │  ├─ mcp/                   # MCP server, tools, protocol, stdio, backend, options
 │  ├─ federation/            # agent-side multi-hub layer (FR-16.10–16.15)
 │  │  ├─ registry.ts         #   registry shape, validation, resolution (file, mode 0600)
@@ -76,9 +77,10 @@ bluepencil/
 │  ├─ manifest.json          #   MV3 manifest (optional host permissions)
 │  ├─ build.mjs              #   extension build (data.js, element, worker, pages)
 │  ├─ src/                   #   sw, bridge, page-relay, storage-relay, hub-fetch, hub-site,
-│  │                         #   relay-gate, hub-delete, handoff, settings, connection, mount, tab-binding, review, options
+│  │                         #   relay-gate, hub-delete, handoff, settings, connection, mount, tab-binding, review, options,
+│  │                         #   all-notes (worker side of the list), notes-list, notes-list-i18n
 │  ├─ options.html           #   options page
-│  └─ review.html            #   per-origin review page (read-only legacy view)
+│  └─ review.html            #   list of all notes, and the stores per origin with the legacy copy tool
 ├─ docker/                   # entrypoint.sh + bin wrappers for the container image
 ├─ examples/
 │  ├─ vanilla/               # plain HTML fixture app (all FR groups)

@@ -33,7 +33,7 @@ requires-trace-from: []
 
 The note stores site origin and route separately: origin records the site the note was captured on (canonical scheme plus host, null when the origin is opaque or unknown), while anchor.route records the path (and, where the host opts in, the SPA route) inside that site. The two are distinct fields with distinct meaning: origin is provenance, anchor.route is position. A note may have a route without an origin (legacy data) and an origin without a route
 
-*Acceptance criteria:* Two notes on the same selector on different routes stay distinct; the same route captured on two origins yields two distinct notes; a legacy note without `origin` reads as `origin: null` and keeps its `anchor.route`; `origin` never substitutes for `anchor.route` and vice versa
+*Acceptance criteria:* Two notes on the same selector on different routes stay distinct; the same route captured on two origins yields two distinct notes; a legacy note without `origin` reads as `origin: null` and keeps its `anchor.route`; `origin` never substitutes for `anchor.route` and vice versa; every write surface that takes an `origin` (hub, MCP, CLI) refuses a value with path, query, fragment or credentials and does not repeat it in the message
 
 ## FR-2.3 Each anchor is resolved *before* save so invalid anchors cannot be stored
 

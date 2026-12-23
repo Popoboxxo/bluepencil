@@ -335,7 +335,7 @@ export function coerceNote(value: unknown): Note | null {
  * FR-20.4: a cue survives a reload only if `at` is a finite, non-negative number — a corrupt or
  * partial timing is dropped rather than poisoning the presenter panel with `NaN`.
  */
-function coerceTiming(value: unknown): NoteTiming | undefined {
+export function coerceTiming(value: unknown): NoteTiming | undefined {
   if (!isRecord(value)) return undefined;
   if (typeof value.at !== "number" || !Number.isFinite(value.at) || value.at < 0) return undefined;
   const timing: NoteTiming = { at: value.at };

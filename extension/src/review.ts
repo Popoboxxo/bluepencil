@@ -17,7 +17,8 @@
  *      kind in this file — a note body is whatever the annotator typed, and it is never markup.
  *
  * The page also performs **no network request**: it reads `chrome.storage.local` (the extension's
- * own local area) and renders. The CSP in `review.html` states the same thing (`connect-src
+ * own local area) and renders. The list of all notes above the stores (`notes-list.ts`) asks the
+ * service worker for the notes of a configured hub. The CSP in `review.html` states the same thing (`connect-src
  * 'none'`), and the unit suite scans both files for network APIs so the property cannot regress
  * silently.
  *
@@ -39,6 +40,8 @@ import {
   planUndoAssign,
   assignProvenanceKey,
 } from "../../dist/data.js";
+import { ALL_NOTES_MESSAGE } from "./all-notes";
+import { runNotesList } from "./notes-list";
 import type {
   AssignCommitResult,
   AssignErrorCode,
@@ -685,6 +688,7 @@ export interface ReviewPageDeps {
 /** The page's own `chrome` surface. Declared locally; the extension ships no `@types/chrome`. */
 interface ReviewChrome {
   storage?: { local?: ReviewStorageArea };
+  runtime?: { sendMessage(message: unknown): Promise<unknown> };
 }
 
 /**
@@ -703,6 +707,14 @@ function autoStart(): void {
   const container = document.getElementById("review-root");
   if (area === undefined || container === null) {
     return;
+  }
+  const list = document.getElementById("list-root");
+  if (list !== null) {
+    void runNotesList(document, area, list, {
+      readStores: aggregateOriginStores,
+      askHub: async () => chromeApi?.runtime?.sendMessage({ type: ALL_NOTES_MESSAGE }),
+      languages: navigator.languages,
+    });
   }
   void runReviewPage(document, area, container).catch((error: unknown) => {
     const status = document.getElementById("review-status");

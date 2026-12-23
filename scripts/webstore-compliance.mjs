@@ -272,7 +272,7 @@ async function checkManifest() {
  * fallback so the check still runs before a build.
  */
 async function checkShippedCode() {
-  const shippable = ["sw.js", "bridge.js", "bootstrap.js", "options.js", "bluepencil.element.iife.js"];
+  const shippable = ["sw.js", "bridge.js", "bootstrap.js", "options.js", "review.js", "bluepencil.element.iife.js"];
   const built = await exists(join(distDir, "sw.js"));
 
   const files = [];
@@ -358,7 +358,7 @@ async function checkShippedCode() {
   // bundle and would otherwise report the library's single call site twice, as if the extension had
   // one of its own.
   const ownSources = [];
-  for (const name of ["sw.ts", "bridge.ts", "bootstrap.ts", "page-relay.ts", "storage-relay.ts", "options.ts", "handoff.ts", "settings.ts"]) {
+  for (const name of ["sw.ts", "bridge.ts", "bootstrap.ts", "page-relay.ts", "storage-relay.ts", "options.ts", "handoff.ts", "settings.ts", "all-notes.ts", "review.ts", "notes-list.ts"]) {
     const source = await readIfPresent(join(extDir, "src", name));
     if (source !== undefined) ownSources.push({ name, code: stripComments(source) });
   }
