@@ -687,7 +687,8 @@ function applyMutation(
       // The medium failed. The caller learns only that this was an internal error; the path and the
       // fs wording go to stderr (SEC-09), because a response body is cached, proxied and logged.
       const failure = publicError(error);
-      return errorResponse(500, failure.code, failure.message, context, request);
+      const status = error instanceof HttpError ? error.status : 500;
+      return errorResponse(status, failure.code, failure.message, context, request);
     }
   }
   return response;
@@ -1041,6 +1042,26 @@ function assertEnvironment(noteEnvironment: Environment, context: HandlerContext
   );
 }
 
+/**
+ * The store file is one bundle with one environment, so writing or exporting a set that holds a note
+ * of another one would re-tag it (NFR-18). `--allow-env-mismatch` does not lift this: it promotes the
+ * note a request names, never the notes that are merely stored next to it.
+ */
+export function assertStoredEnvironments(notes: readonly Note[], environment: Environment): void {
+  const foreign = foreignEnvironments(notes, environment);
+  if (foreign.length === 0) return;
+  refuse(
+    400,
+    "environment_mismatch",
+    `the store holds ${foreign.join(", ")} note(s), which this ${environment} hub would re-tag`,
+  );
+}
+
+/** The environments other than `environment` found in a note set, sorted. */
+export function foreignEnvironments(notes: readonly Note[], environment: Environment): Environment[] {
+  return [...new Set(notes.map((note) => note.environment))].filter((found) => found !== environment).sort();
+}
+
 /* ------------------------------------------------------------------------------------------------
  * The endpoints (contract §3)
  * ---------------------------------------------------------------------------------------------- */
@@ -1068,6 +1089,7 @@ function listNotes(
 
 /** `createBundle` derives the sessions from the notes' `sessionRef` — the one implementation. */
 function bundleOf(context: HandlerContext) {
+  assertStoredEnvironments(context.store.notes, context.environment);
   return createBundle(context.store.notes, {
     environment: context.environment,
     // Issue #135: the hub's export carries the same enriched sessions as GET /sessions.

@@ -14,7 +14,7 @@ shared by UI, CLI, hub and MCP.
 
 | Section | What you find |
 |---|---|
-| [Status](#status) | What `0.19.1` contains — and what it honestly does not |
+| [Status](#status) | What `0.19.2` contains — and what it honestly does not |
 | [Which way do I need?](#which-way-do-i-need) | **Start here:** one row per usage mode × what it requires |
 | [Why the name](#why-the-name) | Where the metaphor comes from |
 | [Quick start](#quick-start) | Build, artifact table, one `init()` call, the runtime handle |
@@ -36,7 +36,9 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.19.1`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+**`0.19.2`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.19.2 stops the hub from re-tagging stored notes: a store file holding notes of another environment is
+refused instead of rewritten.
 0.19.1 fixes `merge` and `import`, which could re-tag `live` notes and the notes of the target as another
 environment.
 0.19.0 lists all notes on the extension's review page, by site, page, session label or status, and lets
@@ -139,7 +141,7 @@ What is in the tree:
   `app` — a missing `federates` is a start error, not a warning.
 - **Distribution.** The package is named `@popoboxxo/bluepencil` and is not on the npm registry
   yet — install from the tag
-  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.1`; the `prepare` script builds
+  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.2`; the `prepare` script builds
   `dist/` during install; tags up to v0.17.x carry the old name `bluepencil`, which the
   `@popoboxxo/bluepencil@` prefix overrides) or use the release artifacts: loader, layer, package tarball, the MV3 browser
   extension, one `SHA256SUMS` over all of them, and the hub image on
@@ -497,7 +499,7 @@ process: `/notes` for the page, `/mcp` for the agent, `/config` to describe it w
 ```yaml
 services:
   hub:
-    image: ghcr.io/popoboxxo/bluepencil:0.19.1
+    image: ghcr.io/popoboxxo/bluepencil:0.19.2
     ports: ["127.0.0.1:8787:8787"]
     volumes: ["bluepencil-notes:/data"]
     environment:
@@ -589,7 +591,7 @@ docker run -i --rm --network bluepencil-federation \
   --env-file .env \
   --no-healthcheck \
   -v "$PWD/instances.json:/etc/bluepencil/instances.json:ro" \
-  ghcr.io/popoboxxo/bluepencil:0.19.1 bluepencil-federator \
+  ghcr.io/popoboxxo/bluepencil:0.19.2 bluepencil-federator \
   --registry /etc/bluepencil/instances.json --read-only --allow-insecure
 ```
 
@@ -1110,7 +1112,7 @@ tagged commit, builds the assets and publishes them — no manual upload steps.
   job publishes the digest-checked release tarball with trusted publishing
   ([docs/RELEASING.md](docs/RELEASING.md#the-npm-registry)).
 
-Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.1`. The full procedure, failure modes
+Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.2`. The full procedure, failure modes
 and the store workflow are in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Documentation

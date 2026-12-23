@@ -246,7 +246,7 @@ The recipes expect `bluepencil` on the `PATH`, installed globally from a release
 package, `@popoboxxo/bluepencil`, is not on the npm registry yet):
 
 ```bash
-npm i -g https://github.com/Popoboxxo/bluepencil/releases/download/v0.19.1/bluepencil-0.19.1.tgz
+npm i -g https://github.com/Popoboxxo/bluepencil/releases/download/v0.19.2/bluepencil-0.19.2.tgz
 ```
 
 If you run from a checkout instead, use `node` as the command and

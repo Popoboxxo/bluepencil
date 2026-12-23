@@ -55,6 +55,8 @@ import {
   DEFAULT_BASE_PATH,
   JSON_CONTENT_TYPE,
   SERVER_VERSION,
+  assertStoredEnvironments,
+  foreignEnvironments,
   HUB_APP_NAME,
   HUB_EXPORTED_BY,
   THROTTLE_BUDGETS,
@@ -683,10 +685,11 @@ function readTextIfExists(path: string): string | null {
  *     an unknown enum, an empty body or a missing field refuses the start;
  *   * a legacy document (no `schemaVersion`, or a bare `Note[]`) goes through the shared
  *     migration (`src/data/migrate`), which never mutates the file.
+ * A legacy note without an environment takes the header's, else `environment` (the hub's).
  * Anything else — unparseable JSON, an empty file or a document that is not a note set at all —
  * raises `StoreFileError` and the process refuses to start.
  */
-export function parseNoteSet(text: string | null, path: string): Note[] {
+export function parseNoteSet(text: string | null, path: string, environment?: Environment): Note[] {
   if (text === null) return [];
   if (text.trim() === "") {
     throw new StoreFileError(`${path} is not a valid note set: the file is empty`);
@@ -705,17 +708,51 @@ export function parseNoteSet(text: string | null, path: string): Note[] {
       `${path} is not a valid note set: expected a bluepencil bundle (kind "${BUNDLE_KIND}") or an array of notes`,
     );
   }
-  const legacy = record === null || record.schemaVersion === undefined || record.schemaVersion === null;
   try {
-    return legacy ? migrateBundle(parsed).notes : assertBundle(parsed).notes;
+    return isLegacyNoteSet(parsed)
+      ? migrateBundle(withEnvironment(parsed, environment)).notes
+      : assertBundle(parsed).notes;
   } catch (error) {
     throw new StoreFileError(`${path} is not a valid note set: ${errorText(error)}`);
   }
 }
 
+function isLegacyNoteSet(parsed: unknown): boolean {
+  if (Array.isArray(parsed)) return true;
+  return isRecord(parsed) && (parsed.schemaVersion === undefined || parsed.schemaVersion === null);
+}
+
+/** Gives the notes of a legacy document that name no environment the header's, else `fallback`. */
+function withEnvironment(parsed: unknown, fallback: Environment | undefined): unknown {
+  const record = Array.isArray(parsed) ? { notes: parsed } : parsed;
+  if (fallback === undefined || !isRecord(record) || !Array.isArray(record.notes)) return parsed;
+  const environment = isEnvironment(record.environment) ? record.environment : fallback;
+  const notes = record.notes.map((note: unknown) =>
+    isRecord(note) && (note.environment === undefined || note.environment === null)
+      ? { ...note, environment }
+      : note,
+  );
+  return Array.isArray(parsed) ? notes : { ...record, notes };
+}
+
+/**
+ * The store text as the MCP door reads it: its adapter would read a legacy note without an
+ * environment as `dev`, so it gets the hub's here, exactly as over HTTP. A text that is missing,
+ * current or unreadable is passed on unchanged.
+ */
+function storeTextFor(text: string | null, environment: Environment): string | null {
+  if (text === null) return null;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return isLegacyNoteSet(parsed) ? JSON.stringify(withEnvironment(parsed, environment)) : text;
+  } catch {
+    return text;
+  }
+}
+
 /** The notes of a store file, or `[]` for a file that does not exist yet. */
-export function loadNotes(path: string): Note[] {
-  return parseNoteSet(readTextIfExists(path), path);
+export function loadNotes(path: string, environment?: Environment): Note[] {
+  return parseNoteSet(readTextIfExists(path), path, environment);
 }
 
 export interface FileNoteStore {
@@ -741,11 +778,20 @@ export function createFileStore(options: {
   exportedBy?: string;
   now?: () => string;
 }): FileNoteStore {
-  const state: NoteStoreState = { notes: loadNotes(options.storePath) };
+  const state: NoteStoreState = { notes: loadNotes(options.storePath, options.environment) };
+  const foreign = foreignEnvironments(state.notes, options.environment);
+  if (foreign.length > 0) {
+    throw new StoreFileError(
+      `${options.storePath} holds ${foreign.join(", ")} note(s), which this ${options.environment} hub ` +
+        "would re-tag; start it with the environment of the notes, or use another store file",
+    );
+  }
   const appName = options.appName ?? HUB_APP_NAME;
 
-  const bundleText = (current: NoteStoreState): string =>
-    bundleToJson(
+  const bundleText = (current: NoteStoreState): string => {
+    // The file can change while the hub runs, so the startup check is not enough (NFR-18).
+    assertStoredEnvironments(current.notes, options.environment);
+    return bundleToJson(
       createBundle(current.notes, {
         environment: options.environment,
         app: { name: appName },
@@ -754,6 +800,7 @@ export function createFileStore(options: {
       }),
       { pretty: true },
     );
+  };
 
   return {
     state,
@@ -1223,7 +1270,7 @@ async function respond(
   // before each request — a note an agent wrote over MCP (or a human wrote in an editor) is visible
   // to the next browser request, and this hub's own writes are based on what is actually on disk.
   try {
-    store.state.notes = loadNotes(options.storePath);
+    store.state.notes = loadNotes(options.storePath, options.environment);
   } catch (error) {
     // A file that became unreadable mid-run keeps the last good set: refusing every request would
     // turn one bad edit into an outage, and the next readable state wins.
@@ -1241,13 +1288,13 @@ async function respond(
     { method, url, headers: request.headers, body, ...(remote === undefined ? {} : { remote }) },
     context,
     {
-      read: async () => readTextIfExists(options.storePath),
+      read: async () => storeTextFor(readTextIfExists(options.storePath), options.environment),
       write: async (text) => {
         writeAtomic(options.storePath, text);
         if (options.mirror !== undefined) {
           // The mirror is a second rendering of the same set, so it is refreshed from what was just
           // written — otherwise `--mirror` would silently drift behind an MCP write.
-          store.state.notes = loadNotes(options.storePath);
+          store.state.notes = loadNotes(options.storePath, options.environment);
           writeAtomic(options.mirror, store.mirrorText() ?? "");
         }
       },
@@ -3329,9 +3376,10 @@ that is not application/json is 415; a known path with the wrong method is 405; 
 {"error":{"code","message"}}. --read-only refuses every note write (403); admin mint/revoke stay
 available because they manage credentials, not notes. The hub is bound to ONE
 environment: a write that names another one is refused (400) unless --allow-env-mismatch promotes
-it (FR-14.8). The store file is canonical bundle JSON, written atomically; a corrupt store file
-refuses the start (exit 2) instead of being served as an empty set. --root serves a static
-directory with an index.html fallback on the same origin.
+it (FR-14.8). Stored notes are never re-tagged: a store file holding notes of another environment
+refuses the start (exit 2). The store file is canonical bundle JSON, written atomically; a corrupt
+store file refuses the start (exit 2) instead of being served as an empty set. --root serves a
+static directory with an index.html fallback on the same origin.
 
 CORS (SEC-06): off by default. --cors needs an explicit value — a bare --cors is a usage error
 (cors_value_missing), because it used to mean "every origin" without anyone saying so. --cors '*'
