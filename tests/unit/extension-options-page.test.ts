@@ -86,3 +86,11 @@ describe("options page — the credential comes from its one module (AC-B53)", (
     expect(CREDENTIAL_COPY_SOURCE).not.toMatch(/from "\.\/handoff"/);
   });
 });
+
+describe("options page — the fields stay inside their frame", () => {
+  it("sizes the full-width fields including padding and border", () => {
+    expect(OPTIONS_HTML).toMatch(
+      /select, input\[type=text\], input\[type=password\] \{[^}]*box-sizing: border-box;[^}]*width: 100%;/,
+    );
+  });
+});

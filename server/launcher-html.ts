@@ -13,6 +13,7 @@
  *  - no JavaScript, no external asset, every class `bp-` prefixed, every custom property `--bp-*`.
  */
 import type { AdminStrings } from "./admin-i18n";
+import { BRAND_MARK, BRAND_MARK_CSS } from "./brand";
 import { escapeHtml } from "./html";
 
 /**
@@ -45,6 +46,7 @@ export function renderLauncherHtml(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(s.launcherTitle)}</title>
 <style>
+  ${BRAND_MARK_CSS}
   :root { color-scheme: light dark; --bp-bg:#fbfbfd; --bp-fg:#1c1c1f; --bp-muted:#61616a; --bp-line:#e3e3ea;
           --bp-card:#fff; --bp-accent:#2f5fd0; --bp-danger:#b3261e; }
   @media (prefers-color-scheme: dark) {
@@ -69,7 +71,7 @@ export function renderLauncherHtml(
 </head>
 <body>
 <main class="bp-card">
-  <h1>${escapeHtml(s.launcherHeading)}</h1>${error}
+  <h1>${BRAND_MARK}${escapeHtml(s.launcherHeading)}</h1>${error}
   <p class="bp-muted">${escapeHtml(s.launcherHelp)}</p>
   <form method="post" action="${escapeHtml(options.action)}" enctype="application/x-www-form-urlencoded">
     <label for="secret">${escapeHtml(s.secretLabel)}</label>

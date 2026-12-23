@@ -9,6 +9,7 @@
  * configured, so a hub that only accepts API tokens never advertises a login route it cannot finish.
  */
 import type { AdminStrings } from "./admin-i18n";
+import { BRAND_MARK, BRAND_MARK_CSS } from "./brand";
 import { escapeHtml } from "./html";
 
 export interface LoginPageOptions {
@@ -48,6 +49,7 @@ export function renderLoginHtml(strings: AdminStrings, options: LoginPageOptions
 <meta name="robots" content="noindex, nofollow">
 <title>${escapeHtml(s.title)} — ${escapeHtml(s.oidcLogin)}</title>
 <style>
+  ${BRAND_MARK_CSS}
   :root { color-scheme: light dark; --bp-bg:#fbfbfd; --bp-fg:#1c1c1f; --bp-muted:#61616a; --bp-line:#e3e3ea;
           --bp-card:#fff; --bp-accent:#2f5fd0; --bp-danger:#b3261e; --bp-ok:#1a7f37; }
   @media (prefers-color-scheme: dark) {
@@ -76,7 +78,7 @@ export function renderLoginHtml(strings: AdminStrings, options: LoginPageOptions
 </head>
 <body>
 <main>
-  <h1>Bluepencil <span>${escapeHtml(s.oidcLogin)}</span></h1>
+  <h1>${BRAND_MARK}Bluepencil <span>${escapeHtml(s.oidcLogin)}</span></h1>
   <p>${escapeHtml(s.oidcLoginHelp)}</p>
   <button type="button" id="oidc-start">${escapeHtml(s.oidcLogin)}</button>
   <span class="bp-status" id="oidc-status" role="status" aria-live="polite"></span>

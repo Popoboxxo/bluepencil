@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Bluepencil — settings</title>
+<link rel="icon" type="image/png" href="icons/icon32.png">
 <style>
   :root {
     color-scheme: light dark;
@@ -36,12 +37,16 @@
     background: Canvas; color: CanvasText;
   }
   h1 { font-size: 1.35rem; margin: 0 0 .25rem; }
+  .brand { display: flex; align-items: center; gap: .6rem; }
   p.lede { margin: 0 0 2rem; color: var(--bp-muted); }
   fieldset { border: 1px solid var(--bp-border); border-radius: 8px; margin: 0 0 1.25rem; padding: 1rem 1.15rem 1.15rem; }
   legend { padding: 0 .4rem; font-weight: 600; font-size: .9rem; }
   label { display: block; margin: 0 0 .9rem; }
   label > span { display: block; font-weight: 500; margin-bottom: .2rem; }
   select, input[type=text], input[type=password] {
+    /* border-box: without it padding and border are added to the 100% and a text field ends up
+       wider than its fieldset. */
+    box-sizing: border-box;
     width: 100%; padding: .45rem .55rem; font: inherit;
     border: 1px solid var(--bp-border); border-radius: 6px;
     /* `Field`/`FieldText` are the browser's own pair for form controls: it uses the same pair for the
@@ -108,7 +113,7 @@
 </style>
 </head>
 <body>
-  <h1>Bluepencil</h1>
+  <header class="brand"><img src="icons/icon48.png" alt="" width="32" height="32"><h1>Bluepencil</h1></header>
   <p class="lede">Click the toolbar button on any page to annotate it.</p>
 
   <!-- The disclosure the Chrome Web Store's User Data FAQ requires *in the product's own UI* — a store

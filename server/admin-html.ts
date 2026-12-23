@@ -28,6 +28,7 @@
  *   `textContent`, never concatenated HTML.
  */
 import { ADMIN_STRINGS, type AdminStrings } from "./admin-i18n";
+import { BRAND_FAVICON, BRAND_MARK, BRAND_MARK_CSS } from "./brand";
 import { escapeHtml } from "./html";
 
 /**
@@ -60,7 +61,9 @@ function adminHead(s: AdminStrings): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(s.title)}</title>
+${BRAND_FAVICON}
 <style>
+  ${BRAND_MARK_CSS}
   :root { color-scheme: light dark; --bp-bg:#fbfbfd; --bp-fg:#1c1c1f; --bp-muted:#61616a; --bp-line:#e3e3ea;
           --bp-card:#fff; --bp-accent:#2f5fd0; --bp-danger:#b3261e; --bp-ok:#1a7f37; --bp-warn:#8a6d00; }
   @media (prefers-color-scheme: dark) {
@@ -116,7 +119,7 @@ function adminHead(s: AdminStrings): string {
 function adminLoginCard(s: AdminStrings, options: AdminPageOptions): string {
   return `<body>
 <main>
-  <h1>Bluepencil <span class="bp-muted">${escapeHtml(s.brandAdmin)}</span></h1>
+  <h1>${BRAND_MARK}Bluepencil <span class="bp-muted">${escapeHtml(s.brandAdmin)}</span></h1>
   <p class="bp-muted" id="conn-line">${escapeHtml(s.notConnected)}</p>
 
   <section id="login" class="bp-card">

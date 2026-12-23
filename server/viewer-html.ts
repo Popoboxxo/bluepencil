@@ -8,6 +8,8 @@
  * because a bookmarklet has to carry it somewhere (documented as a limit).
  */
 
+import { BRAND_FAVICON, BRAND_MARK, BRAND_MARK_CSS } from "./brand";
+
 export interface ViewerHtmlInput {
   /** API base, e.g. `/bluepencil/api` (no trailing slash). */
   base: string;
@@ -41,7 +43,9 @@ export function renderViewerHtml(input: ViewerHtmlInput): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>bluepencil viewer</title>
+${BRAND_FAVICON}
 <style>
+  ${BRAND_MARK_CSS}
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -68,7 +72,7 @@ export function renderViewerHtml(input: ViewerHtmlInput): string {
 </head>
 <body>
 <header>
-  <h1>bluepencil viewer</h1>
+  <h1>${BRAND_MARK}bluepencil viewer</h1>
   <span class="meta">${esc(input.environment)} · ${esc(input.base)}</span>
   <form id="open" autocomplete="off">
     <input id="url" type="url" placeholder="https://…" required>

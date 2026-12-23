@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { fillTemplate, renderLauncherHtml } from "../../server/launcher-html";
 import { ADMIN_STRINGS } from "../../server/admin-i18n";
+import { BRAND_MARK } from "../../server/brand";
 import { BASE } from "./helpers/viewer-harness";
 
 const ACTION = `${BASE}/viewer/start`;
@@ -65,7 +66,7 @@ describe("launcher page — the form contract (AC-L01)", () => {
     expect(html).toContain('<meta charset="utf-8">');
     expect(html).toContain('<meta name="viewport"');
     expect(html).toContain("<title>Bluepencil — viewer</title>");
-    expect(html).toContain("<h1>Viewer login</h1>");
+    expect(html).toContain(`<h1>${BRAND_MARK}Viewer login</h1>`);
     expect(html).toContain("The hub&#39;s admin secret");
   });
 

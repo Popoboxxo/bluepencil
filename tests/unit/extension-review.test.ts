@@ -565,7 +565,8 @@ describe("source assertions — the properties that must not regress", () => {
 
   it("carries no inline event handler and no remote resource", () => {
     expect(html).not.toMatch(/\son[a-z]+\s*=/i);
-    expect(html).not.toMatch(/<link\b/);
+    // The one link is the packaged icon; a relative path cannot name a remote resource.
+    expect(html.match(/<link\b[^>]*>/g)).toEqual(['<link rel="icon" type="image/png" href="icons/icon32.png">']);
     expect(html).not.toMatch(/web_accessible_resources/);
   });
 });

@@ -1,4 +1,4 @@
-# bluepencil
+# <img src="docs/images/icon.png" alt="bluepencil icon: a blue pencil" width="40" height="40" align="top"> bluepencil
 
 > **Annotate any web app — text and design notes, anchored to the element, readable by humans *and* agents.**
 
@@ -14,7 +14,7 @@ shared by UI, CLI, hub and MCP.
 
 | Section | What you find |
 |---|---|
-| [Status](#status) | What `0.19.2` contains — and what it honestly does not |
+| [Status](#status) | What `0.19.3` contains — and what it honestly does not |
 | [Which way do I need?](#which-way-do-i-need) | **Start here:** one row per usage mode × what it requires |
 | [Why the name](#why-the-name) | Where the metaphor comes from |
 | [Quick start](#quick-start) | Build, artifact table, one `init()` call, the runtime handle |
@@ -36,7 +36,9 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.19.2`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+**`0.19.3`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.19.3 puts the project icon on the extension's own pages and on the pages the hub serves, and keeps
+the text fields of the options page inside their frame.
 0.19.2 stops the hub from re-tagging stored notes: a store file holding notes of another environment is
 refused instead of rewritten.
 0.19.1 fixes `merge` and `import`, which could re-tag `live` notes and the notes of the target as another
@@ -141,7 +143,7 @@ What is in the tree:
   `app` — a missing `federates` is a start error, not a warning.
 - **Distribution.** The package is named `@popoboxxo/bluepencil` and is not on the npm registry
   yet — install from the tag
-  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.2`; the `prepare` script builds
+  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.3`; the `prepare` script builds
   `dist/` during install; tags up to v0.17.x carry the old name `bluepencil`, which the
   `@popoboxxo/bluepencil@` prefix overrides) or use the release artifacts: loader, layer, package tarball, the MV3 browser
   extension, one `SHA256SUMS` over all of them, and the hub image on
@@ -499,7 +501,7 @@ process: `/notes` for the page, `/mcp` for the agent, `/config` to describe it w
 ```yaml
 services:
   hub:
-    image: ghcr.io/popoboxxo/bluepencil:0.19.2
+    image: ghcr.io/popoboxxo/bluepencil:0.19.3
     ports: ["127.0.0.1:8787:8787"]
     volumes: ["bluepencil-notes:/data"]
     environment:
@@ -591,7 +593,7 @@ docker run -i --rm --network bluepencil-federation \
   --env-file .env \
   --no-healthcheck \
   -v "$PWD/instances.json:/etc/bluepencil/instances.json:ro" \
-  ghcr.io/popoboxxo/bluepencil:0.19.2 bluepencil-federator \
+  ghcr.io/popoboxxo/bluepencil:0.19.3 bluepencil-federator \
   --registry /etc/bluepencil/instances.json --read-only --allow-insecure
 ```
 
@@ -896,6 +898,9 @@ stays the host's own behaviour; `[data-bp-ignore]` and `canAnnotate` still veto.
 The MV3 extension mounts the same layer the attach tag does, on any page, without editing that page.
 It is the only mode whose configuration is a UI instead of markup.
 
+<img src="docs/images/extension-new-note.png" alt="A demo page with the layer's bar at the top and the dialog for a new text note on the headline, with topic, intent and note text" width="49%"> <img src="docs/images/extension-note-list.png" alt="The note list opened beside the demo page: two open notes with their filters, export buttons and reply field" width="49%">
+<img src="docs/images/extension-options.png" alt="The extension's options page: the disclosure of what is stored, then the settings for environment, app name and session label" width="49%"> <img src="docs/images/extension-review-list.png" alt="The extension's review page listing all notes of a browser profile, grouped by site, with filters for site, session label and status" width="49%">
+
 ### What you need
 
 * A Chromium-based browser, **Chrome 116 or newer** — `minimum_chrome_version` in
@@ -1112,7 +1117,7 @@ tagged commit, builds the assets and publishes them — no manual upload steps.
   job publishes the digest-checked release tarball with trusted publishing
   ([docs/RELEASING.md](docs/RELEASING.md#the-npm-registry)).
 
-Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.2`. The full procedure, failure modes
+Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.3`. The full procedure, failure modes
 and the store workflow are in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Documentation
