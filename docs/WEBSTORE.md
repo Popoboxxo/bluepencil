@@ -399,10 +399,35 @@ nothing in this repository can repair the triple. The usual causes, in order:
 4. `CLIENT_SECRET` was rotated after the token was minted.
 
 Recovery is an operator action: create/confirm a Web-application OAuth client in the Cloud project,
-mint a fresh refresh token with `offline_access` for that exact client, and replace `CLIENT_ID`,
+mint a fresh refresh token for that exact client (below), and replace `CLIENT_ID`,
 `CLIENT_SECRET` and `REFRESH_TOKEN` together. Then re-run the workflow's `check-credentials` mode
 before trusting a release to publish. The repo-side check is green again only when that exchange
 answers 200.
+
+## When the credentials answer `400 invalid_grant`
+
+The client is accepted, the refresh token is not: it expired or was revoked. The log shows the OAuth
+code and Google's description, for example `invalid_grant: Bad Request`. The most common cause is an
+OAuth consent screen with user type *External* and publishing status *Testing*: Google then expires the
+refresh token after **7 days**
+([OAuth 2.0](https://developers.google.com/identity/protocols/oauth2#expiration)). Set the publishing
+status to *In production* first, otherwise the new token expires the same way. Other causes: access was
+revoked in the Google account, the token was unused for six months, or newer tokens pushed it over the
+per-account limit.
+
+To mint a new refresh token
+([Use the Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api)):
+
+1. The OAuth client is of type **Web application** and lists
+   `https://developers.google.com/oauthplayground` as an authorized redirect URI.
+2. Open the [OAuth 2.0 Playground](https://developers.google.com/oauthplayground), choose
+   *Use your own OAuth credentials* in the settings, and enter that client's id and secret.
+3. Authorize the scope `https://www.googleapis.com/auth/chromewebstore` with the account that owns the
+   store item. A refresh token is only issued for `access_type=offline` (the Playground's default
+   *Access type: Offline*). There is no `offline_access` scope at Google.
+4. Exchange the authorization code for tokens and store the refresh token as the `REFRESH_TOKEN`
+   secret. Do not put it in a file, a command line or a chat.
+5. Run the workflow's `check-credentials` mode.
 
 ## Where these rules come from
 

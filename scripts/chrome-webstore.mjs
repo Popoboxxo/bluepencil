@@ -32,6 +32,7 @@
  * No dependencies (NFR-4); Node >= 22 for global `fetch`.
  */
 import { readFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -63,6 +64,22 @@ export const ENV = {
 };
 
 const TIMEOUT_MS = 120_000;
+
+/** An upload the store is still processing is polled this often, for at most five minutes. */
+const POLL_INTERVAL_MS = 5_000;
+const POLL_ATTEMPTS = 60;
+
+/**
+ * `UploadState` of the v2 API (`https://chromewebstore.googleapis.com/$discovery/rest?version=v2`)
+ * is SUCCEEDED, IN_PROGRESS, FAILED or NOT_FOUND. Its field description still says
+ * `UPLOAD_IN_PROGRESS`, and `SUCCESS` is the v1 spelling, so both spellings are read.
+ */
+const UPLOAD_DONE = new Set(["SUCCEEDED", "SUCCESS"]);
+const UPLOAD_PENDING = new Set(["IN_PROGRESS", "UPLOAD_IN_PROGRESS"]);
+const UPLOAD_FAILED = new Set(["FAILED", "NOT_FOUND"]);
+
+/** `ItemState` values of a publish response that mean the submission is under way or done. */
+const PUBLISH_ACCEPTED = new Set(["PENDING_REVIEW", "STAGED", "PUBLISHED", "PUBLISHED_TO_TESTERS"]);
 const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04]; // "PK\x03\x04"
 
 export class WebstoreError extends Error {
@@ -160,7 +177,10 @@ async function readBody(response) {
 /** Turn an API error payload into one readable line; the payload shapes differ between endpoints. */
 function describeFailure(body) {
   if (body && typeof body === "object") {
-    if (typeof body.error_description === "string") return body.error_description;
+    // OAuth errors carry a code and a description; the code (`invalid_grant`) is what one searches for.
+    if (typeof body.error_description === "string") {
+      return typeof body.error === "string" ? `${body.error}: ${body.error_description}` : body.error_description;
+    }
     if (body.error && typeof body.error === "object" && body.error.message) return body.error.message;
     if (typeof body.error === "string") return body.error;
     if (Array.isArray(body.itemError) && body.itemError.length > 0) {
@@ -172,6 +192,14 @@ function describeFailure(body) {
     if (typeof body.raw === "string") return body.raw.slice(0, 400);
   }
   return "no detail in the response body";
+}
+
+/** Remove the credentials from a message built out of a response that may echo the request. */
+function redact(text, config) {
+  return [config.clientId, config.clientSecret, config.refreshToken].reduce(
+    (result, value) => result.replaceAll(value, "[redacted]"),
+    text,
+  );
 }
 
 /**
@@ -205,7 +233,7 @@ export async function requestAccessToken(config, fetchImpl) {
   const body = await readBody(response);
   if (!response.ok || typeof body.access_token !== "string") {
     throw new WebstoreError(
-      `token exchange refused (HTTP ${response.status}): ${describeFailure(body)}`,
+      `token exchange refused (HTTP ${response.status}): ${redact(describeFailure(body), config)}`,
       EXIT.token,
     );
   }
@@ -244,10 +272,40 @@ export async function uploadPackage(config, token, zip, fetchImpl) {
     throw new WebstoreError(`upload refused (HTTP ${response.status}): ${describeFailure(body)}`, EXIT.upload);
   }
   const state = body?.uploadState;
-  if (typeof state === "string" && state !== "SUCCESS" && state !== "UPLOAD_IN_PROGRESS") {
-    throw new WebstoreError(`upload not accepted: ${state}`, EXIT.upload);
+  if (!UPLOAD_DONE.has(state) && !UPLOAD_PENDING.has(state)) {
+    throw new WebstoreError(`upload not accepted: ${state ?? "no uploadState in the response"}`, EXIT.upload);
   }
-  return { state: typeof state === "string" ? state : "SUCCESS", body };
+  return { state, body };
+}
+
+/**
+ * Poll `fetchStatus` until an upload in progress has succeeded. A missing or unspecified state is
+ * treated as "not there yet"; the bound ends it.
+ * @param {{ extensionId: string, publisherId: string }} config
+ * @param {string} token
+ * @param {typeof fetch} fetchImpl
+ * @param {(milliseconds: number) => Promise<unknown>} wait
+ */
+export async function waitForUpload(config, token, fetchImpl, wait) {
+  for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
+    await wait(POLL_INTERVAL_MS);
+    let status;
+    try {
+      status = await fetchStatus(config, token, fetchImpl);
+    } catch (error) {
+      // Same request as the credential check, but here it is the upload that could not be confirmed.
+      if (error instanceof WebstoreError) throw new WebstoreError(error.message, EXIT.upload);
+      throw error;
+    }
+    const state = status?.lastAsyncUploadState;
+    if (UPLOAD_DONE.has(state)) return;
+    if (UPLOAD_FAILED.has(state)) throw new WebstoreError(`upload failed in processing: ${state}`, EXIT.upload);
+  }
+  throw new WebstoreError(
+    `upload still processing after ${(POLL_ATTEMPTS * POLL_INTERVAL_MS) / 1000} s — nothing was published; ` +
+      "check the dashboard before re-running",
+    EXIT.upload,
+  );
 }
 
 /**
@@ -283,8 +341,9 @@ export async function publishItem(config, token, fetchImpl) {
       EXIT.publish,
     );
   }
-  if (Array.isArray(body?.status) && !body.status.includes("OK")) {
-    throw new WebstoreError(`publish not accepted: ${body.status.join(", ")}`, EXIT.publish);
+  // v2 answers with the submission's `state`; REJECTED, CANCELLED and anything unknown are failures.
+  if (!PUBLISH_ACCEPTED.has(body?.state)) {
+    throw new WebstoreError(`publish not accepted: ${body?.state ?? "no state in the response"}`, EXIT.publish);
   }
   return body;
 }
@@ -340,6 +399,7 @@ export function assertZipBytes(zip, path) {
  *   readFileImpl?: typeof readFile,
  *   log?: (line: string) => void,
  *   report?: (line: string) => void,
+ *   sleep?: (milliseconds: number) => Promise<unknown>,
  * }} options
  * @returns {Promise<number>} exit code
  */
@@ -350,6 +410,7 @@ export async function run({
   readFileImpl = readFile,
   log = console.log,
   report = console.error,
+  sleep: wait = sleep,
 } = {}) {
   let options;
   try {
@@ -399,11 +460,11 @@ export async function run({
     }
 
     const uploaded = await uploadPackage(config, token, zip, fetchImpl);
-    log(
-      uploaded.state === "UPLOAD_IN_PROGRESS"
-        ? "chrome-webstore: upload accepted and still processing — the store reports the outcome in the dashboard"
-        : "chrome-webstore: upload accepted",
-    );
+    if (UPLOAD_PENDING.has(uploaded.state)) {
+      log("chrome-webstore: upload is still processing — polling the item status");
+      await waitForUpload(config, token, fetchImpl, wait);
+    }
+    log("chrome-webstore: upload accepted");
 
     if (!options.publish) {
       log(
@@ -413,8 +474,8 @@ export async function run({
       return EXIT.ok;
     }
 
-    await publishItem(config, token, fetchImpl);
-    log("chrome-webstore: publish request accepted — the store submits the version for review");
+    const published = await publishItem(config, token, fetchImpl);
+    log(`chrome-webstore: publish request accepted (state: ${published.state})`);
     return EXIT.ok;
   } catch (error) {
     if (error instanceof WebstoreError) {

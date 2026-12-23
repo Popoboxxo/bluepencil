@@ -35,6 +35,7 @@ interface RunOptions {
   readFileImpl?: (path: string) => Promise<Buffer>;
   log?: (line: string) => void;
   report?: (line: string) => void;
+  sleep?: (milliseconds: number) => Promise<void>;
 }
 
 interface WebstoreModule {
@@ -102,6 +103,9 @@ function harness(replies: Partial<Record<string, FakeResponse>> = {}): Harness {
               : undefined;
     if (reply) return reply;
     if (url === ENDPOINTS.token) return json({ access_token: "fixture-access-token" });
+    // The documented v2 shapes: `uploadState` for an upload, `state` for a publish.
+    if (url.includes(":upload")) return json({ uploadState: "SUCCEEDED" });
+    if (url.includes(":publish")) return json({ state: "PENDING_REVIEW" });
     return json({});
   };
 
@@ -113,6 +117,7 @@ function harness(replies: Partial<Record<string, FakeResponse>> = {}): Harness {
       env: { ...ENVIRONMENT },
       fetchImpl,
       readFileImpl: async () => ZIP,
+      sleep: async () => {},
       log: (line) => lines.push(line),
       report: (line) => errors.push(line),
     },
@@ -247,27 +252,124 @@ describe("stable exit codes", () => {
     expect(h.errors.join("\n")).toMatch(/Token has been expired/);
   });
 
+  it("shows the OAuth error code next to its description", async () => {
+    const h = harness({ token: json({ error: "invalid_grant", error_description: "Bad Request" }, 400) });
+    expect(await run({ ...h.options, argv: ["--check-credentials"] })).toBe(EXIT.token);
+    expect(h.errors.join("\n")).toContain("invalid_grant: Bad Request");
+  });
+
+  it("redacts a credential that an error response echoes back", async () => {
+    const echoed = ENVIRONMENT[ENV.refreshToken as string] as string;
+    const secret = ENVIRONMENT[ENV.clientSecret as string] as string;
+    const h = harness({ token: json({ error: "invalid_grant", error_description: `bad ${echoed} ${secret}` }, 400) });
+    await run({ ...h.options, argv: ["--check-credentials"] });
+    const output = h.errors.join("\n");
+    expect(output).toContain("invalid_grant");
+    expect(output).not.toContain(echoed);
+    expect(output).not.toContain(secret);
+  });
+
   it("maps a refused upload to 3 and a refused publish to 4", async () => {
-    const uploadFailure = harness({ upload: json({ itemError: [{ error_code: "ITEM_NOT_UPDATABLE" }] }, 400) });
+    const uploadFailure = harness({ upload: json({ error: { message: "ITEM_NOT_UPDATABLE" } }, 400) });
     expect(await run({ ...uploadFailure.options, argv: ["--zip", "extension.zip"] })).toBe(EXIT.upload);
     expect(uploadFailure.errors.join("\n")).toMatch(/ITEM_NOT_UPDATABLE/);
 
-    const publishFailure = harness({
-      upload: json({ uploadState: "SUCCESS" }),
-      publish: json({ status: ["ITEM_NOT_FOUND"] }),
-    });
+    const publishFailure = harness({ publish: json({ error: { message: "PUBLISH_CONDITION_NOT_MET" } }, 400) });
     expect(
       await run({ ...publishFailure.options, argv: ["--zip", "extension.zip", "--publish"] }),
     ).toBe(EXIT.publish);
-    expect(publishFailure.errors.join("\n")).toMatch(/ITEM_NOT_FOUND/);
+    expect(publishFailure.errors.join("\n")).toMatch(/PUBLISH_CONDITION_NOT_MET/);
   });
 
-  it("treats an upload that the store has not finished as accepted, not as a failure", async () => {
-    const h = harness({ upload: json({ uploadState: "UPLOAD_IN_PROGRESS" }) });
-    expect(await run({ ...h.options, argv: ["--zip", "extension.zip"] })).toBe(EXIT.ok);
-    expect(h.lines.join("\n")).toMatch(/still processing/);
+  it("never prints a publish request as accepted for a failure or unknown state", async () => {
+    for (const body of [{ state: "REJECTED" }, { state: "CANCELLED" }, { state: "ITEM_STATE_UNSPECIFIED" }, {}]) {
+      const h = harness({ publish: json(body) });
+      expect(await run({ ...h.options, argv: ["--zip", "extension.zip", "--publish"] })).toBe(EXIT.publish);
+      expect(h.errors.join("\n")).toMatch(/publish not accepted/);
+    }
   });
 
+  it("accepts every documented non-failure publish state and names it", async () => {
+    for (const state of ["PENDING_REVIEW", "STAGED", "PUBLISHED", "PUBLISHED_TO_TESTERS"]) {
+      const h = harness({ publish: json({ state }) });
+      expect(await run({ ...h.options, argv: ["--zip", "extension.zip", "--publish"] })).toBe(EXIT.ok);
+      expect(h.lines.join("\n")).toContain(state);
+    }
+  });
+});
+
+describe("upload states (v2)", () => {
+  it("accepts both spellings of a finished upload", async () => {
+    for (const uploadState of ["SUCCEEDED", "SUCCESS"]) {
+      const h = harness({ upload: json({ uploadState }) });
+      expect(await run({ ...h.options, argv: ["--zip", "extension.zip", "--publish"] })).toBe(EXIT.ok);
+      expect(publishes(h.requests)).toHaveLength(1);
+    }
+  });
+
+  it("refuses a failed, missing or unknown upload state and does not publish", async () => {
+    for (const body of [{ uploadState: "FAILED" }, { uploadState: "NOT_FOUND" }, { uploadState: "WHAT" }, {}]) {
+      const h = harness({ upload: json(body) });
+      expect(await run({ ...h.options, argv: ["--zip", "extension.zip", "--publish"] })).toBe(EXIT.upload);
+      expect(publishes(h.requests)).toHaveLength(0);
+    }
+  });
+
+  /** An upload that is still processing, then one fetchStatus reply per poll (the last one repeats). */
+  function polling(uploadState: string, ...replies: FakeResponse[]): Harness {
+    const h = harness({ upload: json({ uploadState }) });
+    const inner = h.options.fetchImpl as (url: string, init: object) => Promise<FakeResponse>;
+    let poll = 0;
+    h.options.fetchImpl = async (url: string, init: object) => {
+      const fallback = await inner(url, init);
+      if (!url.includes(":fetchStatus")) return fallback;
+      return replies[Math.min(poll++, replies.length - 1)] as FakeResponse;
+    };
+    return h;
+  }
+
+  const statusPolls = (h: Harness): FakeRequest[] => h.requests.filter((r) => r.url.includes(":fetchStatus"));
+
+  it("polls fetchStatus for an upload in progress and publishes only after it succeeded", async () => {
+    for (const uploadState of ["IN_PROGRESS", "UPLOAD_IN_PROGRESS"]) {
+      const h = polling(
+        uploadState,
+        json({ lastAsyncUploadState: "IN_PROGRESS" }),
+        json({ lastAsyncUploadState: "SUCCEEDED" }),
+      );
+      expect(await run({ ...h.options, argv: ["--zip", "extension.zip", "--publish"] })).toBe(EXIT.ok);
+      expect(statusPolls(h)).toHaveLength(2);
+      expect(h.requests.at(-1)?.url).toContain(":publish");
+    }
+  });
+
+  it("fails when the polled upload fails, or the status request is refused", async () => {
+    for (const reply of [json({ lastAsyncUploadState: "FAILED" }), json({ lastAsyncUploadState: "NOT_FOUND" }), json({}, 500)]) {
+      const h = polling("IN_PROGRESS", reply);
+      expect(await run({ ...h.options, argv: ["--zip", "extension.zip", "--publish"] })).toBe(EXIT.upload);
+      expect(publishes(h.requests)).toHaveLength(0);
+    }
+  });
+
+  it("gives up after a bounded number of polls", async () => {
+    let waited = 0;
+    const h = polling("IN_PROGRESS", json({ lastAsyncUploadState: "IN_PROGRESS" }));
+    const code = await run({
+      ...h.options,
+      sleep: async (milliseconds) => {
+        waited += milliseconds;
+      },
+      argv: ["--zip", "extension.zip", "--publish"],
+    });
+    expect(code).toBe(EXIT.upload);
+    expect(waited).toBe(300_000);
+    expect(statusPolls(h)).toHaveLength(60);
+    expect(publishes(h.requests)).toHaveLength(0);
+    expect(h.errors.join("\n")).toMatch(/still processing/);
+  });
+});
+
+describe("secrets and output", () => {
   it("never prints the OAuth credentials — the item and publisher ids are not secrets", async () => {
     const h = harness();
     await run({ ...h.options, argv: ["--zip", "extension.zip", "--publish"] });
