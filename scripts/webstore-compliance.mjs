@@ -23,11 +23,12 @@
  *
  * No dependencies (NFR-4); runs on Node >= 22.22.2 like every other smoke script here.
  */
+import { readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { injectsCodeString } from "./lib/webstore-rules.mjs";
+import { iconProblems, injectsCodeString } from "./lib/webstore-rules.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
@@ -116,6 +117,17 @@ const FORBIDDEN_PERMISSIONS = [
 /* static checks — the manifest and the shipped code                           */
 /* -------------------------------------------------------------------------- */
 
+function checkIcons(name, manifest, base) {
+  const problems = iconProblems(manifest, (path) => {
+    try {
+      return readFileSync(join(base, path));
+    } catch {
+      return undefined;
+    }
+  });
+  check(name, problems.length === 0, problems.join("; "));
+}
+
 async function checkManifest() {
   const raw = await readFile(manifestPath, "utf8");
   const manifest = JSON.parse(raw);
@@ -141,9 +153,9 @@ async function checkManifest() {
     `name=${JSON.stringify(name)}`,
   );
 
-  // "Building Quality Products / Listing Requirements" §1: an icon is required for the listing. It is
-  // not part of the zip policy but it is part of a submittable item; reported, not fatal, because the
-  // icon is uploaded in the dashboard rather than read from the manifest.
+  // "Listing Requirements" §1: the listing needs an icon. Every declared size must exist and be real.
+  checkIcons("manifest icons are complete (16/32/48/128 PNG)", manifest, extDir);
+
   check(
     "manifest declares a pinned minimum Chrome version",
     typeof manifest.minimum_chrome_version === "string" && manifest.minimum_chrome_version.length > 0,
@@ -416,6 +428,8 @@ async function checkBoundaryArtefact() {
     return;
   }
 
+  checkIcons("build artefact: icons are complete", built, distDir);
+
   const hostPermissions = built.host_permissions ?? [];
   const optionalHosts = built.optional_host_permissions ?? [];
   const registers = /registerContentScripts|ensureBootstrapRegistered/.test(worker);
@@ -442,9 +456,15 @@ async function checkBoundaryArtefact() {
 /* the dashboard copy — present, and still in step with the manifest           */
 /* -------------------------------------------------------------------------- */
 
-async function checkDashboardCopy(permissions, hosts) {
+async function checkDashboardCopy(permissions, hosts, description) {
   const doc = await readIfPresent(webstoreDoc);
   if (!check("docs/WEBSTORE.md exists (the dashboard copy)", doc !== undefined, webstoreDoc)) return;
+
+  check(
+    "docs/WEBSTORE.md carries the manifest description verbatim",
+    doc.includes(description),
+    "the short-description block and the manifest disagree",
+  );
 
   // Every permission the manifest asks for must have a justification a human can paste. If the two
   // drift, the form is filled with a justification for a permission that is not requested — or, worse,
@@ -565,10 +585,10 @@ function adviseOnOpenQuestions(permissions, hosts) {
 /* -------------------------------------------------------------------------- */
 
 console.log("webstore-compliance — Chrome Web Store program policies\n");
-const { permissions, hosts } = await checkManifest();
+const { manifest, permissions, hosts } = await checkManifest();
 await checkShippedCode();
 await checkBoundaryArtefact();
-await checkDashboardCopy(permissions, hosts);
+await checkDashboardCopy(permissions, hosts, manifest.description);
 adviseOnOpenQuestions(permissions, hosts);
 
 console.log(

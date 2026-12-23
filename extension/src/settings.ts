@@ -34,9 +34,9 @@ export interface ExtensionSettings {
   /**
    * Which store the notes go to.
    *
-   * `chromeStorage` is the default and the reason this adapter exists: one store shared across
-   * every site and tab. `localStorage` is partitioned per origin, so a note taken on one site is
-   * invisible on the next — fine for the bookmarklet, wrong for an extension.
+   * `chromeStorage` is the default: notes live in the extension's own storage, one set per page
+   * origin (`bluepencil:v2:<origin>`), shared across that origin's tabs and listed for all origins
+   * on the review page. `localStorage` keeps them in the page's own storage instead.
    */
   store: "chromeStorage" | "localStorage" | "memory" | "http";
   /**

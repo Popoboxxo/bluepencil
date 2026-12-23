@@ -52,6 +52,7 @@ import { createHttpAdapter } from "bluepencil/adapters/http";
 
 const bp = init({
   enabled: () => currentUser.roles.includes("admin"),
+  autoEnable: true,           // with a gate, init() alone does not mount (or call bp.enable())
   adapter: createHttpAdapter({
     endpoint: "/api/v1/bluepencil",
     headers: () => ({ Authorization: `Bearer ${getToken()}` }),
@@ -221,6 +222,7 @@ This is the pattern the library was designed around.
 ```ts
 init({
   enabled: () => me.roles.includes("admin") && featureFlag("uiDebugNotes"),
+  autoEnable: true,           // with a gate, init() alone does not mount
   adapter: createHttpAdapter({ endpoint: "/api/v1/debug-notes", headers: authHeaders }),
   identity: { getUser: () => ({ id: me.id, name: me.email }) },
   getRoute: () => router.currentRoute.value.fullPath,

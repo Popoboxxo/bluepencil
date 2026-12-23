@@ -98,8 +98,8 @@ have been confirmed on a real Chrome profile with the release build loaded unpac
   accepted. A refusal names `permission_denied` and writes nothing.
 - **RC-2 — toolbar mount on a real profile page.** On an ordinary web page, click the toolbar
   button and confirm the overlay mounts and a note can be taken.
-- **RC-3 — Alt+Shift+B.** On the same page, press Alt+Shift+B and confirm the overlay toggles
-  without a second injection prompt.
+- **RC-3 — Alt+Shift+B.** On a freshly reloaded page, press Alt+Shift+B and confirm the overlay
+  mounts without a second injection prompt (the shortcut mounts; it does not switch off).
 
 ## The Chrome Web Store
 

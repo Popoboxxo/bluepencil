@@ -43,3 +43,50 @@ export function injectsCodeString(source) {
   }
   return false;
 }
+
+/** The sizes the store and the toolbar expect; 128 is the one the listing requires. */
+export const ICON_SIZES = Object.freeze(["16", "32", "48", "128"]);
+
+const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+
+/** Width and height from a PNG's IHDR chunk, or `null` when the bytes are not a PNG. */
+function pngSize(bytes) {
+  if (bytes.length < 24 || PNG_SIGNATURE.some((value, index) => bytes[index] !== value)) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return { width: view.getUint32(16), height: view.getUint32(20) };
+}
+
+/**
+ * Every way the manifest's `icons` and `action.default_icon` can be wrong.
+ *
+ * @param {{ icons?: Record<string, string>, action?: { default_icon?: Record<string, string> } }} manifest
+ * @param {(path: string) => Uint8Array | undefined} read bytes of a package-relative file
+ * @returns {string[]} one message per problem; empty when the icons are complete
+ */
+export function iconProblems(manifest, read) {
+  const problems = [];
+  const sets = [
+    ["icons", manifest.icons],
+    ["action.default_icon", manifest.action?.default_icon],
+  ];
+  for (const [key, set] of sets) {
+    for (const size of ICON_SIZES) {
+      const path = set?.[size];
+      if (typeof path !== "string") {
+        problems.push(`${key}["${size}"] is not declared`);
+        continue;
+      }
+      const bytes = read(path);
+      if (bytes === undefined) {
+        problems.push(`${key}["${size}"]: ${path} is missing`);
+        continue;
+      }
+      const actual = pngSize(bytes);
+      if (actual === null) problems.push(`${key}["${size}"]: ${path} is not a PNG`);
+      else if (actual.width !== Number(size) || actual.height !== Number(size)) {
+        problems.push(`${key}["${size}"]: ${path} is ${actual.width}x${actual.height}`);
+      }
+    }
+  }
+  return problems;
+}

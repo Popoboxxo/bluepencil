@@ -1,11 +1,10 @@
 /**
  * `chrome.storage` adapter — the extension's local mode (ARCHITECTURE §4, #34).
  *
- * Why this exists next to the `localStorage` adapter: an extension runs on every site the user
- * visits, and each site has its OWN `localStorage`. A note taken on the intranet would be invisible
- * on the wiki, because the bookmarklet default keys the blob by host. `chrome.storage.local` is
- * partitioned by *extension*, not by page, so one store is shared across every tab and every site
- * — which is what "review a page, then follow the link and keep the thread" needs.
+ * Why this exists next to the `localStorage` adapter: `localStorage` belongs to the page, so an
+ * extension cannot list what was noted on other sites. `chrome.storage.local` belongs to the
+ * extension: notes stay out of the page's storage, one key per origin, and an extension page can
+ * read all of them.
  *
  * It reuses `createJsonAdapter` from `memory.ts`, so the read-modify-write queue, the degrade path
  * and the single-report rule are the same ones the `localStorage` adapter already proves. Only the
@@ -36,7 +35,7 @@ export const CHROME_STORAGE_ADAPTER_NAME = "chromeStorage";
 /** Key layout version; bumped when the blob layout changes (NFR-9). */
 export const STORAGE_KEY_VERSION = "v1";
 
-/** A default `chrome.storage` key layout: shared across all sites for one instance. */
+/** A named `chrome.storage` key, not tied to an origin: for hosts that pass it explicitly. */
 export function chromeStorageKey(instance?: string): string {
   const scope = instance && instance.length > 0 ? instance : "default";
   return `bluepencil:${scope}:${STORAGE_KEY_VERSION}`;

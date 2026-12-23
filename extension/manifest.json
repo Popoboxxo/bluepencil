@@ -1,15 +1,27 @@
 {
   "manifest_version": 3,
   "name": "Bluepencil Review Layer",
-  "version": "0.17.6",
-  "description": "Annotate and review any page: design and text notes, kept across tabs and sites.",
+  "version": "0.17.7",
+  "description": "Annotate and review any page: design and text notes, stored per site and shared across its tabs.",
   "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "background": {
     "service_worker": "sw.js",
     "type": "module"
   },
   "action": {
-    "default_title": "Bluepencil \u2014 annotate this page"
+    "default_title": "Bluepencil \u2014 annotate this page",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
   "options_ui": {
     "page": "options.html",

@@ -9,7 +9,7 @@
  * - `bluepencil.element.js` — copied verbatim from the library build. It is NOT re-bundled: the
  *   layer is the same artefact the embed loader ships, so the extension and a page embedding it
  *   run identical code. Re-bundling would let the two drift apart silently.
- * - `manifest.json`, `options.html`, `review.html` — copied as-is.
+ * - `manifest.json`, `options.html`, `review.html`, `icons/*.png` — copied as-is.
  *
  * `dist/build-info.json` records `version` (from manifest.json, the single source of truth),
  * `elementSha256` (the digest `scripts/verify-sync.mjs` checks the library artefact against) and the
@@ -140,6 +140,11 @@ async function main() {
   await cp(join(here, "review.html"), join(out, "review.html"));
   await cp(join(here, "manifest.json"), join(out, "manifest.json"));
   await cp(ELEMENT_BUNDLE, join(out, "bluepencil.element.iife.js"));
+  // PNGs only: `icon.svg` is the source artwork and nothing at runtime references it.
+  await cp(join(here, "icons"), join(out, "icons"), {
+    recursive: true,
+    filter: (source) => !source.endsWith(".svg"),
+  });
 
   // The integrity marker lets the E2E suite assert that the extension is running exactly the
   // library bundle from this build, rather than something left over in a profile directory.
