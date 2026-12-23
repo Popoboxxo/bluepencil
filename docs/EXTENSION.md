@@ -119,7 +119,8 @@ recipe, including the loader's manifest and digest fetches, is in
 
 The overlay's own CSS remains subject to `style-src`.
 
-The page → bridge channel carries two things, and only the second reaches the worker: one
+Besides mounting and switching, the page → bridge channel carries two things, and only the second reaches
+the worker: one
 `chrome.storage.local` call (the layer's own store, so notes survive a reload — the bridge answers
 it itself) and one hub request (relayed to the worker). The storage hop is *not* the worker, but it
 has its own rule; see **Page-side storage relay** below.
@@ -138,14 +139,44 @@ element a `data-endpoint`; the element's HTTP adapter sends its requests through
 The worker is the trust boundary for hub traffic, not the bridge. Any page script can post a relay
 request, so the worker enforces all of it. It relays only while the hub store is selected: after a
 switch to a local store the saved URL, credential and host grant remain, but every relay request is
-refused, including those from tabs that were opened in hub mode. While the hub store is selected, a
-script on an activated page can use the relay with whatever access the credential has on the hub,
-notes from other sites included, without ever seeing the credential. The request must target the configured endpoint's
-**origin and base path** (every `{base}/admin` spelling is refused, including a percent-encoded
-one), the method must be `GET`, `POST` or `PATCH`, and only `accept`,
-`content-type`, `authorization` and `x-bluepencil-auth` are forwarded. A request that arrives with
-any other header is refused rather than trimmed, so a misconfiguration is visible instead of silent.
-The worker sends `credentials: "omit"`, `cache: "no-store"` and `referrerPolicy: "no-referrer"`:
+refused, including those from tabs that were opened in hub mode.
+
+While the hub store is selected (since 0.18; the full rules are in the
+[relay specification](https://github.com/Popoboxxo/bluepencil/blob/main/docs/specs/extension-relay-origin-binding.md)):
+
+- **Four requests, nothing else.** `GET /notes`, `POST /notes`, `PATCH /notes/{id}` and
+  `POST /notes/{id}/messages` below the configured endpoint's **origin and base path**. Deleting,
+  `/bundle`, `/sessions`, `/journal`, `/mcp`, `/admin`, `/config` and `/health` are refused with
+  `disallowed_target`.
+- **Only the page's own site.** The worker takes the origin from the browser's record of the sender,
+  never from the message. Lists contain that site's notes only, new notes are stored under it, and a
+  note is changed or answered only after the worker has read it and found that it belongs to the site.
+  Another site's note and an unknown id both answer `404`. A forged `origin` is refused with
+  `origin_mismatch`.
+- **No origin, no hub.** On `file://` and sandboxed pages every request is refused with
+  `origin_unavailable`.
+- **When access ends.** For certain when the page is reloaded or closed, or when you select another
+  storage mode in the options. Switching the overlay off or removing it ends access too (`relay_closed`),
+  but a hostile script on that page may prevent this: it shares the page with the overlay and can make it
+  look switched on. The toolbar button and the shortcut do not switch the overlay off; the page does
+  ([below](#switching-the-layer-on-and-off)). After that only a toolbar click or the shortcut opens the
+  relay again; the `toggle` and `request-mount` messages do not, because every script can send them.
+
+What remains: a script on the same page can use the relay for that site's notes while the overlay is on.
+It shares one JavaScript world with the layer, so the extension cannot tell them apart. It never sees the
+credential. Treat note text that an agent reads from a hub as untrusted input.
+
+Notes without an origin (written by an agent, the CLI or an import without one) belong to no site and are
+not shown in the overlay. Notes taken through the viewer proxy carry the viewer's origin.
+
+**Do not activate the extension on viewer pages (`/view`) with targets you do not trust.** The viewer
+serves all proxied pages from its own origin and their JavaScript runs there, so for the relay they are
+one site. With the extension in hub mode on such a page, a hostile target can read and change the notes of
+the other proxied targets. The viewer injects its own layer; the extension is not needed there.
+
+Only `accept` and `content-type` are forwarded. A request that arrives with any other header —
+`authorization` and `x-bluepencil-auth` included — is refused with `disallowed_header` rather than
+trimmed; the credential header is added by the worker. The worker sends `credentials: "omit"`, `cache: "no-store"` and `referrerPolicy: "no-referrer"`:
 the layer authenticates with a header, never with a cookie. It also **refuses redirects** rather
 than following them — following one would carry the credential to an origin you never configured,
 and the browser hides the redirect target, so it cannot be checked first. If a reverse proxy
@@ -228,7 +259,9 @@ looking at; they do not switch it off again. The options page no longer carries 
 *Turn off here* buttons; it links the **review page** instead. Switching a mounted layer off and on is
 done by the page over the bridge. Switching off sets the element's `enabled` attribute rather than
 removing it, so your open notes survive and the layer can be brought back without a second injection
-(by the same bridge message with `enabled: true`; the toolbar does not re-enable it):
+(by the same bridge message with `enabled: true`; the toolbar does not re-enable it). In hub mode the
+layer then stays without its hub until you click the toolbar button or press the shortcut **after** it is
+back on. To be certain that a page's hub access has ended, reload or close it:
 
 ```js
 window.postMessage({ source: "bluepencil-page", kind: "toggle", enabled: false, requestId: "1" },
@@ -264,9 +297,8 @@ page world is no longer where a credential could be read or written.
 
 ### Residual behaviour to know about
 
-- **No rate cap.** A page can post relay requests as fast as it likes. The worker adds no capability
-  the page did not already have (it can reach the hub directly when `connect-src` allows it), and
-  the hub is the place to rate-limit; a page-side cap would only be a courtesy against itself.
+- **No rate cap.** A page can post relay requests as fast as it likes, within the limits above. The hub
+  is the place to rate-limit; a page-side cap would only be a courtesy against itself.
 - **Disabling the extension without a reload.** The transport is registered for the document and is
   never unregistered (a second mount must not lose it, and `disable()`/`enable()` must not either).
   If the extension is disabled or updated while a page stays open, the bridge is gone and each hub
@@ -339,8 +371,20 @@ is a confidentiality regression if you downgrade.
   stores `location.pathname` and never the query; the extension offers no query opt-in in 0.12.0
   and never writes `url-with-query`.
 - **`file://` is memory-only.** There is no persistent bucket for an opaque origin; the store degrades
-  to memory and the tab reports it. Use the local adapter (or a hub) when notes on `file://` pages
-  must survive a reload.
+  to memory and the tab reports it. Use the local adapter when notes on `file://` pages must survive a
+  reload; since 0.18 the extension does not reach a hub from there (serve the page over `http://localhost`
+  if it should).
+
+## Upgrading to 0.18 in hub mode
+
+- **The overlay shows the current site's notes only.** Before, it loaded every note on the hub. Use the
+  hub's admin page, its bundle or MCP for a view across sites.
+- **Notes without an origin are no longer shown** in the overlay. They are still on the hub.
+- **"Delete note" is gone in hub mode.** Set the note to done, or delete it on the hub: `bulk_delete` over
+  MCP, `POST {base}/notes/bulk-delete`, or a whole session on the admin page.
+- **`file://` and sandboxed pages have no hub access.** Notes stay in the tab and are lost on reload.
+- **After the layer was switched off and on again,** the hub needs a toolbar click or the shortcut.
+- **Page scripts that used the relay themselves** lose every route but the four listed above.
 
 The full end-state list, including the route and digest changes, is in
 [CHANGELOG.md](../CHANGELOG.md) under `[Unreleased]`.

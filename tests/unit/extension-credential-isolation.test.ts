@@ -116,14 +116,15 @@ describe("page-facing surfaces — no credential leaves the extension (AC-B15)",
 });
 
 describe("worker — the credential is attached there and nowhere else (AC-B13, AC-B20)", () => {
-  it("wires the credential, the endpoint and the permission check into runHubRequest", () => {
+  it("wires the credential, the endpoint and the permission check into the relay", () => {
     expect(SW_SOURCE).toMatch(/credential:\s*\(\)\s*=>\s*\(\{[^}]*auth:[^}]*token:/);
     expect(SW_SOURCE).toMatch(/endpoint:\s*\(\)\s*=>\s*settings\.endpoint/);
     expect(SW_SOURCE).toMatch(/contains:\s*\(pattern\)\s*=>\s*chrome\.permissions\.contains\(/);
   });
 
-  it("performs the relay through runHubRequest, not a second fetch path", () => {
-    expect(SW_SOURCE).toMatch(/runHubRequest\(/);
+  it("performs the relay through relayForSite, not a second fetch path", () => {
+    expect(SW_SOURCE).toMatch(/relayForSite\(/);
+    expect(SW_SOURCE).not.toMatch(/runHubRequest\(/);
     expect(SW_SOURCE).not.toMatch(/\bfetch\s*\(/);
   });
 

@@ -22,8 +22,9 @@
  *
  * 4. **Relay hub requests (#116).** A page's `connect-src` governs the layer's `fetch`, so a strict
  *    policy silently blocks note sync. The page registers a transport that sends the request here;
- *    `hub-fetch.ts` validates it (configured origin and base path only, GET/POST/PATCH, a header
- *    allowlist, no cookies, no redirects, a timeout), checks the optional host grant
+ *    `hub-fetch.ts` validates it (configured origin and base path only, the layer's four routes, a
+ *    header allowlist, no cookies, no redirects, a timeout), `hub-site.ts` binds it to the site of the
+ *    sending document (never to what the page says), and the worker checks the optional host grant
  *    (`permission_missing` before any `fetch`) and attaches the credential header itself
  *    (`authHeadersFor`). The page never holds or sends a credential (SEC-14, AC-B13/14/20).
  *    The worker — not the bridge — is the trust boundary.
@@ -33,8 +34,10 @@
  */
 
 import type { WorkerOutcome } from "./bridge-messages";
-import { hubFetchPolicy, refuse, runHubRequest, validateHubRequest } from "./hub-fetch";
+import { hubFetchPolicy, refuse } from "./hub-fetch";
+import { relayForSite, siteOriginOf } from "./hub-site";
 import { mountOnTab, readSettings } from "./mount";
+import { RELAY_GATE_KEY } from "./relay-gate";
 import { dispatchTabMessage, type DispatchHooks } from "./tab-binding";
 
 /**
@@ -96,14 +99,51 @@ async function clearHostEmbed(tabId: number | undefined): Promise<void> {
 }
 
 /**
+ * Let the hub relay work again in a tab the user has just addressed.
+ *
+ * Only the two gesture handlers call this. A `request-mount` or `toggle` message must not: every script
+ * on the page can post one, and the gate exists to end their access (`relay-gate.ts`). It runs *before*
+ * the mount, because the layer loads its notes while mounting. A document without a bridge has nothing
+ * to arm — its first bridge starts armed — and a page that refuses injection is reported by the mount.
+ */
+async function armRelay(tabId: number): Promise<void> {
+  await callRelayGate(tabId, "arm");
+}
+
+/** Reach the gate of a tab's bridge. A tab without one, or one that refuses injection, has nothing to do. */
+async function callRelayGate(tabId: number, action: "arm" | "close"): Promise<void> {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "ISOLATED",
+      func: isolatedRelayGate,
+      args: [RELAY_GATE_KEY, action],
+      injectImmediately: true,
+    });
+  } catch {
+    // Ignored on purpose: see above.
+  }
+}
+
+/** Runs in the bridge's world; self-contained because it is serialised. */
+function isolatedRelayGate(key: string, action: "arm" | "close"): void {
+  (globalThis as unknown as Record<string, Partial<Record<"arm" | "close", () => void>> | undefined>)[key]?.[action]?.();
+}
+
+/**
  * Switch the layer in one tab, as a `WorkerOutcome` instead of a raw reply.
  *
  * A `chrome://` page refuses the injection, and that must reach the caller as `toggle_failed`
  * rather than as a rejection in the worker console (AC-B38). Anything else is a success: whether the
  * page actually carried the element is reported by `mainWorldToggle` through the bridge, which is
  * the channel that can observe the page.
+ *
+ * Switching off closes the hub relay first and in the bridge's own world: a page script decides what the
+ * DOM looks like afterwards, not whether the gate is shut. Switching on never opens it.
  */
 async function toggleOnTab(tabId: number, enabled: boolean): Promise<WorkerOutcome> {
+  // Issued first but not awaited here: a wait would let a quick "off, on" reach the page as "on, off".
+  const closing = enabled ? undefined : callRelayGate(tabId, "close");
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
@@ -112,6 +152,7 @@ async function toggleOnTab(tabId: number, enabled: boolean): Promise<WorkerOutco
       args: [enabled],
       injectImmediately: true,
     });
+    await closing;
     return { kind: "toggle", ok: true, enabled };
   } catch (error) {
     return {
@@ -168,12 +209,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // and already holds the host permission, so the page's request is performed here instead.
   //
   // This is the trust boundary: the bridge is unauthenticated and any page script can post the
-  // envelope, so *every* rule (target, method, headers, sizes) is enforced by `validateHubRequest`.
+  // envelope, so *every* rule (route, headers, sizes, whose notes) is enforced behind `relayForSite`.
   // The settings are read per message, never cached: an endpoint changed in the options page must
   // take effect on the next request, and a MV3 worker is torn down between events anyway.
   if (type === "bluepencil:fetch") {
     if (sender?.tab?.id === undefined) {
       sendResponse(refuse("invalid_request", "the relay request did not come from a tab"));
+      return false;
+    }
+    // Read once, from what the browser says about the sending document. A navigation while the request
+    // runs therefore cannot change whose notes it is about.
+    const site = siteOriginOf(sender);
+    if (site === null) {
+      sendResponse(refuse("origin_unavailable", "this page has no web origin, so the hub is not available on it"));
       return false;
     }
     const request = (message as { request?: unknown }).request;
@@ -187,15 +235,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
         const policy = hubFetchPolicy(settings.endpoint);
-        const validated = validateHubRequest(request, policy);
-        if (!validated.ok) {
-          sendResponse(validated);
-          return;
-        }
         // Both deps are real, and the credential is attached here — the page never saw it. The
         // endpoint is the settings value read for this message; `contains` is Chrome's own check.
         sendResponse(
-          await runHubRequest(validated.request, policy, {
+          await relayForSite(request, site, policy, {
             endpoint: () => settings.endpoint,
             permissions: {
               contains: (pattern) => chrome.permissions.contains({ origins: [pattern] }),
@@ -231,14 +274,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 // The toolbar button is the primary entry point: one click grants access to this tab and mounts.
-chrome.action.onClicked.addListener((tab) => {
+chrome.action.onClicked.addListener(async (tab) => {
   if (tab.id === undefined) return;
+  await armRelay(tab.id);
   // The click is what grants `activeTab`, so `tab.url` is readable here even though it is not
   // before. Passing it through means the notes carry their source page.
   // The result is the answer: a refused injection resolves to `{ ok: false, error }` instead of
   // rejecting, so there is no promise to catch here. The visible failure path is the page's report
   // and badge (#70), not the gesture.
-  void mountOnTab(tab.id, tab.url ?? "");
+  await mountOnTab(tab.id, tab.url ?? "");
 });
 
 /**
@@ -275,6 +319,7 @@ chrome.commands.onCommand.addListener((command) => {
   void chrome.tabs.query({ active: true, currentWindow: true }).then(async (tabs) => {
     const tab = tabs[0];
     if (tab?.id === undefined) return;
+    await armRelay(tab.id);
     // A keyboard command grants `activeTab` for the current tab as well, so the same path applies.
     // The call resolves even when the mount is refused; there is nothing to catch.
     await mountOnTab(tab.id, tab.url ?? "");
@@ -299,14 +344,14 @@ declare const chrome: {
       addListener(
         cb: (
           message: unknown,
-          sender: { id?: string; tab?: { id?: number; url?: string } },
+          sender: { id?: string; origin?: string; url?: string; tab?: { id?: number; url?: string } },
           sendResponse: (r: unknown) => void,
         ) => boolean,
       ): void;
     };
   };
   action: {
-    onClicked: { addListener(cb: (tab: { id?: number; url?: string }) => void): void };
+    onClicked: { addListener(cb: (tab: { id?: number; url?: string }) => Promise<void>): void };
     setBadgeText(details: { tabId?: number; text: string }): Promise<void>;
     setBadgeBackgroundColor(details: { color: string }): Promise<void>;
     setTitle(details: { tabId?: number; title: string }): Promise<void>;
@@ -314,12 +359,12 @@ declare const chrome: {
   commands: { onCommand: { addListener(cb: (command: string) => void): void } };
   tabs: { query(info: { active: boolean; currentWindow: boolean }): Promise<{ id?: number; url?: string }[]> };
   scripting: {
-    // Only the function injection is still used here (the toggle); the file injections of the mount
+    // Only function injections are used here (toggle, relay gate); the file injections of the mount
     // sequence belong to `mount.ts`, which owns its own `MountInjection` union. A second declaration
     // of the file shapes would be a second place to keep them right.
     executeScript(injection: {
       target: { tabId: number };
-      world: "MAIN";
+      world: "MAIN" | "ISOLATED";
       func: (...args: never[]) => void;
       args: unknown[];
       injectImmediately: boolean;

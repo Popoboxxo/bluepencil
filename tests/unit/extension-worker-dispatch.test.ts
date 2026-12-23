@@ -107,6 +107,18 @@ describe("the worker has exactly one dispatch hook (AC-B24)", () => {
     expect(SW_SOURCE).toContain("const result = await mountOnTab(tabId, tabUrl, options)");
   });
 
+  it("arms the hub relay from the two gestures only, before the mount", () => {
+    const action = SW_SOURCE.indexOf("chrome.action.onClicked.addListener");
+    const calls = occurrences(SW_SOURCE, "await armRelay(");
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toBeGreaterThan(action);
+    for (const call of calls) {
+      const mount = SW_SOURCE.indexOf("await mountOnTab(tab.id", call);
+      expect(mount).toBeGreaterThan(call);
+      expect(SW_SOURCE.slice(call, mount)).not.toContain("addListener");
+    }
+  });
+
   it("keeps the dispatch module free of browser APIs", () => {
     // The prose names the API it deliberately does not use; the code must not.
     const code = TAB_BINDING_SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");

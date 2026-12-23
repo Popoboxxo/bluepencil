@@ -27,6 +27,8 @@
  *            browser over the dependency-free CDP harness (no Playwright, NFR-4).
  *   PROTOCOL §6 (hard prohibitions)                 — an `intent=feedback` note is never set to
  *            `done` by an agent; the authority check at the end asserts the refusal.
+ *   FR-6.31  relay bound to the page's site         — the two strands live on different origins, so
+ *            the extension renders the reply on its own note and does not show the embed's.
  *
  * Run it from the repository root after BOTH builds exist:
  *   npm run build && npm run build:ext
@@ -353,7 +355,8 @@ async function openPanel(browser) {
   await browser.waitFor(`Boolean(document.querySelector('.bp-panel-body'))`, { timeoutMs: 8000 });
 }
 
-const noteSelector = (id) => `[data-bp-note-id="${id}"]`;
+/** The row in the panel; the marker badge on the page carries the same id but no thread. */
+const noteSelector = (id) => `.bp-panel-body [data-bp-note-id="${id}"]`;
 
 /** Reads a note's rendered row: its status attribute and the text of its inline thread. */
 async function readNoteRow(browser, id) {
@@ -665,19 +668,19 @@ async function main() {
     });
 
     await row("agent (MCP): reply stored on the hub", { embed: true, extension: true }, async () => {
-      if (state.embedNote === null) throw new Error("no embed note id — the earlier step did not run");
-      const result = await mcpTool(hub.base, "reply", {
-        id: state.embedNote.id,
-        text: REPLY_TEXT,
-        kind: "reply",
-        set_done: true,
-      });
-      if (result.isError === true) throw new Error(`agent reply was refused: ${toolText(result)}`);
-      const stored = await hubNote(hub.base, state.embedNote.id);
-      const thread = (stored.messages ?? []).map((message) => String(message.text ?? "")).join("\n");
-      if (!thread.includes(REPLY_TEXT)) throw new Error("the reply text is not on the stored note");
-      if (stored.status !== "done") throw new Error(`stored status is ${stored.status}, expected done`);
-      return `status=done, thread has the reply`;
+      if (state.embedNote === null || state.extNote === null) {
+        throw new Error("a note id is missing — an earlier step did not run");
+      }
+      // Both notes get an answer: each strand can only show the thread of its own site's note.
+      for (const { id } of [state.embedNote, state.extNote]) {
+        const result = await mcpTool(hub.base, "reply", { id, text: REPLY_TEXT, kind: "reply", set_done: true });
+        if (result.isError === true) throw new Error(`agent reply was refused: ${toolText(result)}`);
+        const stored = await hubNote(hub.base, id);
+        const thread = (stored.messages ?? []).map((message) => String(message.text ?? "")).join("\n");
+        if (!thread.includes(REPLY_TEXT)) throw new Error("the reply text is not on the stored note");
+        if (stored.status !== "done") throw new Error(`stored status is ${stored.status}, expected done`);
+      }
+      return `both: status=done, thread has the reply`;
     });
 
     /* ---- back to the browser: BOTH strands render the agent's write ------ */
@@ -710,7 +713,14 @@ async function main() {
       await waitForStoreNote(extBrowser, EXT_BODY);
       await openPanel(extBrowser);
       await setPressed(extBrowser, "show-done", true);
-      const detail = await readNoteRow(extBrowser, state.embedNote.id);
+      const detail = await readNoteRow(extBrowser, state.extNote.id);
+      // The embed's note is on the same hub but on another site: the relay must not show it (FR-6.31).
+      // Asked after the own row is there, so "absent" cannot mean "not rendered yet".
+      const foreign = await extBrowser.evaluate(
+        `document.querySelector(${JSON.stringify(noteSelector(state.embedNote.id))}) !== null ||
+         document.querySelector('bluepencil-notes').blueprint.store.notes().some((n) => n.id === ${JSON.stringify(state.embedNote.id)})`,
+      );
+      if (foreign !== false) throw new Error("the extension shows a note of another site");
       if (detail === null) throw new Error("the note row is not in the panel");
       if (detail.thread === null || !detail.thread.includes(REPLY_TEXT)) {
         throw new Error(`the thread does not render the agent reply: ${JSON.stringify(detail)}`);

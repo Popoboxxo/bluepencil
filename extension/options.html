@@ -226,6 +226,10 @@
           as its secret, so start it with <code>--auth-secret</code> — without that flag every caller
           on the network can read and write your notes.
         </p>
+        <p class="hint">
+          On a page the overlay shows, creates and changes only the notes of that page's site. It
+          cannot delete notes on a hub, and it does not reach the hub from <code>file://</code> pages.
+        </p>
         <!-- The hint describes the field instead of labelling it: it sits outside the <label> and is
              bound with aria-describedby, so the input's accessible name stays "Hub URL". -->
         <div class="field">

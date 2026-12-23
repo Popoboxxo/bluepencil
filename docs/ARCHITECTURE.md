@@ -75,8 +75,8 @@ bluepencil/
 ├─ extension/                # MV3 Chromium extension (page → bridge → service worker)
 │  ├─ manifest.json          #   MV3 manifest (optional host permissions)
 │  ├─ build.mjs              #   extension build (data.js, element, worker, pages)
-│  ├─ src/                   #   sw, bridge, page-relay, storage-relay, hub-fetch, handoff,
-│  │                         #   settings, connection, mount, tab-binding, review, options
+│  ├─ src/                   #   sw, bridge, page-relay, storage-relay, hub-fetch, hub-site,
+│  │                         #   relay-gate, hub-delete, handoff, settings, connection, mount, tab-binding, review, options
 │  ├─ options.html           #   options page
 │  └─ review.html            #   per-origin review page (read-only legacy view)
 ├─ docker/                   # entrypoint.sh + bin wrappers for the container image

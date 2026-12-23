@@ -42,6 +42,7 @@ import {
 } from "../../dist/bluepencil.element.js";
 import { detectHostEmbed, type HostEmbedSource } from "./detect";
 import { elementAttributesFor, type PageSettings } from "./handoff";
+import { hideDeleteOn } from "./hub-delete";
 import { installPageTransport } from "./page-relay";
 
 /** The settings for this mount, placed here by the worker. Absent until the user asks for the layer. */
@@ -171,6 +172,7 @@ function mount(options?: MountOptions): void {
     // attribute: the worker authenticates the relayed request (SEC-14).
     const attributes = elementAttributesFor(config.settings, navigator.language ?? "");
     for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
+    if (config.settings.store === "http") hideDeleteOn(el, document);
     (document.body ?? document.documentElement).append(el);
 
     report(true, "");

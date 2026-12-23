@@ -1,3 +1,38 @@
+## [0.18.0] - 2026-12-23
+
+### Security
+
+- **The extension's hub relay is limited to the site of the page (hub mode only).** Until 0.17.7 any
+  script on a page where the extension had been activated could use the stored hub connection to read,
+  change, forge and bulk-delete the notes of **all** sites and to reach `/bundle`, `/sessions` and
+  `/mcp`, also after the overlay had been switched off or removed. The credential itself was never
+  exposed. Now:
+  - the service worker relays only `GET /notes`, `POST /notes`, `PATCH /notes/{id}` and
+    `POST /notes/{id}/messages`;
+  - it takes the site from the browser's record of the sender: lists are filtered to it, new notes are
+    stored under it, and a note is changed only if it belongs to it (FR-6.31);
+  - access ends for certain when the page is reloaded or closed, or another storage mode is selected. It
+    also ends when the overlay is switched off (which the page does, not the toolbar button) or removed,
+    and then only a toolbar click or the keyboard shortcut restores it; a hostile script on that page may
+    prevent this (FR-6.32).
+
+  Scripts of the same site can still use the relay for that site's notes while the overlay is on. All
+  pages opened through the viewer proxy count as one site. See
+  [docs/EXTENSION.md](docs/EXTENSION.md#using-a-hub-instead).
+
+### Changed
+
+- **Hub mode in the extension behaves differently:** the overlay shows only notes of the current site;
+  notes without an origin are not shown; *Delete note* is not offered; `file://` and sandboxed pages have
+  no hub access. Embedded layers, bookmarklets, the CLI, MCP and the hub itself are unchanged. What to do
+  instead: [Upgrading to 0.18](docs/EXTENSION.md#upgrading-to-018-in-hub-mode).
+
+### Fixed
+
+- **A second toolbar click no longer doubles the page's messages.** Every activation added another set of
+  listeners, so each hub request was relayed twice and a reply could be stored twice.
+- `docs/EXTENSION.md` said the relay forwards `authorization` and `x-bluepencil-auth`. It refuses both.
+
 ## [0.17.7] - 2026-12-22
 
 ### Added

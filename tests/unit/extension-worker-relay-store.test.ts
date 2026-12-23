@@ -13,7 +13,7 @@ const ENDPOINT = "https://hub.example/api/v1/bluepencil";
 
 type Listener = (
   message: unknown,
-  sender: { tab?: { id?: number } },
+  sender: { tab?: { id?: number }; origin?: string },
   sendResponse: (reply: unknown) => void,
 ) => boolean;
 
@@ -44,7 +44,7 @@ async function relayWith(store: string): Promise<{ reply: unknown; fetched: unkn
         type: "bluepencil:fetch",
         request: { method: "GET", url: `${ENDPOINT}/notes`, headers: {} },
       },
-      { tab: { id: 7 } },
+      { tab: { id: 7 }, origin: "https://page.example" },
       resolve,
     );
   });

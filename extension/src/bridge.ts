@@ -20,11 +20,14 @@
  *   field of this message and is refused by name (`foreign_field`), never forwarded
  *   (`storage-relay.ts`, SEC-13).
  * - `fetch` — one hub request, relayed to the worker and back (#116). This hop is **not** a trust
- *   boundary: any page script can post the envelope, so the worker validates it (`hub-fetch.ts`).
+ *   boundary: any page script can post the envelope, so the worker validates it (`hub-fetch.ts`) and
+ *   binds it to this document's site (`hub-site.ts`). What this hop does decide is *whether* the
+ *   document may still ask: not after the layer was switched off or removed (`relay-gate.ts`).
  */
 import { relayHubRequest } from "./bridge-fetch";
 import { checkPageEnvelope } from "./bridge-messages";
 import { PAGE_FETCH_KIND } from "./hub-fetch";
+import { createRelayGate, RELAY_GATE_KEY, type RelayGate } from "./relay-gate";
 import { relayPageStorage } from "./storage-relay";
 
 declare const chrome: {
@@ -54,6 +57,21 @@ declare const chrome: {
     };
   };
 };
+
+/**
+ * Per-document state on this world's global and not in module variables: every activation injects this
+ * file again into the same world. The gate has to survive that, or an activation asked for by the page
+ * would reset it. The listeners must not add up — two of them relayed every hub request twice — so each
+ * run takes the previous ones off. Replacing instead of skipping also leaves the *current* extension
+ * context in charge should the old one be gone.
+ */
+const world = globalThis as unknown as {
+  [RELAY_GATE_KEY]?: RelayGate;
+  __bluepencilBridge?: AbortController;
+};
+const relayGate = (world[RELAY_GATE_KEY] ??= createRelayGate(document));
+world.__bluepencilBridge?.abort();
+const { signal } = (world.__bluepencilBridge = new AbortController());
 
 type Envelope = {
   source?: unknown;
@@ -111,7 +129,7 @@ function answerPage(envelope: Envelope, reply: unknown): void {
 // messaging, never for a page's `postMessage`. A bridge that only listens on `chrome.runtime` is
 // deaf to the page — which is exactly what happened while wiring the on/off switch, and why it
 // answered nothing.
-window.addEventListener("message", (event: MessageEvent) => {
+function onPageRequest(event: MessageEvent): void {
   if (event.source !== window) return;
   const data = event.data as Envelope | null;
   if (typeof data !== "object" || data === null) return;
@@ -138,6 +156,17 @@ window.addEventListener("message", (event: MessageEvent) => {
       answerPage(data, {
         ok: false,
         error: { code: "invalid_request", message: "the relay request needs a requestId" },
+      });
+      return;
+    }
+    if (!relayGate.allows()) {
+      answerPage(data, {
+        ok: false,
+        error: {
+          code: "relay_closed",
+          message:
+            "Bluepencil is off on this page, so the hub is not available; click the toolbar button to use it again",
+        },
       });
       return;
     }
@@ -191,12 +220,12 @@ window.addEventListener("message", (event: MessageEvent) => {
     .catch((error: unknown) =>
       answerPage(data, { ok: false, error: error instanceof Error ? error.message : String(error) }),
     );
-});
+}
 
 // MAIN world → here → worker. Only the mount outcome, the toggle outcome and the "the page already
 // embeds the layer" report are forwarded, and only the fields a caller needs; nothing about the
 // page's content travels in this direction.
-window.addEventListener("message", (event: MessageEvent) => {
+function onLayerReport(event: MessageEvent): void {
   if (event.source !== window) return;
   const data = event.data as Envelope | null;
   if (typeof data !== "object" || data === null) return;
@@ -207,6 +236,11 @@ window.addEventListener("message", (event: MessageEvent) => {
   if (data.kind !== "mounted" && data.kind !== "toggled" && data.kind !== "host-embed-detected") {
     return;
   }
+  // The extension stepped aside, so there is no layer of ours that could need the hub.
+  if (data.kind === "host-embed-detected") relayGate.close();
+  // Look before the first request, so a layer that is removed before it asks is known by then. A forged
+  // report changes nothing: the gate only looks at the document.
+  if (data.kind === "mounted") relayGate.look();
 
   void chrome.runtime
     .sendMessage(
@@ -222,4 +256,7 @@ window.addEventListener("message", (event: MessageEvent) => {
           },
     )
     .catch(() => undefined);
-});
+}
+
+window.addEventListener("message", onPageRequest, { signal });
+window.addEventListener("message", onLayerReport, { signal });
