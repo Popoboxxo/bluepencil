@@ -18,7 +18,8 @@ export function addPending(list: readonly string[], origin: string): string[] {
 
 /**
  * The badge for a page address, or `null` when there is nothing to decide: a matched profile, a
- * switched-off site, or a page without a web origin.
+ * switched-off site, a page without a web origin, or a site a profile claims although its hub
+ * connection is missing (it is assigned, and local by the binding rule).
  */
 export function badgeFor(
   config: ExtensionConfig,
@@ -30,6 +31,10 @@ export function badgeFor(
   if (resolution.kind === "local") {
     if (resolution.reason === "disabled") return null;
     if (resolution.reason === "conflict") return badge("!", "two profiles claim this site");
+    const claimed = config.profiles.some((profile) =>
+      profile.origins.some((entry) => entry.origin === site && entry.state === "on"),
+    );
+    if (claimed) return null;
   } else if (resolution.via !== "catch-all") {
     return null;
   }

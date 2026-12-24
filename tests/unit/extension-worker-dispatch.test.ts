@@ -201,7 +201,12 @@ describe("toolbar badge and pending origins (FR-6.38)", () => {
     let listener: Listener | undefined;
     const stored = { version: 2, connections: [], profiles: [], offOrigins: [], ...config };
     const sessionArea = {
-      get: async () => ({ ...session }),
+      // The snapshot is taken at once and delivered late, as a real read can be.
+      get: async () => {
+        const snapshot = { ...session };
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        return snapshot;
+      },
       set: async (entries: Record<string, unknown>) => void Object.assign(session, entries),
     };
     vi.resetModules();
@@ -242,8 +247,8 @@ describe("toolbar badge and pending origins (FR-6.38)", () => {
         listener?.(message, { id: OWN, origin: SITE, url: URL_A, tab }, () => undefined);
         await settle();
       },
-      async click(): Promise<void> {
-        await click?.(tab);
+      async click(url: string = tab.url): Promise<void> {
+        await click?.({ ...tab, url });
       },
       async command(): Promise<void> {
         command?.("toggle-bluepencil");
@@ -296,6 +301,13 @@ describe("toolbar badge and pending origins (FR-6.38)", () => {
     await w.click();
     expect(w.events.indexOf("badge:?")).toBeGreaterThan(-1);
     expect(w.events.indexOf("badge:?")).toBeLessThan(w.events.indexOf("bridge.js"));
+  });
+
+  it("keeps both origins when two clicks overlap", async () => {
+    const w = await worker();
+    await Promise.all([w.click(), w.click("https://b.example/")]);
+    expect(w.session[PENDING]).toHaveLength(2);
+    expect(w.session[PENDING]).toEqual(expect.arrayContaining([SITE, "https://b.example"]));
   });
 
   it("still badges and mounts without storage.session", async () => {

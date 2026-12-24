@@ -69,4 +69,11 @@ describe("badgeFor", () => {
   it("does not count a declined entry as waiting", () => {
     expect(badgeFor(config({ profiles: [profile("a", "declined")] }), SITE)?.title).toContain("not assigned, local");
   });
+
+  it("is silent for a claimed site whose hub connection is missing: assigned, not unassigned", () => {
+    const orphan = { ...profile("a", "on"), connectionId: "gone" };
+    expect(badgeFor(config({ profiles: [orphan] }), SITE)).toBeNull();
+    const catchAll = profile("c", undefined, "Shop");
+    expect(badgeFor(config({ profiles: [orphan, catchAll], catchAllProfileId: "c" }), SITE)).toBeNull();
+  });
 });

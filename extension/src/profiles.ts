@@ -368,6 +368,16 @@ function isReferenced(config: ExtensionConfig, connectionId: string): boolean {
   return config.profiles.some((profile) => profile.connectionId === connectionId);
 }
 
+/**
+ * The connections the all-notes list and the review page contact: those some profile names, each once.
+ * An id that two connections share names nothing, as in `resolveOrigin`.
+ */
+export function referencedConnections(config: ExtensionConfig): HubConnection[] {
+  return config.connections.filter(
+    ({ id }) => isReferenced(config, id) && config.connections.filter((entry) => entry.id === id).length === 1,
+  );
+}
+
 /** `null` when a profile still references the connection. */
 export function deleteConnection(config: ExtensionConfig, id: string): ExtensionConfig | null {
   if (isReferenced(config, id)) return null;

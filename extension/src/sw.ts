@@ -47,7 +47,7 @@ import { originOfUrl, relayForSite, siteOriginOf } from "./hub-site";
 import { mountOnTab, readConfig, readSettings } from "./mount";
 import { RELAY_GATE_KEY } from "./relay-gate";
 import { addPending, badgeFor, PENDING_KEY } from "./pending";
-import type { HubConnection } from "./profiles";
+import { referencedConnections, type HubConnection } from "./profiles";
 import { dispatchTabMessage, type DispatchHooks } from "./tab-binding";
 
 /**
@@ -127,13 +127,23 @@ async function markUnassigned(tabId: number, tabUrl: string): Promise<void> {
   const badge = badgeFor(await readConfig(), site);
   if (site === null || badge === null) return;
   await showBadge(tabId, badge.text, badge.title);
-  try {
-    const stored = (await chrome.storage.session.get([PENDING_KEY]))[PENDING_KEY];
-    const list = Array.isArray(stored) ? stored.filter((entry) => typeof entry === "string") : [];
-    await chrome.storage.session.set({ [PENDING_KEY]: addPending(list, site) });
-  } catch {
-    // Without session storage the badge still shows; the mount must not depend on the list.
-  }
+  await recordPending(site);
+}
+
+/** Read and write of the pending list run one after another, or two quick clicks lose an origin. */
+let pendingWrite: Promise<void> = Promise.resolve();
+
+function recordPending(site: string): Promise<void> {
+  pendingWrite = pendingWrite.then(async () => {
+    try {
+      const stored = (await chrome.storage.session.get([PENDING_KEY]))[PENDING_KEY];
+      const list = Array.isArray(stored) ? stored.filter((entry) => typeof entry === "string") : [];
+      await chrome.storage.session.set({ [PENDING_KEY]: addPending(list, site) });
+    } catch {
+      // Without session storage the badge still shows; the mount must not depend on the list.
+    }
+  });
+  return pendingWrite;
 }
 
 /**
@@ -299,7 +309,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // The review page's list of all notes (FR-6.35). Not part of the relay above: it answers one document
-  // of this extension, takes no parameters, and nothing a website or the bridge sends gets past the check.
+  // of this extension, and nothing a website or the bridge sends gets past the check. The only parameter
+  // is a connection id; endpoint and credential come from the stored config.
   if (type === ALL_NOTES_MESSAGE) {
     if (!isReviewPage(sender, { id: chrome.runtime.id, reviewUrl: chrome.runtime.getURL("review.html") })) {
       sendResponse(refuseAllNotes("foreign_sender", "only the extension's review page can list all notes"));
@@ -307,12 +318,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     void (async () => {
       try {
-        // Only a hub some profile uses: a deselected one that is merely stored is never contacted.
-        const { connections, profiles } = await readConfig();
-        const hub = connections.find(({ id }) => profiles.some((profile) => profile.connectionId === id));
+        // Only a hub some profile uses: one that is merely stored is never contacted.
+        const { connectionId } = message as { connectionId?: unknown };
+        const hub = referencedConnections(await readConfig()).find(({ id }) => id === connectionId);
         sendResponse(
           hub === undefined
-            ? refuseAllNotes("disallowed_target", "no profile uses a hub in the options")
+            ? refuseAllNotes("disallowed_target", "no profile uses this hub in the options")
             : await listAllNotes(hubFetchPolicy(hub.endpoint), hubDeps(hub)),
         );
       } catch (error) {

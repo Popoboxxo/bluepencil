@@ -1,8 +1,8 @@
 /**
- * All notes of the configured hub, for the extension's own review page only (FR-6.35).
+ * All notes of one used hub, for the extension's own review page only (FR-6.35).
  *
  * A page gets the notes of its own site through `hub-site.ts`. This is the one way to all of them, and
- * it is separate on purpose: another message, no parameters, and a sender check that no website, content
+ * it is separate on purpose: another message, a connection id as its only parameter, and a sender check that no website, content
  * script or other extension can pass, because the browser fills in the fields it looks at. The request
  * is always `GET {base}/notes` and runs under the same rules as a relayed one (`hub-fetch.ts`).
  */

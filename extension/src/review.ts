@@ -18,7 +18,7 @@
  *
  * The page also performs **no network request**: it reads `chrome.storage.local` (the extension's
  * own local area) and renders. The list of all notes above the stores (`notes-list.ts`) asks the
- * service worker for the notes of a configured hub. The CSP in `review.html` states the same thing (`connect-src
+ * service worker for the notes of each hub a profile uses. The CSP in `review.html` states the same thing (`connect-src
  * 'none'`), and the unit suite scans both files for network APIs so the property cannot regress
  * silently.
  *
@@ -712,7 +712,7 @@ function autoStart(): void {
   if (list !== null) {
     void runNotesList(document, area, list, {
       readStores: aggregateOriginStores,
-      askHub: async () => chromeApi?.runtime?.sendMessage({ type: ALL_NOTES_MESSAGE }),
+      askHub: async (connectionId) => chromeApi?.runtime?.sendMessage({ type: ALL_NOTES_MESSAGE, connectionId }),
       languages: navigator.languages,
     });
   }

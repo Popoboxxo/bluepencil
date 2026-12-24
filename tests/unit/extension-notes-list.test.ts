@@ -156,6 +156,59 @@ describe("notes list — hub", () => {
   });
 });
 
+describe("notes list — several hubs", () => {
+  const connection = (id: string, dormant = false) => ({
+    id,
+    endpoint: `https://${id}.example/api/`,
+    token: "stored-secret",
+    dormant,
+  });
+  const profile = (id: string, connectionId: string) => ({ id, connectionId, source: "local", origins: [] });
+  const config = (global: Record<string, unknown> = {}) => ({
+    "bluepencil:config:v2": {
+      version: 2,
+      global: { language: "en", ...global },
+      connections: [connection("one"), connection("two"), connection("idle"), connection("asleep", true)],
+      profiles: [profile("1", "one"), profile("2", "two"), profile("3", "one")],
+    },
+  });
+
+  async function several(replies: Record<string, unknown>, global?: Record<string, unknown>) {
+    const askHub = vi.fn(async (id: string) => replies[id]);
+    const deps: NotesListDeps = { askHub, readStores: aggregateOriginStores, languages: ["en"] };
+    await runNotesList(document, { get: async () => config(global) }, root, deps);
+    return askHub;
+  }
+
+  const both = { one: { ok: true, notes: [note("n-same")] }, two: { ok: true, notes: [note("n-same")] } };
+
+  it("asks each used hub once and shows the same id of two hubs twice, each named", async () => {
+    const askHub = await several(both);
+    expect(askHub.mock.calls).toEqual([["one"], ["two"]]);
+    expect(ids()).toEqual(["n-same", "n-same"]);
+    expect(text()).toContain("https://one.example/api");
+    expect(text()).toContain("https://two.example/api");
+    expect(text()).not.toContain("stored-secret");
+  });
+
+  it("names a failing hub and still shows the other's notes", async () => {
+    await several({ ...both, one: { ok: false, error: { code: "network", message: "timed out" } } });
+    const alerts = [...root.querySelectorAll('[role="alert"]')].map((line) => line.textContent);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain("https://one.example/api");
+    expect(alerts[0]).toContain("timed out");
+    expect(ids()).toEqual(["n-same"]);
+  });
+
+  it("takes language and the not-reachable hint from the config", async () => {
+    await several(both, { language: "de", localStore: "memory" });
+    expect(text()).toContain("Neu laden");
+    expect(text()).toContain("lassen sich hier nicht auflisten");
+    await several(both, { localStore: "chromeStorage" });
+    expect(text()).not.toContain("cannot be listed here");
+  });
+});
+
 describe("notes list — this browser", () => {
   const stored = {
     [`bluepencil:v2:${A}`]: blob([note("n-1", { origin: A }), note("n-odd", { origin: B })]),

@@ -3,7 +3,7 @@
  * The all-notes list of the review page (FR-6.35): read every note, grouped and filtered by site, page,
  * session label and status. Read-only.
  *
- * Local notes come from `chrome.storage.local`, the hub's through the worker (`all-notes.ts`), so this
+ * Local notes come from `chrome.storage.local`, those of each used hub through the worker (`all-notes.ts`), so this
  * page still makes no request of its own and keeps `connect-src 'none'`. Notes are untrusted input, from
  * a hub in particular: every value is written with `textContent`, there is no link and no markup.
  */
@@ -17,13 +17,13 @@ import {
   type NotesListText,
 } from "./notes-list-i18n";
 import type { OriginGroup } from "./review";
-import { normalizeSettings } from "./settings";
+import { configFrom, endpointKey, referencedConnections, type ExtensionConfig } from "./profiles";
 
 export interface NotesListDeps {
   /** Reads the note stores of this browser: `aggregateOriginStores`, as the page's store section uses it. */
   readStores(entries: Record<string, unknown>): OriginGroup[];
-  /** Ask the worker for the notes of the configured hub. */
-  askHub(): Promise<unknown>;
+  /** Ask the worker for the notes of one hub some profile uses. */
+  askHub(connectionId: string): Promise<unknown>;
   /** The browser's languages, for the `auto` setting. */
   languages: readonly string[];
 }
@@ -35,13 +35,14 @@ interface ListedNote {
   page: string | null;
   label: string | null;
   status: Note["status"];
-  from: "hub" | "browser";
+  /** The hub's endpoint (origin and base path); `null` is this browser. */
+  hub: string | null;
 }
 
 interface Loaded {
   notes: ListedNote[];
   unreadable: number;
-  problem: string | null;
+  problems: { hub: string; reason: string }[];
   notReachable: boolean;
 }
 
@@ -56,7 +57,7 @@ const ALL = "all";
 const NONE = "none";
 const optionOf = (value: string | null): string => (value === null ? NONE : `=${value}`);
 
-function listed(note: Note, site: string | null, from: ListedNote["from"]): ListedNote {
+function listed(note: Note, site: string | null, hub: string | null): ListedNote {
   const route = note.anchor.route ?? "";
   return {
     note,
@@ -64,7 +65,7 @@ function listed(note: Note, site: string | null, from: ListedNote["from"]): List
     page: route === "" ? null : `${site ?? ""}${route}`,
     label: note.sessionRef ?? null,
     status: note.status,
-    from,
+    hub,
   };
 }
 
@@ -76,18 +77,18 @@ function localNotes(groups: readonly OriginGroup[]): { notes: ListedNote[]; unre
       group.notes
         // A legacy note that was copied to a site stays in the old store; it is still one note.
         .filter((view) => !group.legacy || !copied.has(view.note.id))
-        .map((view) => listed(view.note, group.origin ?? placeOriginOf(view.note), "browser")),
+        .map((view) => listed(view.note, group.origin ?? placeOriginOf(view.note), null)),
     ),
     unreadable: groups.filter((group) => group.error !== undefined).length,
   };
 }
 
-function hubNotes(raw: readonly unknown[]): { notes: ListedNote[]; unreadable: number } {
+function hubNotes(raw: readonly unknown[], hub: string): { notes: ListedNote[]; unreadable: number } {
   const notes: ListedNote[] = [];
   for (const entry of raw) {
     try {
       const note = migrateNote(entry);
-      notes.push(listed(note, placeOriginOf(note), "hub"));
+      notes.push(listed(note, placeOriginOf(note), hub));
     } catch {
       // Counted and reported; one bad entry must not hide the others.
     }
@@ -98,26 +99,42 @@ function hubNotes(raw: readonly unknown[]): { notes: ListedNote[]; unreadable: n
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** The worker's answer, or why there is none (a torn-down worker answers with nothing). */
-async function askHub(deps: NotesListDeps): Promise<AllNotesReply> {
+async function askHub(deps: NotesListDeps, connectionId: string): Promise<AllNotesReply> {
   const failed = (message: string): AllNotesReply => ({ ok: false, error: { code: "network", message } });
   try {
-    return ((await deps.askHub()) as AllNotesReply | undefined) ?? failed("no answer");
+    return ((await deps.askHub(connectionId)) as AllNotesReply | undefined) ?? failed("no answer");
   } catch (error) {
     return failed(messageOf(error));
   }
 }
 
-async function load(entries: Record<string, unknown>, store: string, deps: NotesListDeps): Promise<Loaded> {
+/** One question per used hub. Notes are not merged: the same id on two hubs is listed twice. */
+async function load(entries: Record<string, unknown>, config: ExtensionConfig, deps: NotesListDeps): Promise<Loaded> {
   const local = localNotes(deps.readStores(entries));
-  const result: Loaded = { ...local, problem: null, notReachable: store === "localStorage" || store === "memory" };
-  if (store !== "http") return result;
-  const reply = await askHub(deps);
-  if (!reply.ok) return { ...result, problem: reply.error.message };
-  const hub = hubNotes(reply.notes);
+  const { localStore } = config.global;
+  const answers = await Promise.all(
+    referencedConnections(config).map(async ({ id, endpoint }) => ({
+      hub: endpointKey(endpoint) ?? endpoint,
+      reply: await askHub(deps, id),
+    })),
+  );
+  const notes: ListedNote[] = [];
+  const problems: Loaded["problems"] = [];
+  let { unreadable } = local;
+  for (const { hub, reply } of answers) {
+    if (!reply.ok) {
+      problems.push({ hub, reason: reply.error.message });
+      continue;
+    }
+    const read = hubNotes(reply.notes, hub);
+    notes.push(...read.notes);
+    unreadable += read.unreadable;
+  }
   return {
-    ...result,
-    notes: [...hub.notes, ...local.notes],
-    unreadable: hub.unreadable + local.unreadable,
+    notes: [...notes, ...local.notes],
+    unreadable,
+    problems,
+    notReachable: localStore === "localStorage" || localStore === "memory",
   };
 }
 
@@ -160,7 +177,7 @@ class NotesListView {
     const results = this.#element("div", "bp-list-results");
     const show = (): void => this.#renderResults(results, data.notes);
     const problems = [
-      data.problem === null ? null : t("hubFailed", { reason: data.problem }),
+      ...data.problems.map(({ hub, reason }) => t("hubFailed", { hub, reason })),
       data.unreadable === 0 ? null : t("unreadable", { count: data.unreadable }),
     ].filter((text) => text !== null);
     this.root.replaceChildren(
@@ -255,7 +272,7 @@ class NotesListView {
     }
   }
 
-  #note({ note, site, label, status, from }: ListedNote): HTMLElement {
+  #note({ note, site, label, status, hub }: ListedNote): HTMLElement {
     const item = this.#element("li", "bp-list-note");
     item.dataset.noteId = note.id;
     const facts = [
@@ -266,7 +283,7 @@ class NotesListView {
       label ?? "",
       note.author,
       this.#date(note.createdAt),
-      this.t(from),
+      hub === null ? this.t("browser") : `${this.t("hub")} ${hub}`,
     ];
     item.append(
       this.#element("p", "bp-list-body", note.body),
@@ -318,8 +335,7 @@ export async function runNotesList(
   root: Element,
   deps: NotesListDeps,
 ): Promise<void> {
-  const settingsIn = (entries: Record<string, unknown>) => normalizeSettings(entries["bluepencil:settings"]);
-  const language = notesListLanguage(settingsIn(await area.get(null)).language, deps.languages);
+  const language = notesListLanguage(configFrom(await area.get(null)).global.language, deps.languages);
   const t = translator(language);
   doc.documentElement.lang = language;
   for (const element of doc.querySelectorAll<HTMLElement>("[data-i18n]")) {
@@ -331,7 +347,7 @@ export async function runNotesList(
     view.message(t("loading"), "status");
     try {
       const entries = await area.get(null);
-      view.render(await load(entries, settingsIn(entries).store, deps));
+      view.render(await load(entries, configFrom(entries), deps));
     } catch (error) {
       view.message(t("failed", { reason: messageOf(error) }), "alert");
     }

@@ -18,6 +18,7 @@ import {
   migrateSettings,
   normalizeConfig,
   parseSiteOrigin,
+  referencedConnections,
   resolveOrigin,
   settingsFor,
   switchOff,
@@ -494,5 +495,28 @@ describe("dormant connections", () => {
     expect(wakeConnection(before, "b").connections.map((c) => c.dormant)).toEqual([true, false]);
     expect(wakeReferenced(before).connections.map((c) => c.dormant)).toEqual([false, true]);
     expect(wakeConnection(before, "gone")).toEqual(before);
+  });
+});
+
+describe("referencedConnections", () => {
+  const connection = (id: string, dormant = false) => ({ id, endpoint: `https://${id}.example/api`, dormant });
+  const profile = (id: string, connectionId: string | null) => ({ id, connectionId, source: "local", origins: [] });
+
+  it("names each connection some profile uses once, and no other", () => {
+    const config = normalizeConfig({
+      version: 2,
+      connections: [connection("a"), connection("b", true), connection("idle"), connection("asleep", true)],
+      profiles: [profile("1", "a"), profile("2", "a"), profile("3", "b"), profile("4", null), profile("5", "gone")],
+    });
+    expect(referencedConnections(config).map((entry) => entry.id)).toEqual(["a", "b"]);
+  });
+
+  it("leaves out an id that two connections share: it names nothing", () => {
+    const config = normalizeConfig({
+      version: 2,
+      connections: [connection("a"), { ...connection("other"), id: "a" }],
+      profiles: [profile("1", "a")],
+    });
+    expect(referencedConnections(config)).toEqual([]);
   });
 });
