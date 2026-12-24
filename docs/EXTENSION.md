@@ -131,10 +131,29 @@ has its own rule; see **Page-side storage relay** below.
 The default store is `chromeStorage` (`chrome.storage.local`), which needs no server and no account.
 Notes stay in the browser profile.
 
+### Connections, profiles and sites
+
+The options page has one block for each:
+
+- **General:** language, author, and where notes are kept on pages **without** a hub.
+- **Connections:** a hub URL with its credential. Each is saved once, however many apps use it.
+- **Profiles:** app name, environment, session label, an optional connection, and the **assigned
+  addresses** (one per line: scheme, host and port; another port is another site).
+- **Sites:** addresses waiting for a profile, addresses claimed twice, and switched-off addresses.
+
+The extension picks the profile from the address of the page, so apps on several hubs can be reviewed
+side by side. One profile can be the **catch-all** for every activated page no profile lists. A
+switched-off site and a site claimed by two profiles never use a hub, catch-all or not. Settings from
+0.19 and older become one connection and a catch-all profile, so they keep working.
+
+A toolbar click or the shortcut on an unassigned page puts a `?` badge on the icon and offers the
+address on the options page; that list (at most 20) is kept only until the browser closes. A page
+cannot assign itself. Assigning a site moves no notes, and a change applies after a reload.
+
 ### Using a hub instead
 
-Switch the store to *on a hub* in the options page and give it a URL. The extension hands the
-element a `data-endpoint`; the element's HTTP adapter sends its requests through the service worker
+Save a connection with the hub URL, then a profile that uses it and lists the site. The extension hands
+the element a `data-endpoint`; the element's HTTP adapter sends its requests through the service worker
 (below), which is what makes notes shared across devices and visible to the MCP server.
 
 A hub with the admin surface lists the values for these fields in the **Connect** tab of
@@ -143,11 +162,12 @@ credential and a plain `http` URL that does not point at this machine, saving is
 **Allow cleartext HTTP to this hub (insecure)** is ticked. Prefer HTTPS or a tunnel to `127.0.0.1`.
 
 The worker is the trust boundary for hub traffic, not the bridge. Any page script can post a relay
-request, so the worker enforces all of it. It relays only while the hub store is selected: after a
-switch to a local store the saved URL, credential and host grant remain, but every relay request is
-refused, including those from tabs that were opened in hub mode.
+request, so the worker enforces all of it. It resolves the profile of the sending page on every
+request and relays only to that profile's connection: without one, every request is refused, including
+those from tabs that were opened while the site had a hub. Saved URLs, credentials and host grants
+remain.
 
-While the hub store is selected (since 0.18; the full rules are in the
+For a page whose profile has a connection (since 0.18; the full rules are in the
 [relay specification](https://github.com/Popoboxxo/bluepencil/blob/main/docs/specs/extension-relay-origin-binding.md)):
 
 - **Four requests, nothing else.** `GET /notes`, `POST /notes`, `PATCH /notes/{id}` and
@@ -240,14 +260,16 @@ a secret on a command line is visible in the process list to every other user on
 ### All notes on one page
 
 The review page (link in the options) lists every note the extension can reach: those stored in this
-browser and, with the hub store selected, those on the hub, notes without a site included. Group them by
+browser and those on every hub a profile uses, notes without a site included. Group them by
 site, page, session label or status, and filter by site, session label and status. The list is for reading
 only. Notes kept in the page or in the tab cannot be listed there.
 
 The page makes no request. It asks the service worker, which checks that the sender is this extension's own
-`review.html`, as reported by the browser, and then sends one `GET /notes` to the configured endpoint. The
-message takes no parameters. Websites cannot use it: the bridge does not pass it on, and a content script is
-refused with `foreign_sender`. The credential stays in the worker.
+`review.html`, as reported by the browser, and then sends one `GET /notes` per connection. The message
+carries only the connection id, never an address. A hub that does not answer is named and the notes of the
+others are still listed; the same note id on two hubs is shown twice. A connection no profile uses is not
+contacted. Websites cannot use it: the bridge does not pass it on, and a content script is refused with
+`foreign_sender`. The credential stays in the worker.
 
 ### A signed token per device
 
@@ -315,7 +337,8 @@ the isolated-world bridge performs that call on its behalf. Storage is partition
 0.12: the single key is `bluepencil:v2:<origin>`, derived by the bridge from its own
 `window.location` and never from a field the page supplies. The channel is reachable by any page
 script, so the bridge accepts exactly that one derived key — for reads, writes and removes alike.
-`bluepencil:settings` (the hub endpoint and the credential), the legacy shared blob
+`bluepencil:config:v2` (connections, credentials and profiles), `bluepencil:settings` (the settings of
+0.19 and older), `bluepencil:pending-origins`, the legacy shared blob
 `bluepencil:default:v1`, `bluepencil:ui:*` and the assign sidecar `bluepencil:assign:<origin>` are
 all refused as `foreign_key` before any storage call happens. A page cannot select another origin's
 store by spoofing a key, and an opaque origin (`file:`, a sandboxed frame) has no bucket at all

@@ -346,12 +346,15 @@ function adminConnectPanel(s: AdminStrings): string {
       "extension",
       `        <p class="bp-muted">${escapeHtml(s.connectExtHelp)}</p>
 ` +
-        connectField(s, "connect-ext-environment", s.connectExtEnvironment) +
-        connectField(s, "connect-ext-appName", s.connectExtAppName) +
-        connectField(s, "connect-ext-store", s.connectExtStore) +
+        `        <h3>${escapeHtml(s.connectExtConnectionHeading)}</h3>
+` +
         connectField(s, "connect-ext-endpoint", s.connectExtEndpoint) +
         connectField(s, "connect-ext-auth", s.connectExtAuth) +
-        connectField(s, "connect-ext-token", s.connectExtToken),
+        connectField(s, "connect-ext-token", s.connectExtToken) +
+        `        <h3>${escapeHtml(s.connectExtProfileHeading)}</h3>
+` +
+        connectField(s, "connect-ext-appName", s.connectExtAppName) +
+        connectField(s, "connect-ext-environment", s.connectExtEnvironment),
     ) +
     connectCard(
       s.connectMcpHeading,
@@ -832,14 +835,14 @@ const ADMIN_SCRIPT_PART_CONNECT = `  // The last /admin/status answer. The hub a
     }) : null;
 
     var extension = {};
-    (blocks ? blocks.extension : []).forEach(function (entry) { extension[entry.field] = entry.value; });
-    if (extension.store === 'http') { extension.store = T.connectExtStoreHttp; }
+    (blocks ? blocks.extension.connection.concat(blocks.extension.profile) : [])
+      .forEach(function (entry) { extension[entry.field] = entry.value; });
     if (extension.auth !== undefined) {
       extension.auth = extension.auth === 'token'
         ? T.connectExtAuthToken
         : (extension.auth === 'secret' ? T.connectExtAuthSecret : T.connectExtAuthNone);
     }
-    ['environment', 'appName', 'store', 'endpoint', 'auth'].forEach(function (name) {
+    ['endpoint', 'auth', 'appName', 'environment'].forEach(function (name) {
       setField('connect-ext-' + name, extension[name] === undefined ? '' : extension[name]);
     });
     setField('connect-ext-token', extension.token === undefined ? null : extension.token);

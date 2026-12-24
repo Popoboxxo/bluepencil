@@ -638,7 +638,6 @@ describe("the admin page's connect tab (FR-6.36)", () => {
     const ids = [
       "connect-ext-environment",
       "connect-ext-appName",
-      "connect-ext-store",
       "connect-ext-endpoint",
       "connect-ext-auth",
       "connect-ext-token",

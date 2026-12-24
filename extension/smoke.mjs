@@ -678,9 +678,11 @@ async function mountViaWorker(browser, worker, { force = false } = {}) {
       if (!tab || tab.id === undefined) return { ok: false, error: 'no active tab' };
       // Reaching the worker's own module registry without import(): the module was already evaluated
       // when the worker started, so its exports live on the global scope esbuild emitted.
+      // The address selects the profile; without it every mount would silently be local.
+      if (!tab.url) return { ok: false, error: 'Chrome provides no tab.url' };
       const mod = self.__bluepencilModule;
       if (mod && typeof mod.mountOnTab === 'function') {
-        return await mod.mountOnTab(tab.id, tab.url ?? '', ${forceArg});
+        return await mod.mountOnTab(tab.id, tab.url, ${forceArg});
       }
       return { ok: false, error: 'worker module not reachable (' + typeof mod + ')' };
     } catch (error) {
@@ -851,11 +853,45 @@ async function writeExtensionSettings(browser, settings = {}) {
   const worker = await attachToBlueprintWorker(browser);
   const merged = { ...EXTENSION_SETTINGS_DEFAULTS, ...settings };
   await browser.evaluate(`(async () => {
+    // A stored v2 config wins over the v1 settings, so it has to go first.
+    await chrome.storage.local.remove("bluepencil:config:v2");
     await chrome.storage.local.set({ "bluepencil:settings": ${JSON.stringify(merged)} });
     return true;
   })()`);
   return worker;
 }
+
+/** Write a v2 config (extension/src/profiles.ts) in place of whatever settings are stored. */
+async function writeExtensionConfig(browser, config = {}) {
+  const worker = await attachToBlueprintWorker(browser);
+  const merged = {
+    version: 2,
+    global: { language: "en", identity: "anonymous", localStore: "chromeStorage", mountAlongsideHost: false },
+    connections: [],
+    profiles: [],
+    catchAllProfileId: null,
+    offOrigins: [],
+    ...config,
+  };
+  await browser.evaluate(`(async () => {
+    await chrome.storage.local.remove("bluepencil:settings");
+    await chrome.storage.local.set({ "bluepencil:config:v2": ${JSON.stringify(merged)} });
+    return true;
+  })()`);
+  return worker;
+}
+
+/** A local or hub-backed profile of one site, in the stored shape. */
+const profileFor = (id, origin, connectionId = null) => ({
+  id,
+  appName: id,
+  environment: "dev",
+  sessionLabel: "",
+  sessionStrategy: "given",
+  connectionId,
+  source: "local",
+  origins: [{ origin, state: "on" }],
+});
 
 /**
  * Poll the worker's own toolbar state for `text`, then read the badge and title back.
@@ -913,7 +949,7 @@ function freePort() {
  * the credential-free path). `--journal none` keeps the smoke out of the work tree's git history,
  * exactly like the embed smoke. The caller must `stop()` it — the hub holds the store file open.
  */
-async function startHub(dir) {
+async function startHub(dir, extraArgs = []) {
   const port = await freePort();
   const child = spawn(
     process.execPath,
@@ -925,6 +961,7 @@ async function startHub(dir) {
       "--cors", `http://127.0.0.1:${HOST_PORT}`,
       "--journal", "none",
       "--quiet",
+      ...extraArgs,
     ],
     { cwd: repoRoot, stdio: ["ignore", "pipe", "pipe"] },
   );
@@ -1410,6 +1447,10 @@ async function checkInBrowserOptionsStorage(browser, worker) {
     ok("the sentinel the page wrote is in the extension's own storage",
       persisted.value === "from-the-page", JSON.stringify(persisted));
 
+    // The options checks start from a new installation, not from what the mount checks left behind.
+    await browser.evaluate(
+      `chrome.storage.local.remove(["bluepencil:config:v2", "bluepencil:settings"]).then(() => true)`,
+    );
     const openedTab = await browser.evaluate(`(async () => {
       const tab = await chrome.tabs.create({ url: chrome.runtime.getURL("options.html"), active: true });
       return tab.id ?? null;
@@ -1524,7 +1565,6 @@ async function checkInBrowserOptionsCredential(browser) {
         el.value = value;
         el.dispatchEvent(new Event("change", { bubbles: true }));
       };
-      set("store", "http");
       // The trailing slash is deliberate (#110): the page must store exactly what was typed. An
       // auto-append of /notes or a normalisation of the slash would fail the exact-value check below.
       set("endpoint", "http://127.0.0.1:8787/bluepencil/");
@@ -1534,27 +1574,42 @@ async function checkInBrowserOptionsCredential(browser) {
       // configuredCredential, so storage must hold the trimmed value too — otherwise the saved
       // settings and the header actually sent can disagree.
       set("token", ${JSON.stringify("  " + smokeToken + "\n")});
-      document.getElementById("form").requestSubmit();
+      document.getElementById("connection-form").requestSubmit();
       return true;
     })()`);
 
     await browser.waitFor(`(async () => {
-      const saved = (await chrome.storage.local.get("bluepencil:settings"))["bluepencil:settings"];
-      return Boolean(saved && saved.auth === "token" && saved.deviceName === "smoke-laptop");
+      const stored = (await chrome.storage.local.get("bluepencil:config:v2"))["bluepencil:config:v2"];
+      const saved = stored?.connections?.[0];
+      return Boolean(saved && saved.auth === "token" && saved.deviceName === "smoke-laptop") &&
+        document.getElementById("status").textContent !== "";
     })()`);
 
-    const saved = JSON.parse(await browser.evaluate(`(async () => {
-      const stored = await chrome.storage.local.get("bluepencil:settings");
+    const afterSave = JSON.parse(await browser.evaluate(`(async () => {
+      const stored = (await chrome.storage.local.get("bluepencil:config:v2"))["bluepencil:config:v2"];
+      return JSON.stringify({
+        connections: stored.connections,
+        status: document.getElementById("status").textContent,
+        form: ["endpoint", "token", "deviceName"].map((id) => document.getElementById(id).value),
+      });
+    })()`));
+    ok("the form is emptied after a connection was saved",
+      afterSave.connections.length === 1 && afterSave.form.every((value) => value === ""),
+      JSON.stringify(afterSave.form));
+
+    // What the page says about a stored credential is read from the connection opened again.
+    await browser.click("#connection-list button");
+    const opened = JSON.parse(await browser.evaluate(`(() => {
       const state = document.getElementById("token-state");
       return JSON.stringify({
-        settings: stored["bluepencil:settings"] ?? null,
         stateHidden: state.hidden,
         stateText: state.textContent,
         deviceVisible: document.getElementById("device-field").hidden === false,
         hint: document.getElementById("credential-hint").textContent,
-        status: document.getElementById("status").textContent,
       });
     })()`));
+    await browser.click("#connection-cancel");
+    const saved = { ...opened, settings: afterSave.connections[0], status: afterSave.status };
 
     ok("the options page stores the credential mode, not just a token",
       saved.settings?.auth === "token" && saved.settings?.deviceName === "smoke-laptop",
@@ -1632,25 +1687,26 @@ async function checkInBrowserOptionsProbe(browser, smokeToken) {
         hintInsideLabel: optionsUi.hintInsideLabel,
       }));
 
-    // The probe is only meaningful for the hub store, so the button follows the same visibility rule
-    // as the hub block. Read both sides of the switch, then leave the form on `http` for the probes.
-    const hubOnlyButton = JSON.parse(await browser.evaluate(`(() => {
-      const store = document.getElementById("store");
-      const button = document.getElementById("test-connection");
-      const set = (value) => {
-        store.value = value;
-        store.dispatchEvent(new Event("change", { bubbles: true }));
+    // A hub belongs to a connection, not to the general store choice, and so does its probe.
+    const placement = JSON.parse(await browser.evaluate(`(() => JSON.stringify({
+      stores: Array.from(document.querySelectorAll("#store option"), (o) => o.value),
+      form: document.getElementById("test-connection").form?.id ?? null,
+    }))()`));
+    ok("the general store choice offers no hub, and the probe belongs to the connection form",
+      placement.stores.join(",") === "chromeStorage,localStorage,memory" && placement.form === "connection-form",
+      JSON.stringify(placement));
+
+    // The new-connection form is empty after a save; give it the credential the probe has to send.
+    await browser.evaluate(`(() => {
+      const set = (id, value) => {
+        const el = document.getElementById(id);
+        el.value = value;
+        el.dispatchEvent(new Event("change", { bubbles: true }));
       };
-      set("chromeStorage");
-      const outsideHub = { hidden: button.hidden, disabled: button.disabled };
-      set("http");
-      const insideHub = { hidden: button.hidden, disabled: button.disabled };
-      return JSON.stringify({ outsideHub, insideHub });
-    })()`));
-    ok("the Test connection button is only visible and enabled for the hub store",
-      hubOnlyButton.outsideHub.hidden === true && hubOnlyButton.outsideHub.disabled === true &&
-        hubOnlyButton.insideHub.hidden === false && hubOnlyButton.insideHub.disabled === false,
-      JSON.stringify(hubOnlyButton));
+      set("auth", "token");
+      set("token", ${JSON.stringify(smokeToken)});
+      return true;
+    })()`);
 
     // The full local snapshot, not just the settings key: the probe must write *nothing*, and a new
     // key appearing under it would be a storage change just as much as a changed setting.
@@ -1738,7 +1794,7 @@ async function checkInBrowserOptionsStale(browser) {
       return true;
     })()`);
     await browser.click("#test-connection");
-    await browser.evaluate(`(() => { document.getElementById("form").requestSubmit(); return true; })()`);
+    await browser.evaluate(`(() => { document.getElementById("connection-form").requestSubmit(); return true; })()`);
     const savedDuringProbe = await poll(
       browser,
       'document.getElementById("status").textContent === "Saved."',
@@ -1833,6 +1889,20 @@ async function checkInBrowserOptionsContrast(browser) {
         sample("#appName", "a text field"),
         sample("#token", "the credential field"),
         sample("#auth option", "an option in the open dropdown"),
+        sample("#language", "the language select"),
+        sample("#hubOrigins", "the hub addresses select"),
+        sample("#connectionId", "the connection select of a profile"),
+        sample("#origins", "the sites of a profile"),
+        sample("#sessionLabel", "the session label"),
+        sample("#catchAllProfileId", "the catch-all select"),
+        sample("#off-site", "the site to switch off"),
+        sample("#save", "a primary button"),
+        sample("#connection-list strong", "a connection in the list"),
+        sample("#connection-list .hint", "the details of a connection"),
+        sample("#connection-list button.quiet", "a button in a list"),
+        sample("#confirm-yes", "the confirm button"),
+        sample("#sites-notice-link", "the notice about waiting sites"),
+        sample("#pending-list-empty", "the text of an empty list"),
         sample(".warn", "the hub warning"),
         sample(".hint", "a hint line"),
         sample(".disclosure", "the data disclosure"),
@@ -1944,8 +2014,7 @@ async function checkInBrowserEmbed(browser, worker) {
       return JSON.stringify({
         layers: document.querySelectorAll('bluepencil-notes').length,
         // "The extension's own" is the element that is not the page's: identified by the page's id,
-        // not by an adapter attribute — the options step above switched the store to a hub, so the
-        // extension's element carries an endpoint instead.
+        // not by an adapter attribute — those depend on the profile of the page.
         addedLayers: document.querySelectorAll('bluepencil-notes:not(#host-layer)').length,
       });
     })()`));
@@ -2031,6 +2100,8 @@ async function checkInBrowser() {
     await checkInBrowserOptionsProbe(browser, smokeToken);
     await checkInBrowserOptionsStale(browser);
     await checkInBrowserOptionsContrast(browser);
+    // The fixture site has a profile, so its icon carries no "not assigned" badge of its own.
+    await writeExtensionConfig(browser, { profiles: [profileFor("fixture", `http://127.0.0.1:${HOST_PORT}`)] });
     await checkInBrowserEmbed(browser, worker);
     await checkInBrowserForce(browser, worker);
     await checkExtended(browser, worker);
@@ -2803,6 +2874,114 @@ async function caseComposerTypeSwitch(browser) {
   ok("selecting the bug type reveals the severity switch (FR-3.6)", severityVisible);
 }
 
+/**
+ * Two apps on two hubs, open in two tabs (FR-6.37): each page's notes go to its own hub with that
+ * hub's credential, and going back to the first tab needs no visit to the options. `127.0.0.1` and
+ * `localhost` are two origins of the same fixture host.
+ */
+async function caseTwoTabsTwoHubs(browser) {
+  const dirs = [await mkdtemp(join(tmpdir(), "bp-ext-hub-a-")), await mkdtemp(join(tmpdir(), "bp-ext-hub-b-"))];
+  // Test values only; the hub refuses a shorter one.
+  const secrets = ["a", "b"].map((name) => `two-hub-smoke-value-${name}`);
+  const hubs = [];
+  try {
+    for (const [index, dir] of dirs.entries()) {
+      hubs.push(await startHub(dir, ["--auth-secret", secrets[index]]));
+    }
+    await writeExtensionConfig(browser, {
+      connections: hubs.map((hub, index) => ({
+        id: `hub-${index}`, endpoint: hub.base, auth: "secret", token: secrets[index],
+        tokenExpiresAt: "", deviceName: "", allowInsecureEndpoint: false, hubOrigins: "apply", dormant: false,
+      })),
+      profiles: [
+        profileFor("app-a", `http://127.0.0.1:${HOST_PORT}`, "hub-0"),
+        profileFor("app-b", `http://localhost:${HOST_PORT}`, "hub-1"),
+      ],
+    });
+
+    const first = await openHostTab(browser, "/hub-a");
+    await attachToHostPath(browser, "/hub-a");
+    const mountA = await mountViaWorker(browser);
+    await openOtherSiteTab(browser, "/hub-b");
+    const mountB = await mountViaWorker(browser);
+    ok("both tabs mount, each with the profile of its address", mountA?.ok === true && mountB?.ok === true,
+      `a=${JSON.stringify(mountA)} b=${JSON.stringify(mountB)}`);
+
+    const tags = [`two hubs A ${Date.now()}`, `two hubs B ${Date.now()}`];
+    await attachToHostPath(browser, "/hub-b");
+    await waitForLayer(browser);
+    await createNoteViaUi(browser, { target: "#target", body: tags[1] });
+    await attachToWorker(browser);
+    await browser.evaluate(`chrome.tabs.update(${Number(first)}, { active: true }).then(() => true)`);
+    await attachToHostPath(browser, "/hub-a");
+    await waitForLayer(browser);
+    await createNoteViaUi(browser, { target: "#target", body: tags[0] });
+
+    // Read from Node with each hub's own secret; the other hub's secret is refused.
+    const bodies = async (index, secret) => {
+      const response = await fetch(`${hubs[index].base}/notes`, { headers: { "x-bluepencil-auth": secret } });
+      return response.ok ? (await response.json()).notes.map((note) => note.body) : response.status;
+    };
+    let stored = [];
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      stored = [await bodies(0, secrets[0]), await bodies(1, secrets[1])];
+      if (stored.every((list) => list.length > 0)) break;
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    ok("each hub holds only the note of its own app (AC1)",
+      JSON.stringify(stored) === JSON.stringify([[tags[0]], [tags[1]]]), JSON.stringify(stored));
+    ok("the hubs do not accept each other's credential", (await bodies(0, secrets[1])) === 401);
+  } finally {
+    for (const hub of hubs) await hub.stop();
+    for (const dir of dirs) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * An unassigned page (FR-6.38): the icon says so, the options page offers the address, no popup opens
+ * and no page message adds an entry.
+ */
+async function caseUnassignedBadge(browser) {
+  const origin = `http://127.0.0.1:${HOST_PORT}`;
+  const pendingList = `chrome.storage.session.get("bluepencil:pending-origins")
+    .then((stored) => stored["bluepencil:pending-origins"] ?? [])`;
+  const clearPending = `chrome.storage.session.remove("bluepencil:pending-origins").then(() => true)`;
+  await writeExtensionConfig(browser);
+  await browser.evaluate(clearPending);
+
+  await openHostTab(browser, "/unassigned");
+  await attachToHostPath(browser, "/unassigned");
+  const pages = async () =>
+    (await browser.send("Target.getTargets")).targetInfos.filter((target) => target.type === "page").length;
+  const before = await pages();
+  const fired = await clickToolbar(browser);
+  const badge = await waitForToolbarBadge(browser, null, { text: "?" });
+  ok("a click on an unassigned page badges the icon",
+    fired && badge !== null && /not assigned, local/.test(badge.title), JSON.stringify(badge));
+  const popup = await browser.evaluate("chrome.action.getPopup({})");
+  ok("no popup or new page opens", popup === "" && (await pages()) === before, `popup=${popup}`);
+  const recorded = await browser.evaluate(pendingList);
+  ok("the click records the address for the options page",
+    JSON.stringify(recorded) === JSON.stringify([origin]), JSON.stringify(recorded));
+
+  const optionsUrl = await browser.evaluate("chrome.runtime.getURL('options.html')");
+  const { targetId } = await browser.send("Target.createTarget", { url: optionsUrl });
+  await browser.attachTo((target) => target.targetId === targetId);
+  const offered = await poll(browser,
+    `document.querySelector("#pending-list strong")?.textContent === ${JSON.stringify(origin)}`);
+  ok("the options page offers the address for assignment", offered);
+  await browser.send("Target.closeTarget", { targetId });
+
+  await attachToWorker(browser);
+  await browser.evaluate(clearPending);
+  await attachToHostPath(browser, "/unassigned");
+  await pageControl(browser, { kind: "request-mount", requestId: "badge-mount" });
+  await pageControl(browser, { kind: "toggle", enabled: true, requestId: "badge-toggle" });
+  await attachToWorker(browser);
+  const fromPage = await browser.evaluate(pendingList);
+  ok("page messages record nothing", fromPage.length === 0, JSON.stringify(fromPage));
+}
+
 /** Runs every extended case; `runCase` keeps one failure from cancelling the rest. */
 async function checkExtended(browser) {
   // Each case starts with `writeExtensionSettings`, which writes a complete blob — so the
@@ -2819,6 +2998,8 @@ async function checkExtended(browser) {
   await runCase("one-tag loader detection", () => caseLoaderDetection(browser));
   await runCase("localStorage adapter selection", () => caseLocalStorageAdapter(browser));
   await runCase("composer type switch", () => caseComposerTypeSwitch(browser));
+  await runCase("two tabs on two hubs (AC1)", () => caseTwoTabsTwoHubs(browser));
+  await runCase("badge of an unassigned page (AC9)", () => caseUnassignedBadge(browser));
 }
 
 try {

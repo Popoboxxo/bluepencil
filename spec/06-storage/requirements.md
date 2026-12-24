@@ -538,7 +538,7 @@ version: 1
 requires-trace-from: []
 ```
 
-The extension's review page lists all notes: it shows the notes stored in the browser profile and, with the hub store selected, those of the hub, grouped by site, page, session label or status and filtered by site, session label and status; notes without a site or label are a group and a filter value of their own. The list is read-only, renders every value as text and speaks en and de. The page makes no request itself: the service worker answers a message without parameters, only from the extension's own review.html as the browser identifies the sender, with one GET {base}/notes under the rules of the relay (endpoint origin and base, host grant, no redirect, credential in the worker). The relay of FR-6.31 is unchanged
+The extension's review page lists all notes: it shows the notes stored in the browser profile and those of every hub a profile uses (FR-6.37), grouped by site, page, session label or status and filtered by site, session label and status; notes without a site or label are a group and a filter value of their own. The list is read-only, renders every value as text and speaks en and de. The page makes no request itself: the service worker answers a message whose only parameter is a connection id, only from the extension's own review.html as the browser identifies the sender, with one GET {base}/notes under the rules of the relay (endpoint origin and base, host grant, no redirect, credential in the worker). The relay of FR-6.31 is unchanged
 
 *Acceptance criteria:* With a running hub holding notes of two sites and notes without one, the page lists all of them in the expected groups and every filter narrows the list; the same message from a website, a content script on it, another page of the extension or another extension is answered `foreign_sender` without a request to the hub; no page message reaches it through the bridge; an unreachable hub or a refused credential is named on the page and the local notes stay listed
 
@@ -556,3 +556,33 @@ requires-trace-from: []
 The admin page offers copy-ready connector configuration: a Connect tab builds, from the editable hub address, app name and script source, one block each for the extension, MCP, script tag, init(), CLI, federation registry and viewer, every value escaped for its target syntax; a token appears only in the extension and MCP blocks and only while its one-time panel is open, the shared secret never (placeholder <SHARED_SECRET>); the blocks name their limits (a plain script tag cannot authenticate, cross-origin needs --cors, plain http needs --allow-insecure for the registry and the cleartext opt-in in the extension)
 
 *Acceptance criteria:* With a minted token the tab offers every block; script tag, `init()`, CLI and registry blocks contain no token; after the panel is dismissed no block contains it; with placeholders filled each client accepts its block (the registry passes validation)
+
+## FR-6.37 Extension profiles are resolved by page origin: a profile holds app name, environment, s…
+
+```attr
+prio: P1
+origin: N
+milestone: "M5"
+status: approved
+version: 1
+requires-trace-from: []
+```
+
+Extension profiles are resolved by page origin: a profile holds app name, environment, session settings, an optional hub connection and a list of site origins; connections (hub and credential) are stored once and shared. A local profile wins over a hub one; one local catch-all profile covers pages no profile matches. Settings of 0.19 and older are read as one connection and one catch-all profile and stay untouched. The review page asks every hub a profile uses and names a failing one
+
+*Acceptance criteria:* Two profiles on two hubs, activated in two tabs, send each page's notes to its own hub with its own credential; `http://a.test:3000` assigned leaves port 4000 and `https` unknown; old settings keep working as before; a down hub does not hide the notes of another; an unassigned page gets a badge and is offered for assignment on the options page, with no popup and no way for a page message to add it
+
+## FR-6.38 A credential is used only through a matched or catch-all profile: the worker resolves th…
+
+```attr
+prio: P1
+origin: N
+milestone: "M5"
+status: approved
+version: 1
+requires-trace-from: []
+```
+
+A credential is used only through a matched or catch-all profile: the worker resolves the profile from the sending page's origin on every request; a switched-off site, a site claimed twice and a page without a profile and catch-all hub receive no hub address and cause no credentialed request. The relay's origin binding and route allowlist stay in force and the manifest permissions are unchanged
+
+*Acceptance criteria:* A request aimed at another hub than the page's is refused; a switched-off or conflicting site stays local even with a catch-all; without a profile the reply is `disallowed_target` and no request is made; a page can neither read nor write the stored config or the list of pending sites

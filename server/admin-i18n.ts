@@ -195,8 +195,8 @@ export interface AdminStrings {
   connectExtHelp: string;
   connectExtEnvironment: string;
   connectExtAppName: string;
-  connectExtStore: string;
-  connectExtStoreHttp: string;
+  connectExtConnectionHeading: string;
+  connectExtProfileHeading: string;
   connectExtEndpoint: string;
   connectExtAuth: string;
   connectExtAuthNone: string;
@@ -417,11 +417,11 @@ const en: AdminStrings = {
   connectFromDevices: "Use in Connect tab",
   connectExtHeading: "Browser extension",
   connectExtHelp:
-    "Open the extension settings. The label above each value is the name of the field it goes into.",
+    "Open the extension settings. Save the connection first, then a profile that uses it. The label above each value is the name of the field it goes into.",
   connectExtEnvironment: "Environment",
   connectExtAppName: "App name",
-  connectExtStore: "Where notes are kept",
-  connectExtStoreHttp: "on a hub (shared with an agent)",
+  connectExtConnectionHeading: "Connections",
+  connectExtProfileHeading: "Profiles",
   connectExtEndpoint: "Hub URL",
   connectExtAuth: "Authentication",
   connectExtAuthNone: "None — the hub has no credential",
@@ -446,7 +446,7 @@ const en: AdminStrings = {
   connectNoteScriptCors: "A page on another origin needs the hub started with --cors.",
   connectNoteRegistryApp: "\"app\" must equal the hub's --app, or the federator reports identity_mismatch.",
   connectNoteRegistryInsecure:
-    "Plain http outside loopback and private addresses needs --allow-insecure on the federator.",
+    "A private address (also over https) and plain http outside loopback need --allow-insecure on the federator.",
   connectNoteRegistryMode: "Save the registry file with mode 0600 (chmod 600); the federator refuses it otherwise.",
   connectNoteViewerDisabled: "The viewer is not enabled on this hub (--viewer).",
   connectNoteViewerNoOrigin: "The viewer is not ready yet. Reload this page in a moment.",
@@ -644,11 +644,11 @@ const de: AdminStrings = {
   connectFromDevices: "Im Tab „Anbinden“ verwenden",
   connectExtHeading: "Browser-Erweiterung",
   connectExtHelp:
-    "Die Einstellungen der Erweiterung öffnen. Die Beschriftung über jedem Wert ist der (englische) Name des Zielfelds.",
+    "Die Einstellungen der Erweiterung öffnen. Erst die Verbindung speichern, dann ein Profil, das sie nutzt. Die Beschriftung über jedem Wert ist der (englische) Name des Zielfelds.",
   connectExtEnvironment: "Environment",
   connectExtAppName: "App name",
-  connectExtStore: "Where notes are kept",
-  connectExtStoreHttp: "on a hub (shared with an agent)",
+  connectExtConnectionHeading: "Connections",
+  connectExtProfileHeading: "Profiles",
   connectExtEndpoint: "Hub URL",
   connectExtAuth: "Authentication",
   connectExtAuthNone: "None — the hub has no credential",
@@ -674,7 +674,7 @@ const de: AdminStrings = {
   connectNoteScriptCors: "Eine Seite auf anderer Origin braucht den Hub mit --cors.",
   connectNoteRegistryApp: "„app“ muss dem --app des Hubs entsprechen, sonst meldet der Föderator identity_mismatch.",
   connectNoteRegistryInsecure:
-    "Einfaches http außerhalb von Loopback und privaten Adressen braucht --allow-insecure am Föderator.",
+    "Eine private Adresse (auch über https) und einfaches http außerhalb von Loopback brauchen --allow-insecure am Föderator.",
   connectNoteRegistryMode:
     "Die Registry-Datei mit Modus 0600 speichern (chmod 600); sonst lehnt der Föderator sie ab.",
   connectNoteViewerDisabled: "Der Viewer ist auf diesem Hub nicht aktiviert (--viewer).",

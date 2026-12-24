@@ -308,7 +308,8 @@ async function main() {
     await attachToWorker(browser);
     const reviewUrl = await browser.evaluate("chrome.runtime.getURL('review.html')");
     const settings = { store: "http", endpoint: hub.base, auth: "secret", token: SECRET, language: "en", identity: "anonymous", environment: "dev" };
-    await browser.evaluate(`chrome.storage.local.set(${JSON.stringify({ "bluepencil:settings": settings })}).then(() => true)`);
+    // A stored v2 config wins over the v1 settings, so it has to go first.
+    await browser.evaluate(`chrome.storage.local.remove("bluepencil:config:v2").then(() => chrome.storage.local.set(${JSON.stringify({ "bluepencil:settings": settings })})).then(() => true)`);
 
     for (const [site, expected] of [[siteB, onB], [siteA, onA]]) {
       await openSite(browser, site);
@@ -401,7 +402,7 @@ async function main() {
 
     /* ---- German, and the hub gone ------------------------------------------------------------------ */
     await attachToWorker(browser);
-    await browser.evaluate(`chrome.storage.local.set(${JSON.stringify({ "bluepencil:settings": { ...settings, language: "de" } })}).then(() => true)`);
+    await browser.evaluate(`chrome.storage.local.remove("bluepencil:config:v2").then(() => chrome.storage.local.set(${JSON.stringify({ "bluepencil:settings": { ...settings, language: "de" } })})).then(() => true)`);
     await hub.stop();
     await openTab(browser, reviewUrl);
     await browser.waitFor(`document.querySelector('#list-root [role="alert"]') !== null`);

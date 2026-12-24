@@ -41,8 +41,8 @@ model are in [FEDERATION.md](FEDERATION.md).
 
 Every shape has an agent side, including shape 2: its hub exposes `/mcp` with the same 9 tools as a
 single store, and shapes 3–5 add the federation surface (10 tools, including `list_instances`). What
-none of them changes is the browser: it **always writes to exactly one hub** — no shape adds an
-`instance` attribute or a multi-hub browser profile.
+none of them changes is the browser: a page **always writes to exactly one hub** and no shape adds an
+`instance` attribute. The extension can hold several hubs; the address of the page picks one.
 
 ## 2. Embedded (HTTP adapter)
 
@@ -126,7 +126,8 @@ environment. Federation does not move, mirror or merge that store; it only widen
 With the admin surface on (`--admin-secret`), `{base}/admin` has a **Connect** tab. It builds one
 block per connector from three editable values: the hub address as your clients reach it (prefilled
 from the page), the app name (prefilled from `--app`) and the source of `attach.js`, which the hub
-does not serve. The blocks cover the browser extension (field by field), MCP (terminal command and
+does not serve. The blocks cover the browser extension (field by field, the connection fields and the
+profile fields separately), MCP (terminal command and
 `.mcp.json`), the script tag, `init()`, the CLI, the federation registry and, with `--viewer`, the
 viewer address and bookmarklet text. Replace every `<…>` placeholder.
 
@@ -139,7 +140,8 @@ Limits to know before pasting:
 - A plain script tag cannot authenticate. Against a protected hub use `init()`, the element or the
   extension.
 - A page on another origin than the hub needs the hub started with `--cors <origin>`.
-- A registry base over plain `http` that is not loopback needs `--allow-insecure` on whatever reads
+- A registry base on a private address (also over `https`), or over plain `http` beyond loopback, needs
+  `--allow-insecure` on whatever reads
   the registry (`bluepencil-federator`, `bluepencil-hub --registry`, `bluepencil instances`). The
   registry file must be mode `0600`, and its `app` must equal the hub's `--app`.
 - The extension sends a credential over plain `http` to a host other than this machine only when

@@ -89,14 +89,18 @@ var bpConnect = (function () {
       placeholder = '<SHARED_SECRET>';
     }
 
-    var extension = [
-      { field: 'environment', value: input.environment },
-      { field: 'appName', value: app },
-      { field: 'store', value: 'http' },
-      { field: 'endpoint', value: base },
-      { field: 'auth', value: credential }
-    ];
-    if (extensionCredential !== null) extension.push({ field: 'token', value: extensionCredential });
+    // The options page has one form per block: the connection (hub and credential) is saved first,
+    // then a profile (app and environment) that uses it.
+    var extension = {
+      connection: [
+        { field: 'endpoint', value: base },
+        { field: 'auth', value: credential }
+      ].concat(extensionCredential === null ? [] : [{ field: 'token', value: extensionCredential }]),
+      profile: [
+        { field: 'appName', value: app },
+        { field: 'environment', value: input.environment }
+      ]
+    };
     if (input.oidc && credential === 'none') notes.push('connectNoteExtensionOidc');
 
     var mcpUrl = base + '/mcp';

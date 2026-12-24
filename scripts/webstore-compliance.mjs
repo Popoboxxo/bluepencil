@@ -358,7 +358,7 @@ async function checkShippedCode() {
   // bundle and would otherwise report the library's single call site twice, as if the extension had
   // one of its own.
   const ownSources = [];
-  for (const name of ["sw.ts", "bridge.ts", "bootstrap.ts", "page-relay.ts", "storage-relay.ts", "options.ts", "handoff.ts", "settings.ts", "all-notes.ts", "review.ts", "notes-list.ts"]) {
+  for (const name of ["sw.ts", "bridge.ts", "bootstrap.ts", "page-relay.ts", "storage-relay.ts", "options.ts", "handoff.ts", "settings.ts", "all-notes.ts", "review.ts", "notes-list.ts", "profiles.ts", "pending.ts"]) {
     const source = await readIfPresent(join(extDir, "src", name));
     if (source !== undefined) ownSources.push({ name, code: stripComments(source) });
   }

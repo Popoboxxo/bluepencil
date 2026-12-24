@@ -19,7 +19,7 @@ interface Input {
 }
 
 interface Blocks {
-  extension: { field: string; value: string }[];
+  extension: { connection: { field: string; value: string }[]; profile: { field: string; value: string }[] };
   mcpCli: string;
   mcpJson: string;
   scriptTag: string;
@@ -56,7 +56,7 @@ function input(overrides: Partial<Input> = {}): Input {
 }
 
 const field = (blocks: Blocks, name: string): string | undefined =>
-  blocks.extension.find((entry) => entry.field === name)?.value;
+  [...blocks.extension.connection, ...blocks.extension.profile].find((entry) => entry.field === name)?.value;
 
 function server(blocks: Blocks): { url: string; headers?: Record<string, string> } {
   return (JSON.parse(blocks.mcpJson) as { mcpServers: { bluepencil: { url: string; headers?: Record<string, string> } } })
@@ -127,14 +127,17 @@ describe("token handling", () => {
 describe("blocks", () => {
   it("names options page elements in the extension block", () => {
     const blocks = bp.blocks(input());
-    expect(blocks.extension).toEqual([
-      { field: "environment", value: "dev" },
-      { field: "appName", value: "shop" },
-      { field: "store", value: "http" },
-      { field: "endpoint", value: BASE },
-      { field: "auth", value: "token" },
-      { field: "token", value: "tok-1" },
-    ]);
+    expect(blocks.extension).toEqual({
+      connection: [
+        { field: "endpoint", value: BASE },
+        { field: "auth", value: "token" },
+        { field: "token", value: "tok-1" },
+      ],
+      profile: [
+        { field: "appName", value: "shop" },
+        { field: "environment", value: "dev" },
+      ],
+    });
   });
 
   it("targets the MCP route and the bundle route", () => {
