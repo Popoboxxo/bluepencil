@@ -39,6 +39,8 @@ let listener: Listener;
 let calls: { method: string; url: string; body?: string }[];
 /** Lets a case replace the hub's answer; `undefined` means "ask the real handler". */
 let intercept: ((method: string, url: string) => Response | undefined) | undefined;
+/** What the extension has stored; the 0.19 settings unless a case replaces them. */
+let storage: Record<string, unknown>;
 
 function note(id: string, origin: string | null, extra: { anchorOrigin?: string; sessionRef?: string } = {}): Note {
   return createNote({
@@ -82,6 +84,9 @@ const ids = (reply: Reply): string[] => (json(reply).notes as Note[]).map((entry
 beforeEach(async () => {
   calls = [];
   intercept = undefined;
+  storage = {
+    "bluepencil:settings": { store: "http", endpoint: BASE, auth: "secret", token: "stored-secret" },
+  };
   context = {
     base: "/api/v1/bluepencil",
     environment: "dev",
@@ -103,9 +108,7 @@ beforeEach(async () => {
     commands: { onCommand: { addListener: () => undefined } },
     storage: {
       local: {
-        get: async () => ({
-          "bluepencil:settings": { store: "http", endpoint: BASE, auth: "secret", token: "stored-secret" },
-        }),
+        get: async () => storage,
       },
     },
     permissions: { contains: async () => true },
@@ -407,5 +410,35 @@ describe("the site comes from the browser, or the relay stays shut (task-14)", (
       );
     });
     expect(ids(reply)).toEqual(["n-a1", "n-a2"]);
+  });
+});
+
+describe("two profiles on the same hub keep their sites apart", () => {
+  const profile = (id: string, origin: string) => ({
+    id, connectionId: "hub", source: "local", origins: [{ origin, state: "on" }],
+  });
+  const PAGE_B: Sender = { tab: { id: 8, url: `${B}/` }, origin: B, url: `${B}/` };
+
+  beforeEach(() => {
+    storage = {
+      "bluepencil:config:v2": {
+        version: 2,
+        connections: [{ id: "hub", endpoint: BASE, auth: "token", token: "tok-a" }],
+        profiles: [profile("a", A), profile("b", B)],
+        catchAllProfileId: null,
+        offOrigins: [],
+      },
+    };
+  });
+
+  it("lists only the notes of the sending site", async () => {
+    expect(ids(await relay({ method: "GET", url: `${BASE}/notes` }))).toEqual(["n-a1", "n-a2"]);
+    expect(ids(await relay({ method: "GET", url: `${BASE}/notes` }, PAGE_B))).toEqual(["n-b1"]);
+  });
+
+  it("does not let one app change a note of the other", async () => {
+    const reply = await relay({ method: "PATCH", url: `${BASE}/notes/n-b1`, body: { status: "done" } });
+    expect(reply).toMatchObject({ ok: true, status: 404 });
+    expect(stored("n-b1")?.status).toBe("open");
   });
 });

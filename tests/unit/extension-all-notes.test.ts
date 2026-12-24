@@ -36,13 +36,15 @@ interface Reply {
 let context: HandlerContext;
 let listener: Listener;
 let settings: Record<string, unknown>;
+let config: Record<string, unknown> | undefined;
+let caches: Record<string, unknown>;
 let granted: boolean;
 let calls: { method: string; url: string; headers: Record<string, string>; redirect?: string; credentials?: string }[];
 let answer: (() => Response) | undefined;
 
 const ask = (sender: Sender, message: Record<string, unknown> = {}): Promise<Reply> =>
   new Promise((resolve) => {
-    listener({ type: ALL_NOTES_MESSAGE, ...message }, sender, (reply) => resolve(reply as Reply));
+    listener({ type: ALL_NOTES_MESSAGE, connectionId: "conn-v1", ...message }, sender, (reply) => resolve(reply as Reply));
   });
 
 beforeEach(async () => {
@@ -50,6 +52,8 @@ beforeEach(async () => {
   answer = undefined;
   granted = true;
   settings = { store: "http", endpoint: BASE, auth: "secret", token: "stored-secret" };
+  config = undefined;
+  caches = {};
   const note = (id: string, origin: string | null) =>
     createNote({ id, type: "text", body: id, origin, anchor: { selector: "#x" } });
   context = {
@@ -68,7 +72,15 @@ beforeEach(async () => {
     },
     action: { onClicked: { addListener: () => undefined } },
     commands: { onCommand: { addListener: () => undefined } },
-    storage: { local: { get: async () => ({ "bluepencil:settings": settings }) } },
+    storage: {
+      local: {
+        get: async () => ({
+          "bluepencil:settings": settings,
+          ...caches,
+          ...(config === undefined ? {} : { "bluepencil:config:v2": config }),
+        }),
+      },
+    },
     permissions: { contains: async () => granted },
   });
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
@@ -103,6 +115,79 @@ describe("the review page", () => {
     expect(JSON.stringify(reply)).not.toContain("stored-secret");
   });
 
+  describe("with several hubs", () => {
+    const connection = (id: string, dormant = false) => ({
+      id,
+      endpoint: `https://${id}.example/api/v1/bluepencil`,
+      auth: "secret",
+      token: `value-of-${id}`,
+      dormant,
+    });
+    const profile = (id: string, connectionId: string) => ({ id, connectionId, source: "local", origins: [] });
+
+    beforeEach(() => {
+      config = {
+        version: 2,
+        connections: [connection("hub"), connection("second"), connection("idle"), connection("asleep", true)],
+        profiles: [profile("1", "hub"), profile("2", "second")],
+      };
+    });
+
+    it("asks the named hub only, with that hub's credential", async () => {
+      expect((await ask(REVIEW, { connectionId: "second", endpoint: "https://evil.example/" })).ok).toBe(true);
+      expect(calls.map((call) => call.url)).toEqual(["https://second.example/api/v1/bluepencil/notes"]);
+      expect(calls[0]?.headers["x-bluepencil-auth"]).toBe("value-of-second");
+    });
+
+    it("asks a hub that only its own app list gives a profile, but not one with an empty list (AC21)", async () => {
+      const cache = (id: string, apps: unknown[]) => ({
+        [`bluepencil:hub-apps:${id}`]: {
+          endpoint: connection(id).endpoint,
+          attemptedAt: 0,
+          list: { revision: 1, environment: "dev", apps },
+        },
+      });
+      caches = cache("idle", []);
+      expect(await ask(REVIEW, { connectionId: "idle" })).toMatchObject({ error: { code: "disallowed_target" } });
+      expect(calls).toEqual([]);
+      const apps = [{ id: "shop", name: "Shop", origins: [] }];
+      caches = { ...cache("idle", apps), ...cache("asleep", apps) };
+      expect((await ask(REVIEW, { connectionId: "idle" })).ok).toBe(true);
+      expect(calls[0]?.headers["x-bluepencil-auth"]).toBe("value-of-idle");
+      expect(await ask(REVIEW, { connectionId: "asleep" })).toMatchObject({ error: { code: "disallowed_target" } });
+      expect(calls).toHaveLength(1);
+    });
+
+    it("sends no credential over cleartext without the opt-in of that hub", async () => {
+      const lan = { ...connection("asleep", true), endpoint: "http://hub.lan/api" };
+      const stored = (more: Record<string, unknown>) => ({
+        version: 2,
+        connections: [{ ...lan, ...more }],
+        profiles: [profile("1", "asleep")],
+      });
+      config = stored({});
+      const refused = await ask(REVIEW, { connectionId: "asleep" });
+      expect(refused).toMatchObject({ ok: false, error: { code: "insecure_endpoint" } });
+      expect(calls).toEqual([]);
+
+      config = stored({ allowInsecureEndpoint: true });
+      await ask(REVIEW, { connectionId: "asleep" });
+      expect(calls.map((call) => call.url)).toEqual(["http://hub.lan/api/notes"]);
+    });
+
+    it.each<[string, unknown]>([
+      ["an unreferenced", "idle"],
+      ["a dormant unreferenced", "asleep"],
+      ["an unknown", "nothing"],
+      ["no", undefined],
+      ["a non-string", 1],
+    ])("refuses %s connection id without a request", async (_name, connectionId) => {
+      const reply = await ask(REVIEW, { connectionId, endpoint: BASE });
+      expect(reply).toMatchObject({ ok: false, error: { code: "disallowed_target" } });
+      expect(calls).toEqual([]);
+    });
+  });
+
   it("cannot steer the request: every field of the message is ignored", async () => {
     await ask(REVIEW, {
       url: "https://evil.example/",
@@ -123,6 +208,8 @@ describe("the review page", () => {
   it.each([
     ["file:///etc", "disallowed_target"],
     ["https://user:pw@hub.example/api", "disallowed_target"],
+    ["https://hub.example/api?x=1", "disallowed_target"],
+    ["https://hub.example/api#x", "disallowed_target"],
   ])("does not turn the endpoint %s into a request", async (endpoint, code) => {
     settings = { ...settings, endpoint };
     const reply = await ask(REVIEW);

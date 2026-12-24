@@ -82,6 +82,12 @@ bluepencil-hub \
   --environment dev
 ```
 
+With `--admin-secret`, the **Connect** tab of `{base}/admin` offers the `claude mcp add` command and
+the `.mcp.json` entry for this hub, ready to copy
+([INTEGRATION.md](INTEGRATION.md#connect-tab-copy-ready-client-configuration)). Without a freshly
+issued token, `.mcp.json` refers to `${BLUEPENCIL_TOKEN}` and the command shows `<TOKEN>`; a
+shared-secret hub shows `<SHARED_SECRET>` in both.
+
 `GET {base}/config` is readable before a credential. It describes the deployment:
 
 ```bash
@@ -246,7 +252,7 @@ The recipes expect `bluepencil` on the `PATH`, installed globally from a release
 package, `@popoboxxo/bluepencil`, is not on the npm registry yet):
 
 ```bash
-npm i -g https://github.com/Popoboxxo/bluepencil/releases/download/v0.19.3/bluepencil-0.19.3.tgz
+npm i -g https://github.com/Popoboxxo/bluepencil/releases/download/v0.20.0/bluepencil-0.20.0.tgz
 ```
 
 If you run from a checkout instead, use `node` as the command and

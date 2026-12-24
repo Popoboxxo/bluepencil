@@ -181,6 +181,68 @@ export interface AdminStrings {
   colWho: string;
   colWhat: string;
 
+  /* -- connect tab (FR-6.36) ---------------------------------------------- */
+  tabConnect: string;
+  tabApps: string;
+  appsHeading: string;
+  appsHelp: string;
+  appsName: string;
+  appsOrigins: string;
+  appsAdd: string;
+  appsRemove: string;
+  appsSave: string;
+  appsSaved: string;
+  appsStale: string;
+  appsEmpty: string;
+  connectAppSelectLabel: string;
+  connectAppTyped: string;
+  connectAppsMissing: string;
+  connectNoteExtensionTooLarge: string;
+  connectTabHeading: string;
+  connectTabHelp: string;
+  connectAddressLabel: string;
+  connectAppLabel: string;
+  connectScriptSrcLabel: string;
+  connectBadAddress: string;
+  connectWarnCleartext: string;
+  connectFromDevices: string;
+  connectExtHeading: string;
+  connectExtHelp: string;
+  connectExtBlock: string;
+  connectExtFieldsHelp: string;
+  connectExtEnvironment: string;
+  connectExtAppName: string;
+  connectExtConnectionHeading: string;
+  connectExtProfileHeading: string;
+  connectExtEndpoint: string;
+  connectExtAuth: string;
+  connectExtAuthNone: string;
+  connectExtAuthSecret: string;
+  connectExtAuthToken: string;
+  connectExtSecret: string;
+  connectExtToken: string;
+  connectMcpHeading: string;
+  connectMcpCliLabel: string;
+  connectMcpJsonLabel: string;
+  connectScriptHeading: string;
+  connectInitHeading: string;
+  connectCliHeading: string;
+  connectRegistryHeading: string;
+  connectRegistryLabel: string;
+  connectRegistryExportLabel: string;
+  connectViewerHeading: string;
+  connectViewerUrlLabel: string;
+  connectBookmarkletUrlLabel: string;
+  connectNoteExtensionOidc: string;
+  connectNoteScriptAuth: string;
+  connectNoteScriptCors: string;
+  connectNoteRegistryApp: string;
+  connectNoteRegistryInsecure: string;
+  connectNoteRegistryMode: string;
+  connectNoteViewerDisabled: string;
+  connectNoteViewerNoOrigin: string;
+  connectNoteBookmarkletSession: string;
+
   /* -- launcher (FR-6.26…FR-6.30) ----------------------------------------- */
   launcherTitle: string;
   launcherHeading: string;
@@ -349,7 +411,7 @@ const en: AdminStrings = {
   copyButton: "Copy",
   dismissButton: "Dismiss",
   copied: "Copied",
-  copyFailed: "Could not copy — select the token and copy it yourself.",
+  copyFailed: "Could not copy — select the text and copy it yourself.",
 
   activityHeading: "Activity",
   activityHelp: "Every recorded change, newest first — who did what, and when.",
@@ -358,6 +420,75 @@ const en: AdminStrings = {
   colWhen: "When",
   colWho: "Who",
   colWhat: "What",
+
+  tabConnect: "Connect",
+  tabApps: "Apps",
+  appsHeading: "Apps and their addresses",
+  appsHelp:
+    "Which page addresses belong to which app. One origin per line (scheme, host and port, no path); an origin belongs to one app. Reload discards unsaved changes.",
+  appsName: "App name",
+  appsOrigins: "Origins (one per line)",
+  appsAdd: "Add app",
+  appsRemove: "Remove",
+  appsSave: "Save",
+  appsSaved: "Saved.",
+  appsStale: "The list changed on the hub since you loaded it. Copy your changes, then press Reload.",
+  appsEmpty: "No apps yet.",
+  connectAppSelectLabel: "App from the hub list",
+  connectAppTyped: "(typed below)",
+  connectAppsMissing: "The app list could not be loaded, so the connection block lists no apps. Press Reload on the Apps tab.",
+  connectNoteExtensionTooLarge:
+    "The connection block is larger than 64 KiB, so the extension refuses it. Shorten the app list or enter the values field by field.",
+  connectTabHeading: "Connect clients",
+  connectTabHelp:
+    "Copy each value into the client. Replace anything written as <…>. A token appears here only while its panel in the Devices tab is open.",
+  connectAddressLabel: "Hub address as your clients reach it",
+  connectAppLabel: "App name",
+  connectScriptSrcLabel: "Source of attach.js (this hub does not serve it)",
+  connectBadAddress: "Enter a full http or https address.",
+  connectWarnCleartext:
+    "This address sends the credential over plain HTTP. The extension refuses that unless you tick “Allow cleartext HTTP to this hub (insecure)” in its options. Better: use HTTPS or a tunnel to 127.0.0.1.",
+  connectFromDevices: "Use in Connect tab",
+  connectExtHeading: "Browser extension",
+  connectExtHelp:
+    "Copy this block, open the extension settings and paste it into the field “Paste connection”. Check the preview and save.",
+  connectExtBlock: "Connection block",
+  connectExtFieldsHelp:
+    "Or fill in the fields one by one: save the connection first, then a profile that uses it. The label above each value is the name of the field it goes into.",
+  connectExtEnvironment: "Environment",
+  connectExtAppName: "App name",
+  connectExtConnectionHeading: "Connections",
+  connectExtProfileHeading: "Profiles",
+  connectExtEndpoint: "Hub URL",
+  connectExtAuth: "Authentication",
+  connectExtAuthNone: "None — the hub has no credential",
+  connectExtAuthSecret: "Shared secret (--auth-secret)",
+  connectExtAuthToken: "Signed token (--token-key)",
+  connectExtSecret: "Shared secret",
+  connectExtToken: "Signed token",
+  connectMcpHeading: "MCP (Claude)",
+  connectMcpCliLabel: "Run in a terminal",
+  connectMcpJsonLabel: "Or put into .mcp.json",
+  connectScriptHeading: "Script tag",
+  connectInitHeading: "init() in your own code",
+  connectCliHeading: "CLI: download the notes and inspect them",
+  connectRegistryHeading: "Federation registry",
+  connectRegistryLabel: "Registry file of the federator",
+  connectRegistryExportLabel: "Set in the federator's environment",
+  connectViewerHeading: "Viewer and bookmarklet",
+  connectViewerUrlLabel: "Viewer address",
+  connectBookmarkletUrlLabel: "Bookmarklet text",
+  connectNoteExtensionOidc: "This hub only accepts OIDC logins. The extension cannot log in here.",
+  connectNoteScriptAuth: "A plain script tag cannot authenticate against a protected hub.",
+  connectNoteScriptCors: "A page on another origin needs the hub started with --cors.",
+  connectNoteRegistryApp: "\"app\" must equal the hub's --app, or the federator reports identity_mismatch.",
+  connectNoteRegistryInsecure:
+    "A private address (also over https) and plain http outside loopback need --allow-insecure on the federator.",
+  connectNoteRegistryMode: "Save the registry file with mode 0600 (chmod 600); the federator refuses it otherwise.",
+  connectNoteViewerDisabled: "The viewer is not enabled on this hub (--viewer).",
+  connectNoteViewerNoOrigin: "The viewer is not ready yet. Reload this page in a moment.",
+  connectNoteBookmarkletSession:
+    "The bookmarklet text needs a viewer session: use Open viewer in the Overview tab first.",
 
   launcherTitle: "Bluepencil — viewer",
   launcherHeading: "Viewer login",
@@ -527,7 +658,7 @@ const de: AdminStrings = {
   copyButton: "Kopieren",
   dismissButton: "Verwerfen",
   copied: "Kopiert",
-  copyFailed: "Kopieren fehlgeschlagen — Token markieren und selbst kopieren.",
+  copyFailed: "Kopieren fehlgeschlagen — Text markieren und selbst kopieren.",
 
   activityHeading: "Aktivität",
   activityHelp: "Jede aufgezeichnete Änderung, neueste zuerst — wer was getan hat und wann.",
@@ -536,6 +667,77 @@ const de: AdminStrings = {
   colWhen: "Wann",
   colWho: "Wer",
   colWhat: "Was",
+
+  tabConnect: "Anbinden",
+  tabApps: "Apps",
+  appsHeading: "Apps und ihre Adressen",
+  appsHelp:
+    "Welche Seitenadressen zu welcher App gehören. Ein Origin pro Zeile (Schema, Host und Port, ohne Pfad); ein Origin gehört zu genau einer App. „Neu laden“ verwirft ungespeicherte Änderungen.",
+  appsName: "App-Name",
+  appsOrigins: "Origins (einer pro Zeile)",
+  appsAdd: "App hinzufügen",
+  appsRemove: "Entfernen",
+  appsSave: "Speichern",
+  appsSaved: "Gespeichert.",
+  appsStale: "Die Liste wurde am Hub geändert, seit du sie geladen hast. Änderungen kopieren, dann „Neu laden“.",
+  appsEmpty: "Noch keine Apps.",
+  connectAppSelectLabel: "App aus der Hub-Liste",
+  connectAppTyped: "(unten eingetippt)",
+  connectAppsMissing: "Die App-Liste konnte nicht geladen werden, der Verbindungsblock enthält daher keine Apps. Im Tab „Apps“ auf „Neu laden“ drücken.",
+  connectNoteExtensionTooLarge:
+    "Der Verbindungsblock ist größer als 64 KiB und wird von der Erweiterung abgelehnt. App-Liste kürzen oder die Werte einzeln eintragen.",
+  connectTabHeading: "Clients anbinden",
+  connectTabHelp:
+    "Jeden Wert in den Client kopieren. Alles in <…> ersetzen. Ein Token steht hier nur, solange sein Feld im Tab der Credentials offen ist.",
+  connectAddressLabel: "Hub-Adresse, wie deine Clients sie erreichen",
+  connectAppLabel: "App-Name",
+  connectScriptSrcLabel: "Quelle von attach.js (dieser Hub liefert sie nicht aus)",
+  connectBadAddress: "Eine vollständige http- oder https-Adresse eingeben.",
+  connectWarnCleartext:
+    "Diese Adresse überträgt die Zugangsdaten unverschlüsselt per HTTP. Die Erweiterung lehnt das ab, solange in ihren Optionen nicht „Allow cleartext HTTP to this hub (insecure)“ angehakt ist. Besser: HTTPS oder ein Tunnel auf 127.0.0.1.",
+  connectFromDevices: "Im Tab „Anbinden“ verwenden",
+  connectExtHeading: "Browser-Erweiterung",
+  connectExtHelp:
+    "Diesen Block kopieren, die Einstellungen der Erweiterung öffnen und ihn dort in das Feld „Paste connection“ einfügen. Vorschau prüfen und speichern.",
+  connectExtBlock: "Verbindungsblock",
+  connectExtFieldsHelp:
+    "Oder die Felder einzeln ausfüllen: erst die Verbindung speichern, dann ein Profil, das sie nutzt. Die Beschriftung über jedem Wert ist der (englische) Name des Zielfelds.",
+  connectExtEnvironment: "Environment",
+  connectExtAppName: "App name",
+  connectExtConnectionHeading: "Connections",
+  connectExtProfileHeading: "Profiles",
+  connectExtEndpoint: "Hub URL",
+  connectExtAuth: "Authentication",
+  connectExtAuthNone: "None — the hub has no credential",
+  connectExtAuthSecret: "Shared secret (--auth-secret)",
+  connectExtAuthToken: "Signed token (--token-key)",
+  connectExtSecret: "Shared secret",
+  connectExtToken: "Signed token",
+  connectMcpHeading: "MCP (Claude)",
+  connectMcpCliLabel: "Im Terminal ausführen",
+  connectMcpJsonLabel: "Oder in die .mcp.json eintragen",
+  connectScriptHeading: "Script-Tag",
+  connectInitHeading: "init() im eigenen Code",
+  connectCliHeading: "CLI: Notizen herunterladen und prüfen",
+  connectRegistryHeading: "Föderations-Registry",
+  connectRegistryLabel: "Registry-Datei des Föderators",
+  connectRegistryExportLabel: "In der Umgebung des Föderators setzen",
+  connectViewerHeading: "Viewer und Bookmarklet",
+  connectViewerUrlLabel: "Viewer-Adresse",
+  connectBookmarkletUrlLabel: "Bookmarklet-Text",
+  connectNoteExtensionOidc:
+    "Dieser Hub akzeptiert nur OIDC-Anmeldungen. Die Erweiterung kann sich hier nicht anmelden.",
+  connectNoteScriptAuth: "Ein einfaches Script-Tag kann sich an einem geschützten Hub nicht anmelden.",
+  connectNoteScriptCors: "Eine Seite auf anderer Origin braucht den Hub mit --cors.",
+  connectNoteRegistryApp: "„app“ muss dem --app des Hubs entsprechen, sonst meldet der Föderator identity_mismatch.",
+  connectNoteRegistryInsecure:
+    "Eine private Adresse (auch über https) und einfaches http außerhalb von Loopback brauchen --allow-insecure am Föderator.",
+  connectNoteRegistryMode:
+    "Die Registry-Datei mit Modus 0600 speichern (chmod 600); sonst lehnt der Föderator sie ab.",
+  connectNoteViewerDisabled: "Der Viewer ist auf diesem Hub nicht aktiviert (--viewer).",
+  connectNoteViewerNoOrigin: "Der Viewer ist noch nicht bereit. Diese Seite gleich neu laden.",
+  connectNoteBookmarkletSession:
+    "Der Bookmarklet-Text braucht eine Viewer-Sitzung: zuerst im Tab „Übersicht“ den Viewer öffnen.",
 
   launcherTitle: "Bluepencil — Viewer",
   launcherHeading: "Viewer-Anmeldung",

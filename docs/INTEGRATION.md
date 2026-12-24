@@ -41,8 +41,8 @@ model are in [FEDERATION.md](FEDERATION.md).
 
 Every shape has an agent side, including shape 2: its hub exposes `/mcp` with the same 9 tools as a
 single store, and shapes 3–5 add the federation surface (10 tools, including `list_instances`). What
-none of them changes is the browser: it **always writes to exactly one hub** — no shape adds an
-`instance` attribute or a multi-hub browser profile.
+none of them changes is the browser: a page **always writes to exactly one hub** and no shape adds an
+`instance` attribute. The extension can hold several hubs; the address of the page picks one.
 
 ## 2. Embedded (HTTP adapter)
 
@@ -120,6 +120,48 @@ Flags: `--store <json>` (required), `--port 8787`, `--host 127.0.0.1`, `--base /
 **The hub remains the store of record.** `/notes` reads and writes exactly one JSON file in one
 environment. Federation does not move, mirror or merge that store; it only widens the agent door
 (`/mcp`). A browser client that points at a hub sees that hub's notes and nothing else.
+
+### Apps tab: which addresses belong to which app
+
+The **Apps** tab edits the hub's app list: a name and one origin per line (scheme, host and port). An
+origin belongs to one app; the limits are 50 apps with 20 origins each. The list is stored as
+`apps.json` next to the store and served to clients with a client credential at `GET {base}/apps`
+(on a hub without any client credential it is open, like the notes). Extensions connected to this hub fetch
+the list and by default send notes from the listed addresses here
+([EXTENSION.md](EXTENSION.md#addresses-that-come-from-the-hub)). If someone else saved in the
+meantime, the page asks you to reload and keeps what you typed.
+
+### Connect tab: copy-ready client configuration
+
+With the admin surface on (`--admin-secret`), `{base}/admin` has a **Connect** tab. It builds one
+block per connector from three editable values: the hub address as your clients reach it (prefilled
+from the page), the app name (prefilled from `--app`) and the source of `attach.js`, which the hub
+does not serve. The blocks cover the browser extension (one JSON block for **Paste connection** on its
+[options page](EXTENSION.md#using-a-hub-instead), and the same values field by field), MCP (terminal command and
+`.mcp.json`), the script tag, `init()`, the CLI, the federation registry and, with `--viewer`, the
+viewer address and bookmarklet text. Replace every `<…>` placeholder.
+
+The connection block carries the whole app list; a block over 64 KiB is announced on the tab, because
+the extension refuses it. The app selector puts a listed name into the app name field, which stays
+editable and feeds the script tag, `init()` and registry blocks.
+
+A signed token you just issued is filled into the extension and MCP blocks while its panel in the
+**Devices** tab is open, and disappears once you dismiss it. The page never knows the shared secret;
+those blocks say `<SHARED_SECRET>`.
+
+Limits to know before pasting:
+
+- A plain script tag cannot authenticate. Against a protected hub use `init()`, the element or the
+  extension.
+- A page on another origin than the hub needs the hub started with `--cors <origin>`.
+- A registry base on a private address (also over `https`), or over plain `http` beyond loopback, needs
+  `--allow-insecure` on whatever reads
+  the registry (`bluepencil-federator`, `bluepencil-hub --registry`, `bluepencil instances`). The
+  registry file must be mode `0600`, and its `app` must equal the hub's `--app`.
+- The extension sends a credential over plain `http` to a host other than this machine only when
+  **Allow cleartext HTTP to this hub (insecure)** is ticked in its options. A pasted block cannot tick
+  it; add such a connection by hand.
+- A hub that only accepts OIDC logins cannot be used by the extension.
 
 ### The aggregating hub — what it is, and what it is not
 

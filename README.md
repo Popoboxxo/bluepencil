@@ -14,7 +14,7 @@ shared by UI, CLI, hub and MCP.
 
 | Section | What you find |
 |---|---|
-| [Status](#status) | What `0.19.3` contains — and what it honestly does not |
+| [Status](#status) | What `0.20.0` contains — and what it honestly does not |
 | [Which way do I need?](#which-way-do-i-need) | **Start here:** one row per usage mode × what it requires |
 | [Why the name](#why-the-name) | Where the metaphor comes from |
 | [Quick start](#quick-start) | Build, artifact table, one `init()` call, the runtime handle |
@@ -36,7 +36,10 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.19.3`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+**`0.20.0`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.20.0 lets the extension review several apps on several hubs at once: the page address picks the profile,
+a hub can list the addresses of its apps, and its admin page builds copy-ready configuration for every
+client. Read [Upgrading to 0.20](docs/EXTENSION.md#upgrading-to-020) if your hub runs over plain `http`.
 0.19.3 puts the project icon on the extension's own pages and on the pages the hub serves, and keeps
 the text fields of the options page inside their frame.
 0.19.2 stops the hub from re-tagging stored notes: a store file holding notes of another environment is
@@ -115,7 +118,7 @@ What is in the tree:
   yourself, with its settings reaching the layer and its rounds kept in the extension's own storage.
 - **Federation (`0.10.0`)** — federation as an **agent-side layer**: a registry, an aggregating hub
   (`--registry`) and a separate stdio **federator** for one agent over several hubs. Browsers never
-  federate — a browser still writes to exactly one hub.
+  federate — a page still writes to exactly one hub.
 - **Proof in the tree** — the vanilla fixture app, the unit suite and the browser legs of the embed,
   end-to-end, round-trip, bookmarklet, parity, extension and federation smokes; `smoke:components`
   binds those surfaces into one matrix, while `smoke:auth`, `smoke:hermes` and `smoke:docker`
@@ -137,13 +140,13 @@ What is in the tree:
   proxy the `Origin` gate requires `Host: $http_host` and `X-Forwarded-Proto: $scheme` — without them
   both browser entries answer `403`.
 - **Federation.** There is **no cross-instance session merge** (each note keeps its own session);
-  the aggregate is always bounded by `limit`; the extension has **one hub profile**, not a list;
+  the aggregate is always bounded by `limit`; the extension picks **one hub per page**, from the profile of its address;
   hubs older than `0.10` are not federatable and are refused with `federates_missing`, never
   silently reported as "no notes"; and `unverified` appears only when a peer's `/config` omits
   `app` — a missing `federates` is a start error, not a warning.
 - **Distribution.** The package is named `@popoboxxo/bluepencil` and is not on the npm registry
   yet — install from the tag
-  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.3`; the `prepare` script builds
+  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.20.0`; the `prepare` script builds
   `dist/` during install; tags up to v0.17.x carry the old name `bluepencil`, which the
   `@popoboxxo/bluepencil@` prefix overrides) or use the release artifacts: loader, layer, package tarball, the MV3 browser
   extension, one `SHA256SUMS` over all of them, and the hub image on
@@ -172,7 +175,7 @@ in the detail for that row.
 | 1 | **Review your own page**, no server | `npm i` or `dist/bluepencil.js`, one `init()` call | `memory` (lost on reload) or `localStorage` | no — after an export | none |
 | 2 | **One tag, no build step** | `dist/attach.js` + `data-*` attributes | the adapter the tag names (default `memory`) | same as above | none |
 | 3 | **Review a page you do not own**, no deploy | bookmarklet → `dist/bluepencil.iife.js` (page's CSP must allow it) | `localStorage` of that site | no — after an export | none |
-| 4 | **Review a page you do not own**, no bookmarklet | MV3 extension, **Chrome 116+**, load `extension/dist` unpacked | `chromeStorage`, or one hub if you point it at one | only when it writes a hub | hub-side, see row 5 |
+| 4 | **Review a page you do not own**, no bookmarklet | MV3 extension, **Chrome 116+**, load `extension/dist` unpacked | `chromeStorage`, or the hub of the page's profile | only when it writes a hub | hub-side, see row 5 |
 | 5 | **Shared store + agent on the same notes** | `bluepencil-hub` or the container, `--store` | one JSON file on the hub | **yes**, `POST {base}/mcp` | `--auth-secret` or `--token-key` as soon as `--host` leaves loopback |
 | 6 | **Several environments, one agent session** | two leaf hubs + `--registry` (aggregating hub) or `bluepencil-federator` | one file per leaf hub | **yes**, 10 tools instead of 9 | one credential per leaf hub |
 | 7 | **A page reviewed without touching it or installing anything** | hub with `--viewer` **plus all four** of `--viewer-port`, `--viewer-assets`, `--viewer-allow`, `--admin-secret` | the hub's store | yes, as row 5 | operator secret → one-time ticket → viewer session |
@@ -379,7 +382,7 @@ flowchart LR
 | `<bluepencil-notes>` element | the same adapters, selected by attributes | same as above | same as above |
 | `attach.js` (one tag) | the element it creates, so the same adapters | same as above | same as above |
 | bookmarklet / IIFE build | `localStorage` with the documented loader (`memory` if none is passed) | none by default | only after an export |
-| MV3 extension | `chromeStorage`, the page, the tab, or one hub | the hub only when selected | the hub, yes; the local stores, no |
+| MV3 extension | `chromeStorage`, the page, the tab, or the hub of the page's profile | a hub only for a page whose profile has one | the hub, yes; the local stores, no |
 | `bluepencil mcp` (stdio) | one store file | none | it *is* the agent surface |
 | `bluepencil` CLI | a store file or a bundle | none | writes the file or bundle an agent later reads |
 | `bluepencil-hub` | one store file (optionally a registry) | one HTTP port: `/notes`, `/mcp`, `/config` | yes, over `/mcp` |
@@ -501,7 +504,7 @@ process: `/notes` for the page, `/mcp` for the agent, `/config` to describe it w
 ```yaml
 services:
   hub:
-    image: ghcr.io/popoboxxo/bluepencil:0.19.3
+    image: ghcr.io/popoboxxo/bluepencil:0.20.0
     ports: ["127.0.0.1:8787:8787"]
     volumes: ["bluepencil-notes:/data"]
     environment:
@@ -530,6 +533,14 @@ curl -s http://127.0.0.1:8787/api/v1/bluepencil/config
 
 The same process without Docker is `bluepencil-hub --store ./dev.json --app my-web-tool
 --environment dev --host 127.0.0.1 --port 8787`. Deeper: [docs/DOCKER.md](docs/DOCKER.md).
+
+Started with `--admin-secret`, the hub's admin page has a **Connect** tab with copy-ready
+configuration for the extension (one block for **Paste connection** on its options page), MCP, the
+script tag, `init()`, the CLI, a federation registry and the viewer. A plain script tag cannot authenticate against a protected hub; a page on another origin
+needs `--cors`; a registry base over plain `http` beyond loopback needs `--allow-insecure`; the
+extension sends a credential over plain `http` beyond this machine only with **Allow cleartext HTTP
+to this hub (insecure)** ticked. Details:
+[docs/INTEGRATION.md](docs/INTEGRATION.md#connect-tab-copy-ready-client-configuration).
 
 ### 4. Hub of hubs
 
@@ -593,7 +604,7 @@ docker run -i --rm --network bluepencil-federation \
   --env-file .env \
   --no-healthcheck \
   -v "$PWD/instances.json:/etc/bluepencil/instances.json:ro" \
-  ghcr.io/popoboxxo/bluepencil:0.19.3 bluepencil-federator \
+  ghcr.io/popoboxxo/bluepencil:0.20.0 bluepencil-federator \
   --registry /etc/bluepencil/instances.json --read-only --allow-insecure
 ```
 
@@ -947,22 +958,27 @@ window.postMessage({ source: "bluepencil-page", kind: "request-mount" }, window.
 
 ### Settings
 
-The options page writes one object into `chrome.storage.local` (key `bluepencil:settings`), which the
-service worker reads on every mount. `extension/src/settings.ts` validates it field by field, so a
-hand-edited or older blob cannot put the layer into a state the worker would reject, and an unknown
-value is replaced by the documented default rather than stored.
+The options page writes one object into `chrome.storage.local` (key `bluepencil:config:v2`), which the
+service worker reads on every mount and hub request. Every field is validated on reading, so a
+hand-edited blob cannot put the layer into a state the worker would reject. Settings of 0.19 and older
+are read as one connection and one catch-all profile and are left untouched.
 
-| Field | Values | What it decides |
+Several apps can be reviewed at once: the **address of the page** picks the profile.
+
+| Block | Fields | What it decides |
 |---|---|---|
-| Environment | `dev`, `staging`, `live` | the badge the layer shows on each note. A stored `prod` is migrated to `live` on load — `prod` was never a value the layer accepted (and is not offered in the options page) |
-| App name | free text | what the layer calls the app; empty falls back to the page's own title |
-| Language | `auto`, `en`, `de` | `auto` follows the browser |
-| Author | "ask me once, then remember", "leave the notes anonymous" | how the note's author is established. Neither is verified — the store has no authentication of its own |
-| Where notes are kept | in the extension (per site; the review page lists all), in the page (per site), in this tab only (lost on reload), on a hub (shared with an agent) | which adapter the layer uses |
-| Hub URL | a URL | read only when the store is *on a hub* |
+| General | Language, Author, where notes are kept on pages without a hub | applies to every page |
+| Connections | Hub URL, Authentication, credential, Device name | a hub and its credential, saved once for all apps that use it |
+| Profiles | App name, Environment (`dev`, `staging`, `live`), Session label, Connection, assigned addresses | what a page of these origins (scheme, host, port) is called and where its notes go |
+| Sites | waiting, claimed twice, switched off | decisions about single addresses |
 
-The two credential fields appear only for a hub, and the page describes what you selected as you
-select it — including, for a signed token, whether it has already expired.
+A hub can also list the addresses of its apps; the extension fetches that list and uses new addresses at
+once, or after you confirm them
+([docs/EXTENSION.md](docs/EXTENSION.md#addresses-that-come-from-the-hub)).
+One profile can be the **catch-all** for activated pages that no profile lists. A switched-off or
+doubly claimed site never uses a hub. An unassigned page gets a `?` badge and is offered on the options
+page. The page describes what you selected as you select it — including, for a signed token, whether it
+has already expired.
 
 ### Which connections you can point it at
 
@@ -1014,7 +1030,7 @@ phases, the revocation file and why the environment variable beats the flag — 
 | `activeTab` | inject only into the tab you asked for; the grant expires when you leave |
 | `scripting` | inject the layer and the bridge |
 | `storage` | `chrome.storage.local` |
-| `http://*/*`, `https://*/*` | optional host access: not granted at install, requested only for the hub origin you configure |
+| `http://*/*`, `https://*/*` | optional host access: not granted at install, requested only for the hub origins you configure |
 
 `file:///*` is deliberately **not** requested, and `<all_urls>` is not used.
 
@@ -1022,7 +1038,7 @@ The worker converts the options into the element's own attribute vocabulary in o
 (`extension/src/handoff.ts`), so the settings reach the layer: environment, app name, language,
 author identity, route, store and credential. A hub that reports `federates: true` is still **one
 write target** — `federates` describes the hub's `/mcp` door and does not change where the extension
-writes. The extension has a single hub profile.
+writes. Each page writes to the hub of its own profile.
 
 ## Verify and release
 
@@ -1118,7 +1134,7 @@ tagged commit, builds the assets and publishes them — no manual upload steps.
   job publishes the digest-checked release tarball with trusted publishing
   ([docs/RELEASING.md](docs/RELEASING.md#the-npm-registry)).
 
-Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.3`. The full procedure, failure modes
+Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.20.0`. The full procedure, failure modes
 and the store workflow are in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Documentation

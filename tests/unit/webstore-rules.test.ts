@@ -23,13 +23,14 @@ interface IconManifest {
 
 interface WebstoreRules {
   injectsCodeString(source: string): boolean;
+  bypassesHubRequest(source: string): boolean;
   iconProblems(manifest: IconManifest, read: (path: string) => Uint8Array | undefined): string[];
 }
 
 // The rule ships as plain, untyped ESM next to the CLI. Resolving it by URL at run time keeps this
 // suite honest without a hand-maintained `.d.mts` that would drift from the implementation.
 const rulesModuleUrl: string = new URL("../../scripts/lib/webstore-rules.mjs", import.meta.url).href;
-const { injectsCodeString, iconProblems } = (await import(rulesModuleUrl)) as WebstoreRules;
+const { bypassesHubRequest, injectsCodeString, iconProblems } = (await import(rulesModuleUrl)) as WebstoreRules;
 
 describe("webstore rules — executeScript code injection", () => {
   it("flags an inline code string", () => {
@@ -68,6 +69,20 @@ describe("webstore rules — executeScript code injection", () => {
   it("is defensive about its input", () => {
     expect(injectsCodeString("")).toBe(false);
     expect(injectsCodeString(undefined as unknown as string)).toBe(false);
+  });
+});
+
+describe("webstore rules — the hub app list request", () => {
+  const guarded = "await runHubRequest(req, limits, { fetchImpl: async (u, i) => { await w(); return fetchImpl(u, i); } });";
+
+  it("accepts the injected fetch inside runHubRequest", () => {
+    expect(bypassesHubRequest(guarded)).toBe(false);
+  });
+
+  it("flags a request before or after it, and a module without it", () => {
+    expect(bypassesHubRequest(`await fetchImpl(url); ${guarded}`)).toBe(true);
+    expect(bypassesHubRequest(`${guarded} await deps.fetch(url);`)).toBe(true);
+    expect(bypassesHubRequest("const a = 1;")).toBe(true);
   });
 });
 

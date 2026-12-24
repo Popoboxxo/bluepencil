@@ -437,9 +437,10 @@ async function mountUnforced(browser) {
       const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
       const tab = tabs[0];
       if (!tab || tab.id === undefined) return { ok: false, error: 'no active tab' };
+      if (!tab.url) return { ok: false, error: 'Chrome provides no tab.url' };
       const mod = self.__bluepencilModule;
       if (mod && typeof mod.mountOnTab === 'function') {
-        return await mod.mountOnTab(tab.id, tab.url ?? '');
+        return await mod.mountOnTab(tab.id, tab.url);
       }
       return { ok: false, error: 'worker module not reachable (' + typeof mod + ')' };
     } catch (error) {
@@ -470,6 +471,8 @@ async function writeExtensionSettings(browser, settings = {}) {
   await attachToBlueprintWorker(browser);
   const merged = { ...EXTENSION_SETTINGS_DEFAULTS, ...settings };
   await browser.evaluate(`(async () => {
+    // A stored v2 config wins over the v1 settings, so it has to go first.
+    await chrome.storage.local.remove("bluepencil:config:v2");
     await chrome.storage.local.set({ "bluepencil:settings": ${JSON.stringify(merged)} });
     return true;
   })()`);

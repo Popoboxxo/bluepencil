@@ -96,6 +96,7 @@ import { asHandlerVerifier, createTokenIssuer } from "./tokens";
 import { createOidcVerifier, type OidcOptions } from "./oidc";
 // The admin surface's device registry lives next to the store; the page itself is only a route.
 import { devicesPathFor, revokedDevices } from "./admin";
+import { appsPathFor } from "./apps";
 import { openRevocationList, readRevocationList } from "./revocations";
 import {
   createViewerSessions,
@@ -1990,6 +1991,7 @@ async function startListeners(
     ...(oidcVerifier !== undefined ? { oidc: oidcVerifier } : {}),
     revokedTokens: liveRevoked,
     ...(devicesPathFor(resolved.storePath) !== undefined ? { devicesPath: devicesPathFor(resolved.storePath) } : {}),
+    ...(appsPathFor(resolved.storePath) !== undefined ? { appsPath: appsPathFor(resolved.storePath) } : {}),
     ...(resolved.revokedPath !== undefined ? { revocationPath: resolved.revokedPath } : {}),
     adminThrottle: createAdminThrottle(),
     revokeToken: (jti: string) => {
@@ -2034,7 +2036,7 @@ async function startListeners(
   const viewer = resolved.viewer;
   /**
    * The viewer surface is an **explicit allowlist** (spec §2.4 rule 2, C4) — deliberately not
-   * `...hubContext`: `adminSecret`, `tokenIssuer`, `revokeToken`, `devicesPath`, `revocationPath`,
+   * `...hubContext`: `adminSecret`, `tokenIssuer`, `revokeToken`, `devicesPath`, `appsPath`, `revocationPath`,
    * `root`, `registry` and `federation` must be structurally absent, not merely unused. `root` and
    * `cors` are off here as well, so the static fallback is structurally disabled and no viewer answer
    * carries hub CORS. `revokedTokens` is the **same** Set reference (`liveRevoked`), so a revocation

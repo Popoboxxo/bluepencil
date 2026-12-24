@@ -20,6 +20,8 @@
  *     **not** forwarded: the page never holds a credential (SEC-14), so `authorization` and
  *     `x-bluepencil-auth` are refused as `disallowed_header` (AC-B14). The worker attaches the one
  *     header the configured mode means *after* validation (AC-B13).
+ *   - **No credential in cleartext:** a hub on plain HTTP outside this machine is refused as
+ *     `insecure_endpoint` unless its connection carries the user's opt-in (SEC-18).
  *   - **No ambient credentials:** `credentials: "omit"`, `cache: "no-store"`,
  *     `referrerPolicy: "no-referrer"`. The layer authenticates with a header, never a cookie.
  *   - **No redirects:** `redirect: "manual"`. Following one would carry the credential to an origin
@@ -36,6 +38,7 @@
  * headers, in and out.
  */
 
+import { insecureEndpointRefusal } from "./connection";
 import { authHeadersFor, type CredentialMode } from "./credential";
 import { hubOriginPattern, permissionRefusal, permissionState } from "./permissions";
 
@@ -102,6 +105,7 @@ export type HubFetchErrorCode =
   | "origin_mismatch"
   | "relay_closed"
   | "permission_missing"
+  | "insecure_endpoint"
   | "payload_too_large"
   | "timeout"
   | "network"
@@ -152,6 +156,8 @@ export function hubFetchPolicy(endpoint: string): HubFetchPolicy {
 export interface HubCredential {
   auth: CredentialMode;
   token: string;
+  /** The user's cleartext opt-in for this hub. Absent means "not given" (fail-closed). */
+  allowInsecure?: boolean;
 }
 
 /**
@@ -215,6 +221,8 @@ function baseOf(endpoint: string): URL | null {
     const base = new URL(endpoint);
     if (base.protocol !== "http:" && base.protocol !== "https:") return null;
     if (base.username !== "" || base.password !== "") return null;
+    // The save-time cleartext check cannot judge such an address, so it must not be usable either.
+    if (base.search !== "" || base.hash !== "") return null;
     return base;
   } catch {
     return null;
@@ -448,6 +456,17 @@ export async function runHubRequest(
   ) {
     return fail("invalid_request", "the relay request was not validated before it was performed");
   }
+  const credential = deps.credential?.();
+  // The save-time rule (SEC-18) again: an address stored before that check existed, or without its
+  // opt-in, must not be sent a credential either. Judged by where this request goes, without the
+  // query, because the rule does not judge an address that has one.
+  if (credential !== undefined) {
+    const { auth, allowInsecure } = credential;
+    const target = request.url.replace(/[?#].*$/s, "");
+    const insecure = insecureEndpointRefusal({ endpoint: target, auth, allowInsecure });
+    if (insecure !== null) return fail("insecure_endpoint", insecure);
+  }
+
   // The optional host grant is checked between validation and `fetch` (AC-B20). The editor asks for
   // exactly the hub origin, and a request to an origin that was never granted is refused here —
   // nothing is sent, and the message names the origin the user has to allow.
@@ -474,7 +493,6 @@ export async function runHubRequest(
 
   // The one credential header, attached by the worker after validation (AC-B13). `authHeadersFor`
   // is the single header table, so the relay cannot drift from the connection probe.
-  const credential = deps.credential?.();
   const requestHeaders =
     credential === undefined
       ? request.headers
@@ -518,7 +536,7 @@ export async function runHubRequest(
     }
 
     // `content-length` is a hint, not a guarantee, so it only short-circuits an obviously oversized
-    // answer; the decoded body is measured as well.
+    // answer; the body is counted while it is read as well.
     const declared = Number(response.headers.get("content-length"));
     if (Number.isFinite(declared) && declared > policy.maxResponseBodyBytes) {
       return fail(
@@ -527,12 +545,11 @@ export async function runHubRequest(
       );
     }
 
-    const text = await response.text();
-    const size = byteLength(text);
-    if (size > policy.maxResponseBodyBytes) {
+    const text = await readLimited(response, policy.maxResponseBodyBytes);
+    if (text === null) {
       return fail(
         "payload_too_large",
-        `the hub response is ${size} bytes, the relay allows ${policy.maxResponseBodyBytes}`,
+        `the hub response is larger than the ${policy.maxResponseBodyBytes} bytes the relay allows`,
       );
     }
 
@@ -559,6 +576,26 @@ export async function runHubRequest(
     return fail("network", networkMessage(error));
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** The body as text, or `null` once it has more than `limit` bytes; the rest is then not read. */
+async function readLimited(response: Response, limit: number): Promise<string | null> {
+  if (response.body === null) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > limit) {
+      // Not awaited: the answer is already decided, and a hub cannot be made to close its side.
+      reader.cancel().catch(() => undefined);
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
   }
 }
 

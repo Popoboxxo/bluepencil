@@ -377,9 +377,9 @@ function isLoopbackHost(hostname: string): boolean {
  * passed to both paths as `allowInsecure`, the options page labels the checkbox as insecure, and the
  * default stays off — the protection is unchanged until someone consciously turns it off.
  *
- * Pure, and shared by the options page's save path and its connection probe: both refuse before a
- * request is made or a setting is written, so the check cannot be skipped by testing instead of
- * saving. A message is returned rather than a boolean because the page renders it verbatim.
+ * Pure, and shared by the options page's save path, its connection probe and the worker's hub requests
+ * (`hub-fetch.ts`): each refuses before a request is made or a setting is written, so the check cannot
+ * be skipped by testing instead of saving, nor by a hub that was stored before the check existed. A message is returned rather than a boolean because the page renders it verbatim.
  */
 export function insecureEndpointRefusal(input: {
   endpoint: string;
@@ -555,7 +555,7 @@ function invalidUrlMessage(endpoint: string): string {
  * `?token=…` is as much a secret as the password, and neither belongs in a status line. Long values
  * are capped too: a stray paste must not flood the status line.
  */
-function redactEndpoint(endpoint: string): string {
+export function redactEndpoint(endpoint: string): string {
   const collapsed = endpoint.replace(/\s+/g, " ");
   // Drop everything from the first `?` or `#`: the message names a URL, not its secrets.
   const withoutQuery = collapsed.replace(/[?#].*$/, "");

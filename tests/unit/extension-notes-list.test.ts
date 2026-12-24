@@ -80,6 +80,21 @@ beforeEach(() => {
 });
 
 describe("notes list — hub", () => {
+  it("asks a hub that only its cached app list gives a profile", async () => {
+    const endpoint = "https://fresh.example/api";
+    const askHub = await show(undefined, {
+      stored: {
+        "bluepencil:config:v2": { version: 2, connections: [{ id: "fresh", endpoint }] },
+        "bluepencil:hub-apps:fresh": {
+          endpoint,
+          attemptedAt: 0,
+          list: { revision: 1, environment: "dev", apps: [{ id: "shop", name: "Shop", origins: [] }] },
+        },
+      },
+    });
+    expect(askHub.mock.calls).toEqual([["fresh"]]);
+  });
+
   it("shows the notes of all sites, those without a site as their own group", async () => {
     await show();
     expect(groups()).toEqual({
@@ -153,6 +168,85 @@ describe("notes list — hub", () => {
     };
     await runNotesList(document, { get: async () => ({ "bluepencil:settings": HUB_SETTINGS }) }, root, deps);
     expect(root.querySelector('[role="alert"]')?.textContent).toContain("no worker");
+  });
+});
+
+describe("notes list — several hubs", () => {
+  const connection = (id: string, dormant = false) => ({
+    id,
+    endpoint: `https://${id}.example/api/`,
+    token: "stored-secret",
+    dormant,
+  });
+  const profile = (id: string, connectionId: string) => ({ id, connectionId, source: "local", origins: [] });
+  const config = (global: Record<string, unknown> = {}) => ({
+    "bluepencil:config:v2": {
+      version: 2,
+      global: { language: "en", ...global },
+      connections: [connection("one"), connection("two"), connection("idle"), connection("asleep", true)],
+      profiles: [profile("1", "one"), profile("2", "two"), profile("3", "one")],
+    },
+  });
+
+  async function several(replies: Record<string, unknown>, global?: Record<string, unknown>) {
+    const askHub = vi.fn(async (id: string) => replies[id]);
+    const deps: NotesListDeps = { askHub, readStores: aggregateOriginStores, languages: ["en"] };
+    await runNotesList(document, { get: async () => config(global) }, root, deps);
+    return askHub;
+  }
+
+  const both = { one: { ok: true, notes: [note("n-same")] }, two: { ok: true, notes: [note("n-same")] } };
+
+  it("asks each used hub once and shows the same id of two hubs twice, each named", async () => {
+    const askHub = await several(both);
+    expect(askHub.mock.calls).toEqual([["one"], ["two"]]);
+    expect(ids()).toEqual(["n-same", "n-same"]);
+    expect(text()).toContain("https://one.example/api");
+    expect(text()).toContain("https://two.example/api");
+    expect(text()).not.toContain("stored-secret");
+  });
+
+  it("names a failing hub and still shows the other's notes", async () => {
+    await several({ ...both, one: { ok: false, error: { code: "network", message: "timed out" } } });
+    const alerts = [...root.querySelectorAll('[role="alert"]')].map((line) => line.textContent);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain("https://one.example/api");
+    expect(alerts[0]).toContain("timed out");
+    expect(ids()).toEqual(["n-same"]);
+  });
+
+  const stored = (connections: unknown[]) => ({
+    "bluepencil:config:v2": { version: 2, global: { language: "en" }, connections, profiles: [profile("1", "one")] },
+  });
+
+  it("says that hubs sharing one id are not asked", async () => {
+    const twin = { ...connection("one"), endpoint: "https://twin.example/api" };
+    const askHub = await show({}, { stored: stored([connection("one"), twin, connection("idle"), connection("idle")]) });
+    expect(askHub).not.toHaveBeenCalled();
+    const alerts = [...root.querySelectorAll('[role="alert"]')].map((line) => line.textContent);
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0]).toContain("https://one.example/api");
+    expect(alerts[1]).toContain("https://twin.example/api");
+    expect(alerts[0]).toContain("same id");
+  });
+
+  it("does not show the user name and password of a stored address", async () => {
+    const endpoint = "https://alice:pass-phrase@one.example/api";
+    await show({}, {
+      stored: stored([{ ...connection("one"), endpoint }]),
+      hub: { ok: false, error: { code: "disallowed_target", message: "not usable" } },
+    });
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("***@one.example");
+    expect(text()).not.toContain("alice");
+    expect(text()).not.toContain("pass-phrase");
+  });
+
+  it("takes language and the not-reachable hint from the config", async () => {
+    await several(both, { language: "de", localStore: "memory" });
+    expect(text()).toContain("Neu laden");
+    expect(text()).toContain("lassen sich hier nicht auflisten");
+    await several(both, { localStore: "chromeStorage" });
+    expect(text()).not.toContain("cannot be listed here");
   });
 });
 

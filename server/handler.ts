@@ -95,6 +95,7 @@ import { credentialMode } from "./credentials";
 // bundle). `adminGate` is the header-only half: it decides whether this request is an admin request
 // and whether it may proceed, before anything reads a body (SEC-08).
 import { adminGate, handleAdmin } from "./admin";
+import { readApps } from "./apps";
 import { viewerAuthorized, viewerSessionRefusalMessage } from "./viewer";
 import { VIEWER_TARGET_HEADER, parseViewerTarget, type ViewerTarget } from "./viewer-target";
 import type {
@@ -432,6 +433,7 @@ function allowedMethods(segments: readonly string[]): string[] | null {
     if (first === "notes") return ["GET", "POST"];
     if (first === "sessions") return ["GET"];
     if (first === "bundle") return ["GET"];
+    if (first === "apps") return ["GET"];
     return null;
   }
   if (segments.length === 2 && first === "notes") {
@@ -1344,7 +1346,7 @@ export function hubViewerPathRefusal(
 
 /**
  * 404 on the viewer surface for every route the viewer origin must not have (spec §2.1 rule 10):
- * `{base}/admin*`, `{base}/mcp`, `{base}/journal`, `{base}/config`, `{base}/viewer/start`, and any
+ * `{base}/admin*`, `{base}/apps`, `{base}/mcp`, `{base}/journal`, `{base}/config`, `{base}/viewer/start`, and any
  * path outside `{base}` (which is what keeps the `--root` static fallback structurally off).
  *
  * The viewer API — shell, `/view`, assets, bookmarklet, `notes*`, `sessions`, `bundle`, `health` — is
@@ -1377,6 +1379,7 @@ export function viewerSurfaceRefusal(
   const head = segments[0] ?? "";
   const refused =
     head === "admin" ||
+    head === "apps" ||
     (head === "mcp" && segments.length === 1) ||
     (head === "journal" && segments.length === 1) ||
     (head === "config" && segments.length === 1) ||
@@ -1825,6 +1828,18 @@ export function gateRequest(request: ServerRequest, context: HandlerContext): Ga
   return { kind: "route", route: { pathname, query, method, segments, allow, admin: false } };
 }
 
+/** `GET {base}/apps` (FR-6.40): the hub's app list for a client. */
+function listApps(context: HandlerContext, request: CorsRequest): ServerResponse {
+  const read = readApps(context.appsPath);
+  if (!read.ok) {
+    // SEC-09: the reason names the file and may quote it, so it goes to the operator's log only.
+    process.stderr.write(`bluepencil server: registry_unreadable: ${oneLine(read.error)}\n`);
+    return errorResponse(500, "registry_unreadable", "the app list could not be read", context, request);
+  }
+  const { revision, apps } = read.list;
+  return json(200, { revision, environment: context.environment, apps }, context, request);
+}
+
 /** The router itself; every refusal is a thrown `HttpError`, mapped by `handleRequest`. */
 function routeRequest(request: ServerRequest, context: HandlerContext): ServerResponse {
   const gate = gateRequest(request, context);
@@ -1893,6 +1908,9 @@ function routeRequest(request: ServerRequest, context: HandlerContext): ServerRe
     } catch (error) {
       return toErrorResponse(error, context, request);
     }
+  }
+  if (first === "apps") {
+    return listApps(context, request);
   }
   // Unreachable: `allowedMethods` already rejected anything else.
   return errorResponse(404, "not_found", `unknown endpoint ${pathname}`, context, request);

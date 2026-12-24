@@ -178,6 +178,7 @@ describe("viewerSurfaceRefusal", () => {
   const blocked = [
     `${BASE}/admin`,
     `${BASE}/admin/status`,
+    `${BASE}/apps`,
     `${BASE}/mcp`,
     `${BASE}/mcp/`,
     `${BASE}/journal`,

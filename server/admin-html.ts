@@ -29,6 +29,7 @@
  */
 import { ADMIN_STRINGS, type AdminStrings } from "./admin-i18n";
 import { BRAND_FAVICON, BRAND_MARK, BRAND_MARK_CSS } from "./brand";
+import { CONNECT_SCRIPT } from "./connect-blocks";
 import { escapeHtml } from "./html";
 
 /**
@@ -112,6 +113,17 @@ ${BRAND_FAVICON}
                 clip:rect(0 0 0 0); white-space:nowrap; border:0; }
   #login { max-width: 30rem; }
   #token-value { flex: 1 1 22rem; min-width: 12rem; }
+  textarea { font: inherit; padding:.45rem .6rem; border-radius:8px; border:1px solid var(--bp-line);
+             background: var(--bp-card); color: var(--bp-fg); resize: vertical; }
+  .bp-field { margin:.6rem 0; }
+  .bp-field label { display:block; font-weight:600; font-size:.9rem; }
+  .bp-field input, .bp-field textarea { flex: 1 1 20rem; min-width: 12rem; }
+  .bp-field textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.82rem; white-space: pre; }
+  .bp-field .bp-row { align-items: flex-start; margin:.2rem 0; }
+  /* Copy feedback stays in view: the buttons are far below the top of the tab. */
+  #apps-form { margin:0; padding:0; border:0; min-width:0; }
+#connect-status:not(:empty) { position:fixed; right:1rem; bottom:1rem; padding:.4rem .75rem;
+             background:var(--bp-card); border:1px solid var(--bp-line); border-radius:8px; }
 </style>
 </head>`;
 }
@@ -153,6 +165,8 @@ function adminTabs(s: AdminStrings): string {
       <button type="button" role="tab" id="tab-sessions" data-tab="sessions" aria-controls="panel-sessions" aria-selected="false" tabindex="-1">${escapeHtml(s.tabSessions)}</button>
       <button type="button" role="tab" id="tab-devices" data-tab="devices" aria-controls="panel-devices" aria-selected="false" tabindex="-1">${escapeHtml(s.tabDevices)}</button>
       <button type="button" role="tab" id="tab-activity" data-tab="activity" aria-controls="panel-activity" aria-selected="false" tabindex="-1">${escapeHtml(s.tabActivity)}</button>
+      <button type="button" role="tab" id="tab-apps" data-tab="apps" aria-controls="panel-apps" aria-selected="false" tabindex="-1">${escapeHtml(s.tabApps)}</button>
+      <button type="button" role="tab" id="tab-connect" data-tab="connect" aria-controls="panel-connect" aria-selected="false" tabindex="-1">${escapeHtml(s.tabConnect)}</button>
     </nav>
 `;
 }
@@ -248,6 +262,7 @@ function adminDevicesPanel(s: AdminStrings): string {
           <button type="button" id="dismiss-token">${escapeHtml(s.dismissButton)}</button>
         </div>
         <span class="bp-status" id="token-status" role="status" aria-live="polite"></span>
+        <div class="bp-row"><button type="button" id="mint-connect">${escapeHtml(s.connectFromDevices)}</button></div>
       </div>
       <table>
         <thead><tr>
@@ -282,8 +297,118 @@ function adminActivityPanel(s: AdminStrings): string {
         <tbody id="activity-rows"></tbody>
       </table>
     </section>
+`;
+}
+
+/** Section of the admin page - concatenated in order by renderAdminHtml. */
+function adminAppsPanel(s: AdminStrings): string {
+  return `    <section role="tabpanel" id="panel-apps" aria-labelledby="tab-apps" tabindex="0" data-view="apps" hidden>
+      <h2>${escapeHtml(s.appsHeading)}</h2>
+      <p class="bp-muted">${escapeHtml(s.appsHelp)}</p>
+      <fieldset id="apps-form">
+      <div class="bp-row">
+        <button type="button" id="apps-add" disabled>${escapeHtml(s.appsAdd)}</button>
+        <button type="button" class="bp-primary" id="apps-save" disabled>${escapeHtml(s.appsSave)}</button>
+        <button type="button" id="apps-reload">${escapeHtml(s.reloadButton)}</button>
+      </div>
+      <span class="bp-status" id="apps-status" role="status" aria-live="polite"></span>
+      <div id="apps-rows"></div>
+      </fieldset>
+    </section>
+`;
+}
+
+/** One copyable value: the label names where it goes, the field is filled by `renderConnect()`. */
+function connectField(s: AdminStrings, id: string, label: string, rows = 1): string {
+  const control =
+    rows === 1
+      ? `<input id="${id}" type="text" readonly autocomplete="off" spellcheck="false">`
+      : `<textarea id="${id}" rows="${rows}" readonly autocomplete="off" spellcheck="false" wrap="off"></textarea>`;
+  return `        <div class="bp-field" id="${id}-field">
+          <label for="${id}">${escapeHtml(label)}</label>
+          <div class="bp-row">${control}<button type="button" data-copy="${id}">${escapeHtml(s.copyButton)}</button></div>
+        </div>
+`;
+}
+
+/** One card per connector, with the list its notes are written into. */
+function connectCard(heading: string, key: string, body: string): string {
+  return `      <div class="bp-card">
+        <h2>${escapeHtml(heading)}</h2>
+${body}        <ul class="bp-muted" id="connect-notes-${key}"></ul>
+      </div>
+`;
+}
+
+/** An editable value the blocks are built from. */
+function connectInput(id: string, label: string): string {
+  return `      <div class="bp-field">
+        <label for="${id}">${escapeHtml(label)}</label>
+        <div class="bp-row"><input id="${id}" type="text" autocomplete="off" spellcheck="false"></div>
+      </div>
+`;
+}
+
+/** Section of the admin page - concatenated in order by renderAdminHtml. Closes `#app` and `main`. */
+function adminConnectPanel(s: AdminStrings): string {
+  return (
+    `    <section role="tabpanel" id="panel-connect" aria-labelledby="tab-connect" tabindex="0" data-view="connect" hidden>
+      <h2>${escapeHtml(s.connectTabHeading)}</h2>
+      <p class="bp-muted">${escapeHtml(s.connectTabHelp)}</p>
+` +
+    connectInput("connect-base", s.connectAddressLabel) +
+    `      <div class="bp-field">
+        <label for="connect-app-select">${escapeHtml(s.connectAppSelectLabel)}</label>
+        <div class="bp-row"><select id="connect-app-select"></select></div>
+      </div>
+` +
+    connectInput("connect-app", s.connectAppLabel) +
+    connectInput("connect-script-src", s.connectScriptSrcLabel) +
+    `      <span class="bp-status" id="connect-status" role="status" aria-live="polite"></span>
+      <p class="bp-muted" id="connect-apps-note" role="status"></p>
+` +
+    connectCard(
+      s.connectExtHeading,
+      "extension",
+      `        <p class="bp-muted">${escapeHtml(s.connectExtHelp)}</p>
+` +
+        connectField(s, "connect-ext-block", s.connectExtBlock, 9) +
+        `        <p class="bp-muted">${escapeHtml(s.connectExtFieldsHelp)}</p>
+        <h3>${escapeHtml(s.connectExtConnectionHeading)}</h3>
+` +
+        connectField(s, "connect-ext-endpoint", s.connectExtEndpoint) +
+        connectField(s, "connect-ext-auth", s.connectExtAuth) +
+        connectField(s, "connect-ext-token", s.connectExtToken) +
+        `        <h3>${escapeHtml(s.connectExtProfileHeading)}</h3>
+` +
+        connectField(s, "connect-ext-appName", s.connectExtAppName) +
+        connectField(s, "connect-ext-environment", s.connectExtEnvironment),
+    ) +
+    connectCard(
+      s.connectMcpHeading,
+      "mcp",
+      connectField(s, "connect-mcp-cli", s.connectMcpCliLabel, 3) +
+        connectField(s, "connect-mcp-json", s.connectMcpJsonLabel, 11),
+    ) +
+    connectCard(s.connectScriptHeading, "script", connectField(s, "connect-script-tag", s.connectScriptHeading, 5)) +
+    connectCard(s.connectInitHeading, "init", connectField(s, "connect-init-js", s.connectInitHeading, 13)) +
+    connectCard(s.connectCliHeading, "cli", connectField(s, "connect-cli", s.connectMcpCliLabel, 3)) +
+    connectCard(
+      s.connectRegistryHeading,
+      "registry",
+      connectField(s, "connect-registry", s.connectRegistryLabel, 14) +
+        connectField(s, "connect-registry-export", s.connectRegistryExportLabel),
+    ) +
+    connectCard(
+      s.connectViewerHeading,
+      "viewer",
+      connectField(s, "connect-viewer-url", s.connectViewerUrlLabel) +
+        connectField(s, "connect-bookmarklet-url", s.connectBookmarkletUrlLabel),
+    ) +
+    `    </section>
   </section>
-</main>`;
+</main>`
+  );
 }
 
 /** Static head of the inline admin script, up to `var T = <strings JSON>;`. */
@@ -453,6 +578,10 @@ const ADMIN_SCRIPT_PART_2 = `      gone.status = 401;
     renderOverview(status);
     presenceSnapshot = status.presence || presenceSnapshot;
     renderPresence(status);
+    hubStatus = status;
+    prefillApp();
+    // Signing in again must not replace rows the operator has not saved yet.
+    if (!appsDirty) { loadApps(); }
     loadNotes();
     loadDevices();
     loadActivity();
@@ -700,6 +829,234 @@ const ADMIN_SCRIPT_PART_4 = `        throw new TypeError('');
   }
 `;
 
+/** The Connect tab (FR-6.36): fills the fields from the blocks `bpConnect` builds. */
+const ADMIN_SCRIPT_PART_CONNECT = `  // The last /admin/status answer. The hub address, app and token are read from the page itself,
+  // so a dismissed token is gone from every block at the next render.
+  var hubStatus = null;
+  var appTouched = false;
+  var configError = '';
+
+  // The app list as the hub last answered it. The connection block carries it; the Apps tab edits a
+  // copy in its rows, saved against the revision it was read with.
+  var hubApps = [];
+  var appsRevision = null;
+  var appsDirty = false;
+  var appsFailed = false;
+
+  function appControl(row, tag, label, value) {
+    var field = document.createElement('div');
+    field.className = 'bp-field';
+    var caption = document.createElement('label');
+    var control = document.createElement(tag);
+    caption.textContent = label;
+    control.autocomplete = 'off';
+    control.spellcheck = false;
+    control.value = value;
+    caption.appendChild(control);
+    field.appendChild(caption);
+    row.appendChild(field);
+    return control;
+  }
+
+  function appRow(app) {
+    var row = document.createElement('div');
+    row.className = 'bp-card';
+    if (app.id) { row.dataset.id = app.id; }
+    appControl(row, 'input', T.appsName, app.name);
+    var origins = appControl(row, 'textarea', T.appsOrigins, app.origins.join('\\n'));
+    origins.rows = 4;
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'bp-danger';
+    remove.dataset.removeApp = 'true';
+    remove.textContent = T.appsRemove;
+    row.appendChild(remove);
+    return row;
+  }
+
+  function showApps(list) {
+    appsRevision = list.revision;
+    hubApps = Array.isArray(list.apps) ? list.apps : [];
+    appsDirty = false;
+    appsFailed = false;
+    var rows = el('apps-rows');
+    rows.textContent = '';
+    hubApps.forEach(function (app) { rows.appendChild(appRow(app)); });
+
+    var select = el('connect-app-select');
+    select.textContent = '';
+    [{ id: '', name: T.connectAppTyped }].concat(hubApps).forEach(function (app) {
+      var option = document.createElement('option');
+      option.value = app.id;
+      option.textContent = app.name;
+      select.appendChild(option);
+    });
+    el('apps-add').disabled = false;
+    el('apps-save').disabled = false;
+    renderConnect();
+  }
+
+  async function loadApps() {
+    say('apps-status', T.loading, 'busy');
+    // Locked while the hub answers: showApps() rebuilds the rows, so anything typed now would be lost.
+    el('apps-form').disabled = true;
+    try {
+      var list = await call('/admin/apps');
+      showApps(list);
+      say('apps-status', hubApps.length === 0 ? T.appsEmpty : '', hubApps.length === 0 ? 'ok' : '');
+    } catch (error) {
+      say('apps-status', error.message, 'error');
+      // Never loaded: the connection block carries an empty list, so the Connect tab says so.
+      appsFailed = appsRevision === null;
+      renderConnect();
+    } finally {
+      el('apps-form').disabled = false;
+    }
+  }
+
+  async function saveApps() {
+    var apps = Array.prototype.map.call(el('apps-rows').children, function (row) {
+      var app = {
+        name: row.querySelector('input').value,
+        origins: row.querySelector('textarea').value.split('\\n')
+          .map(function (line) { return line.trim(); })
+          .filter(function (line) { return line !== ''; })
+      };
+      if (row.dataset.id) { app.id = row.dataset.id; }
+      return app;
+    });
+    say('apps-status', T.loading, 'busy');
+    el('apps-form').disabled = true;
+    try {
+      showApps(await call('/admin/apps', { method: 'PUT', body: JSON.stringify({ revision: appsRevision, apps: apps }) }));
+      say('apps-status', T.appsSaved, 'ok');
+    } catch (error) {
+      say('apps-status', error.status === 409 ? T.appsStale : error.message, 'error');
+      // The click handler asks for a new sign-in; the rows stay as typed.
+      if (error.status === 401) { throw error; }
+    } finally {
+      el('apps-form').disabled = false;
+    }
+  }
+
+  function setField(id, value) {
+    el(id).value = value === null ? '' : value;
+    el(id + '-field').hidden = value === null;
+  }
+
+  function renderConnect() {
+    if (!hubStatus) return;
+    var base = el('connect-base').value.trim();
+    var url = null;
+    try { url = new URL(base); } catch (e) { url = null; }
+    // Paths are appended to the address, so a query or fragment would swallow them.
+    var usable = url !== null && /^https?:$/.test(url.protocol) && !/[?#]/.test(base);
+    var problem = usable ? configError : T.connectBadAddress;
+    say('connect-status', problem, problem ? 'error' : '');
+    el('connect-apps-note').textContent = appsFailed ? T.connectAppsMissing : '';
+
+    var auth = String(hubStatus.auth || '');
+    var credential = auth.indexOf('token') !== -1 ? 'token' : (auth === 'secret' ? 'secret' : 'none');
+    var blocks = usable ? bpConnect.blocks({
+      base: base,
+      environment: String(hubStatus.environment),
+      app: el('connect-app').value,
+      credential: credential,
+      oidc: hubStatus.oidc === true,
+      token: el('mint-result').hidden ? null : (el('token-value').value || null),
+      deviceName: el('mint-result').dataset.device || '',
+      apps: hubApps,
+      viewer: hubStatus.viewer || { enabled: false, origin: null },
+      scriptSrc: el('connect-script-src').value
+    }) : null;
+
+    var extension = {};
+    (blocks ? blocks.extension.connection.concat(blocks.extension.profile) : [])
+      .forEach(function (entry) { extension[entry.field] = entry.value; });
+    if (extension.auth !== undefined) {
+      extension.auth = extension.auth === 'token'
+        ? T.connectExtAuthToken
+        : (extension.auth === 'secret' ? T.connectExtAuthSecret : T.connectExtAuthNone);
+    }
+    ['endpoint', 'auth', 'appName', 'environment'].forEach(function (name) {
+      setField('connect-ext-' + name, extension[name] === undefined ? '' : extension[name]);
+    });
+    setField('connect-ext-token', extension.token === undefined ? null : extension.token);
+    document.querySelector('label[for="connect-ext-token"]').textContent =
+      credential === 'secret' ? T.connectExtSecret : T.connectExtToken;
+
+    var values = blocks || {};
+    [
+      ['connect-ext-block', values.connection],
+      ['connect-mcp-cli', values.mcpCli],
+      ['connect-mcp-json', values.mcpJson],
+      ['connect-script-tag', values.scriptTag],
+      ['connect-init-js', values.initJs],
+      ['connect-cli', values.cli],
+      ['connect-registry', values.registry]
+    ].forEach(function (pair) { setField(pair[0], pair[1] || ''); });
+    setField('connect-registry-export', values.registryExport || null);
+    setField('connect-viewer-url', values.viewerUrl || null);
+    setField('connect-bookmarklet-url', values.bookmarkletUrl || null);
+
+    // Notes are i18n keys; the key's prefix says which card it belongs to.
+    [
+      ['extension', /^connectNoteExtension/],
+      ['script', /^connectNoteScript/],
+      ['registry', /^connectNoteRegistry/],
+      ['viewer', /^connectNote(Viewer|Bookmarklet)/]
+    ].forEach(function (pair) {
+      var list = el('connect-notes-' + pair[0]);
+      list.textContent = '';
+      (blocks ? blocks.notes : []).filter(function (key) { return pair[1].test(key); }).forEach(function (key) {
+        var item = document.createElement('li');
+        item.textContent = T[key];
+        list.appendChild(item);
+      });
+    });
+
+    // Mirrors the extension's refusal: a credential over plain HTTP only to this machine.
+    if (usable && credential !== 'none' && url.protocol === 'http:' &&
+        url.hostname !== '[::1]' && !/^(localhost|127([.][0-9]{1,3}){3})$/.test(url.hostname)) {
+      var warning = document.createElement('li');
+      warning.textContent = T.connectWarnCleartext;
+      el('connect-notes-extension').appendChild(warning);
+    }
+  }
+
+  // The app name the hub was started with; a name the operator already typed wins.
+  async function prefillApp() {
+    try {
+      var config = await call('/config');
+      if (!appTouched && config && typeof config.app === 'string') { el('connect-app').value = config.app; }
+      configError = '';
+    } catch (error) {
+      configError = error.message;
+    }
+    renderConnect();
+  }
+
+  el('connect-base').value = bpConnect.baseFromAdminUrl(location.href);
+  el('connect-script-src').value = 'https://<YOUR-HOST>/attach.js';
+  el('connect-base').addEventListener('input', renderConnect);
+  el('connect-script-src').addEventListener('input', renderConnect);
+  el('connect-app').addEventListener('input', function () {
+    appTouched = true;
+    el('connect-app-select').value = '';
+    renderConnect();
+  });
+  el('connect-app-select').addEventListener('change', function () {
+    var id = el('connect-app-select').value;
+    var chosen = hubApps.filter(function (app) { return app.id === id; })[0];
+    if (!chosen) return;
+    el('connect-app').value = chosen.name;
+    appTouched = true;
+    renderConnect();
+  });
+  el('apps-rows').addEventListener('input', function () { appsDirty = true; });
+
+`;
+
 /** Static section 5 of the inline admin script. */
 const ADMIN_SCRIPT_PART_5 = `  /** Sessions overview (issue #135) — derived data only, plus the already-specified purge. */
   async function loadSessions() {
@@ -744,9 +1101,11 @@ const ADMIN_SCRIPT_PART_5 = `  /** Sessions overview (issue #135) — derived da
 
   function hideMint() {
     el('mint-heading').textContent = '';
+    delete el('mint-result').dataset.device;
     el('token-value').value = '';
     say('token-status', '', '');
     el('mint-result').hidden = true;
+    renderConnect();
   }
 
   async function loadDevices(options) {
@@ -851,6 +1210,7 @@ const ADMIN_SCRIPT_PART_6 = `          }
     Array.prototype.forEach.call(panels, function (panel) {
       panel.hidden = panel.getAttribute('data-view') !== name;
     });
+    if (name === 'connect') { renderConnect(); }
   }
 
   function legacyCopy(input) {
@@ -860,21 +1220,21 @@ const ADMIN_SCRIPT_PART_6 = `          }
     if (!copied) { throw new Error('copy failed'); }
   }
 
-  async function copyToken() {
-    var input = el('token-value');
+  async function copyFrom(fieldId, statusId) {
+    var input = el(fieldId);
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(input.value);
       } else {
         legacyCopy(input);
       }
-      say('token-status', T.copied, 'ok');
+      say(statusId, T.copied, 'ok');
     } catch (error) {
       try {
         legacyCopy(input);
-        say('token-status', T.copied, 'ok');
+        say(statusId, T.copied, 'ok');
       } catch (fallbackError) {
-        say('token-status', T.copyFailed, 'error');
+        say(statusId, T.copyFailed, 'error');
       }
     }
   }
@@ -921,7 +1281,21 @@ const ADMIN_SCRIPT_PART_7 = `      if (target.id === 'open-viewer') { await open
         return;
       }
       if (target.id === 'activity-reload') { await loadActivity(); return; }
-      if (target.id === 'copy-token') { await copyToken(); return; }
+      if (target.id === 'apps-reload') { await loadApps(); return; }
+      if (target.id === 'apps-save') { await saveApps(); return; }
+      if (target.id === 'apps-add') {
+        el('apps-rows').appendChild(appRow({ name: '', origins: [] }));
+        appsDirty = true;
+        return;
+      }
+      if (target.dataset.removeApp) {
+        target.parentElement.remove();
+        appsDirty = true;
+        return;
+      }
+      if (target.id === 'copy-token') { await copyFrom('token-value', 'token-status'); return; }
+      if (target.dataset.copy) { await copyFrom(target.dataset.copy, 'connect-status'); return; }
+      if (target.id === 'mint-connect') { activateTab('connect'); return; }
       if (target.id === 'dismiss-token') { hideMint(); return; }
       if (target.id === 'token-value' && target instanceof HTMLInputElement) {
         target.focus();
@@ -986,9 +1360,11 @@ const ADMIN_SCRIPT_PART_7 = `      if (target.id === 'open-viewer') { await open
         say('devices-status', T.issuing, 'busy');
         var issued = await call('/admin/devices', { method: 'POST', body: JSON.stringify(payload) });
         el('mint-heading').textContent = fmt(T.tokenHeading, { device: issued.device });
+        el('mint-result').dataset.device = String(issued.device);
         el('token-value').value = issued.token;
         say('token-status', '', '');
         el('mint-result').hidden = false;
+        renderConnect();
         el('device-name').value = '';
         // Refresh the list without touching the panel: the token stays visible until dismissed,
         // reloaded or replaced by the next mint.
@@ -1072,12 +1448,17 @@ export function renderAdminHtml(strings: AdminStrings, options: AdminPageOptions
     adminSessionsPanel(s) +
     adminDevicesPanel(s) +
     adminActivityPanel(s) +
+    adminAppsPanel(s) +
+    adminConnectPanel(s) +
     ADMIN_SCRIPT_BEFORE_T +
     scriptJson(s) +
+    ";" +
+    CONNECT_SCRIPT +
     ADMIN_SCRIPT_PART_1 +
     ADMIN_SCRIPT_PART_2 +
     ADMIN_SCRIPT_PART_3 +
     ADMIN_SCRIPT_PART_4 +
+    ADMIN_SCRIPT_PART_CONNECT +
     ADMIN_SCRIPT_PART_5 +
     ADMIN_SCRIPT_PART_6 +
     ADMIN_SCRIPT_PART_7 +

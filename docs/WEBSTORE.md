@@ -188,7 +188,7 @@ direction (the FAQ treats a dashboard/policy/behaviour mismatch as a violation):
 | **Website content** | ✅ yes | A note stores the annotated element's text, its CSS selector/classes and computed styles, and the page URL. This is the *content* of a page the user explicitly annotated. |
 | **Personally identifiable information** | ✅ yes | With the default *"ask me once, then remember"* author mode a note carries the name the user typed. |
 | **Authentication information** | ✅ yes | If the user configures a hub, the credential they paste is kept in `chrome.storage.local`. |
-| **Web history** | ❌ no | The extension builds no list of visited pages. It records one URL per note the user chose to create, which is covered by *Website content*. If a reviewer reads `route: "url"` strictly, ticking this too is the safe over-disclosure — but it is not what the code does. |
+| **Web history** | ❌ no | The extension builds no list of visited pages. It records one URL per note the user chose to create, which is covered by *Website content*. Pending origins (sites clicked but not yet assigned to a profile, at most 20) are kept in `chrome.storage.session` only, until the browser closes; no list of visited pages is built. Assigned site addresses are settings the user chose. If a reviewer reads `route: "url"` strictly, ticking this too is the safe over-disclosure — but it is not what the code does. |
 | Personal communications | ❌ no | No mail, SMS or chat. |
 | Health, Financial, Location | ❌ no | Never touched. |
 | User activity | ❌ no | No clicks/keystrokes/scroll telemetry. The annotation is user-initiated, not measured. |
@@ -250,15 +250,20 @@ no other page is touched.
 ```
 chrome.storage.local holds two things, both inside the user's own browser profile and never synced:
 
-1. the extension's settings — interface language, the environment badge, which notes store to use, and
-   (only if the user opts into the hub mode) the hub URL and the credential the user entered;
+1. the extension's settings — interface language, which notes store to use, the user's profiles (app
+   names, environment badges, the site addresses assigned or switched off) and, only if the user adds a
+   connection, the hub URLs and credentials the user entered and the list of apps and site addresses
+   each of those hubs supplies;
 2. the review notes the user creates, in the default store mode, so that notes taken on a page are
    still there on the next visit. They are stored separately per site (origin) and shared across that
    site's tabs; the extension's own review page lists all of them. If the user has configured a hub,
-   that page also shows the hub's notes; they are read from the hub and not stored.
+   that page also shows the hubs' notes; they are read from the hubs and not stored.
 
-Nothing in chrome.storage.local is transmitted anywhere unless the user explicitly switches the notes
-store to a hub URL they supply themselves. There is no server, no account and no telemetry.
+chrome.storage.session holds the addresses of up to 20 sites where the user clicked the button and which
+have no profile yet, until the browser closes, so they can be assigned on the options page.
+
+Nothing is transmitted anywhere unless the user adds a connection to a hub URL they supply themselves.
+There is no server, no account and no telemetry.
 ```
 
 #### **Justification — `activeTab`**
@@ -313,7 +318,7 @@ The justification field is not required for a "No" answer. If a reviewer asks, t
 All logic ships inside the package. The extension's own build inlines the review layer into the
 bootstrap file injected into the page's world; no code is fetched or evaluated at runtime. The only
 network call in the package belongs to the optional hub adapter, which the user configures themselves,
-and it exchanges note data — never code.
+and it exchanges note data and the hub's list of app addresses — never code.
 ```
 
 ### **In-product disclosure** (not a dashboard field)
@@ -330,12 +335,19 @@ Everything stays in this browser profile unless you point Bluepencil at a hub UR
 
 - The notes you create — the text you type, the element each note is anchored to, and the page it was
   taken on.
-- The settings on this page, and — only if you switch the notes store to a hub — the URL you enter
-  and the credential you paste.
+- The settings on this page: app names, the site addresses you assign or switch off, and — only if
+  you add a connection — each hub URL you enter or paste and the credential for it.
+- Until the browser closes: the addresses of up to 20 sites where you clicked the toolbar button and
+  which have no profile yet, so that you can assign them here.
 - Nothing else: no account, no analytics, no ads, and no browsing history.
 
-A note is sent only to the hub URL you enter yourself; with the default store nothing leaves your
-machine. Privacy policy: https://popoboxxo.github.io/bluepencil/privacy/
+A note is sent only to a hub URL you enter or paste yourself: the hub of the profile that lists the page's
+site, or, if you choose a profile for pages without one, the hub of that profile for every other page
+you activate. A hub can list addresses for its apps; they are used without asking you unless you choose
+“ask me first” for its connection. Opening this page, clicking the toolbar button or pressing the shortcut
+asks your hubs for that list, without naming the page you are on. Without a connection nothing leaves your
+machine.
+Privacy policy: https://popoboxxo.github.io/bluepencil/privacy/
 ```
 
 If the wording is ever changed, change it in `extension/options.html` too — `npm run smoke:webstore`
@@ -381,9 +393,13 @@ read a whole review round and work it off.
 WHAT IT STORES
 • The notes you create: the text you type, which element it is attached to, and the page it was taken
   on.
-• Your settings: interface language, environment badge, and the notes store you picked.
-• If you switch on the optional hub mode: the URL you entered and the credential you pasted. Both
-  stay in your browser profile, and both are only ever sent to the URL you supplied.
+• Your settings: interface language, your app profiles and the site addresses you assign to them.
+• If you add the optional hub connections: the URLs you entered and the credentials you pasted. They
+  stay in your browser profile, and each credential is only ever sent to its own URL.
+• Several apps on several hubs can be reviewed side by side; the page address picks the profile. One
+  optional catch-all profile covers pages without one.
+• A hub you added can supply the addresses of its apps. The extension asks for them when you open its
+  options or activate it on a page. They are used directly, or only after you confirm them.
 
 WHAT IT DOES NOT DO
 • No account, no sign-up, no analytics, no telemetry.
@@ -444,7 +460,7 @@ No account or server is needed. The default store keeps notes in the browser pro
 5. Press "Notes" in the bar to see the list and the Markdown/JSON export.
 6. Open the extension's options page and follow "Open the review page" to see all notes in one list.
 
-The optional hub mode (options page, "Where notes are kept" -> "on a hub") needs a server that the user runs; it is off by default and not needed for the steps above.
+The optional hub mode (options page, add a connection and a profile that uses it) needs a server that the user runs; it is off by default and not needed for the steps above.
 ```
 
 ## The *Limited Use* statement

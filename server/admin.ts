@@ -41,6 +41,7 @@
  * The notes themselves are edited through the *existing* notes API with the admin secret, so there
  * is exactly one implementation of note handling in this repository.
  */
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { ADMIN_HEADER } from "../src/core/protocol-headers";
 import { dirname, join } from "node:path";
@@ -48,6 +49,7 @@ import { dirname, join } from "node:path";
 import type { HandlerContext, ServerErrorCode, ServerRequest, ServerResponse } from "./handler-types";
 import { corsHeaders, preflightResponse } from "./cors";
 import { writeAtomic } from "./atomic-write";
+import { readApps, validateApps, writeApps, type AppList } from "./apps";
 import { renderAdminHtml } from "./admin-html";
 import { renderLoginHtml } from "./login-html";
 import { ADMIN_STRINGS, adminLanguage } from "./admin-i18n";
@@ -412,6 +414,8 @@ function statusPayload(context: HandlerContext, registry: RegistryRead): Record<
     auth: credentialMode(context),
     credentials: acceptedCredentials(context),
     admin: true,
+    // The Connect tab says when the extension cannot log in (OIDC only). A flag, never a setting.
+    oidc: context.oidc !== undefined,
     tokenIssuing: context.tokenIssuer !== undefined,
     revocationDurable: context.revocationPath !== undefined,
     // The number of *issued credentials* in the registry — one record per token minted here, NOT a
@@ -516,7 +520,9 @@ export function adminGate(request: ServerRequest, context: HandlerContext): Admi
             ? ["GET", "POST"]
             : path === `${prefix}/devices/revoke`
               ? ["POST"]
-              : null;
+              : path === `${prefix}/apps`
+                ? ["GET", "PUT"]
+                : null;
   if (documented === null) {
     return { kind: "response", response: refusal(context, 404, "not_found", `unknown admin endpoint ${path.replace(base, "")}`) };
   }
@@ -798,12 +804,43 @@ export function handleAdmin(request: ServerRequest, context: HandlerContext): Se
     });
   }
 
+  if (path === `${prefix}/apps`) {
+    // The operator gets the file's path and the parse error; `GET {base}/apps` does not (SEC-09).
+    const current = readApps(context.appsPath);
+    if (!current.ok) return refusal(context, 500, "registry_unreadable", current.error);
+    return method === "GET" ? json(context, 200, current.list) : replaceApps(request, context, current.list);
+  }
+
   return refusal(
     context,
     404,
     "not_found",
-    `unknown admin endpoint ${path.replace(base, "")} — documented: /admin, /admin/status, /admin/devices, /admin/devices/revoke`,
+    `unknown admin endpoint ${path.replace(base, "")} — documented: /admin, /admin/status, /admin/devices, /admin/devices/revoke, /admin/apps`,
   );
+}
+
+/** `PUT {base}/admin/apps`: replaces the whole list, guarded by the revision the caller read. */
+function replaceApps(request: ServerRequest, context: HandlerContext, current: AppList): ServerResponse {
+  const path = context.appsPath;
+  if (path === undefined) {
+    return refusal(context, 500, "registry_unreadable", "this hub has no place to keep an app list");
+  }
+  const body = bodyOf(request);
+  if (typeof body.revision !== "number") {
+    return refusal(context, 400, "invalid_payload", "revision must be the number the list was read with");
+  }
+  if (body.revision !== current.revision) {
+    return refusal(context, 409, "stale_revision", "the app list changed since it was read — reload it");
+  }
+  const checked = validateApps(body.apps, current, () => randomUUID());
+  if (!checked.ok) return refusal(context, 400, checked.code, checked.message);
+  const next: AppList = { revision: current.revision + 1, apps: checked.apps };
+  try {
+    writeApps(path, next);
+  } catch (error) {
+    return refusal(context, 500, "internal_error", errorText(error));
+  }
+  return json(context, 200, next);
 }
 
 /** Where the device registry lives: next to the store file, named after it. */

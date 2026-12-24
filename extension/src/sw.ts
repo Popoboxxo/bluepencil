@@ -17,13 +17,14 @@
  *    world stays in the picture only as the bridge that carries the response back.
  *
  * 3. **Own the store configuration.** The layer runs in the page, so it cannot read
- *    `chrome.storage` itself. The worker resolves the configuration and hands it to the page
- *    through a `postMessage` handshake; `content-bridge.js` relays it.
+ *    `chrome.storage` itself. The worker resolves the profile of the page's address (`profiles.ts`)
+ *    and hands its non-secret values to the page through a `postMessage` handshake; `content-bridge.js` relays it.
  *
  * 4. **Relay hub requests (#116).** A page's `connect-src` governs the layer's `fetch`, so a strict
- *    policy silently blocks note sync. The page registers a transport that sends the request here;
- *    `hub-fetch.ts` validates it (configured origin and base path only, the layer's four routes, a
- *    header allowlist, no cookies, no redirects, a timeout), `hub-site.ts` binds it to the site of the
+ *    policy silently blocks note sync. The page registers a transport that sends the request here; the
+ *    sending site selects the hub and the credential, `hub-fetch.ts` validates it (that hub's origin
+ *    and base path only, the layer's four routes, a header allowlist, no cookies, no redirects, a
+ *    timeout), `hub-site.ts` binds it to the site of the
  *    sending document (never to what the page says), and the worker checks the optional host grant
  *    (`permission_missing` before any `fetch`) and attaches the credential header itself
  *    (`authHeadersFor`). The page never holds or sends a credential (SEC-14, AC-B13/14/20).
@@ -32,17 +33,25 @@
  * 5. **List all notes for the review page (FR-6.35).** A separate message that only this extension's own
  *    `review.html` can use (`all-notes.ts`).
  *
+ * 6. **Mark unassigned sites (FR-6.38).** A badge says that a page is not assigned to a profile; a toolbar
+ *    click or shortcut also records its origin for the options page (`pending.ts`).
+ *
+ * 7. **Refresh the hub app lists (FR-6.41).** After the mount of a toolbar click or shortcut, at most
+ *    every five minutes per hub (`hub-apps.ts`).
+ *
  * The worker holds no state between events. A MV3 service worker is terminated aggressively, so
  * anything that must survive a restart has to live in `chrome.storage`, not in a module variable.
  */
 
 import { ALL_NOTES_MESSAGE, isReviewPage, listAllNotes, refuseAllNotes } from "./all-notes";
 import type { WorkerOutcome } from "./bridge-messages";
+import { refreshHubApps, type StorageArea } from "./hub-apps";
 import { hubFetchPolicy, refuse, type HubFetchDeps } from "./hub-fetch";
-import { relayForSite, siteOriginOf } from "./hub-site";
-import { mountOnTab, readSettings } from "./mount";
+import { originOfUrl, relayForSite, siteOriginOf } from "./hub-site";
+import { mountOnTab, readConfig, readSettings } from "./mount";
 import { RELAY_GATE_KEY } from "./relay-gate";
-import type { ExtensionSettings } from "./settings";
+import { addPending, badgeFor, PENDING_KEY } from "./pending";
+import { referencedConnections, type HubConnection } from "./profiles";
 import { dispatchTabMessage, type DispatchHooks } from "./tab-binding";
 
 /**
@@ -70,36 +79,96 @@ self.__bluepencilModule = { mountOnTab };
 const HOST_EMBED_BADGE = "host";
 
 /**
- * Mark a tab whose page embeds Bluepencil on its own (#70).
+ * Put a badge and its sentence on one tab's toolbar icon.
  *
- * A click that mounts nothing must not look like a broken extension: the badge says the extension
- * stepped aside, and the title names the shape that was found and how to run alongside it anyway.
  * A failure here is swallowed — a badge is a courtesy, and a tab that can no longer be addressed must
- * not turn an otherwise-informed step-aside into an error.
+ * not turn an otherwise successful or informed outcome into an error.
  */
-async function markHostEmbed(tabId: number | undefined, host: string): Promise<void> {
-  if (tabId === undefined) return;
+async function showBadge(tabId: number, text: string, title: string): Promise<void> {
   try {
     await chrome.action.setBadgeBackgroundColor({ color: "#6b7280" });
-    await chrome.action.setBadgeText({ tabId, text: HOST_EMBED_BADGE });
-    await chrome.action.setTitle({
-      tabId,
-      title: `Bluepencil — this page already embeds it (${host}); switch on "also load" in the options to run alongside`,
-    });
+    await chrome.action.setBadgeText({ tabId, text });
+    await chrome.action.setTitle({ tabId, title });
   } catch {
     // Ignored on purpose: see above.
   }
 }
 
-/** Take the host-embed badge back off, once the layer is up (#70). */
-async function clearHostEmbed(tabId: number | undefined): Promise<void> {
+/**
+ * Mark a tab whose page embeds Bluepencil on its own (#70).
+ *
+ * A click that mounts nothing must not look like a broken extension: the badge says the extension
+ * stepped aside, and the title names the shape that was found and how to run alongside it anyway.
+ */
+async function markHostEmbed(tabId: number | undefined, host: string): Promise<void> {
   if (tabId === undefined) return;
+  await showBadge(
+    tabId,
+    HOST_EMBED_BADGE,
+    `Bluepencil — this page already embeds it (${host}); switch on "also load" in the options to run alongside`,
+  );
+}
+
+/**
+ * After a successful mount or toggle: the host-embed badge is stale, and the icon shows the site's
+ * assignment state again, which is nothing for an assigned site (FR-6.38).
+ */
+async function showAssignment(tabId: number | undefined, site: string | null): Promise<void> {
+  if (tabId === undefined) return;
+  const badge = badgeFor(await readConfig(), site);
+  // An empty title restores the manifest's own `default_title`.
+  await showBadge(tabId, badge?.text ?? "", badge?.title ?? "");
+}
+
+/**
+ * Badge a site that needs an assignment and record it for the options page.
+ *
+ * Only the two gesture handlers call this: a page can post `request-mount` at will and must not be
+ * able to fill the list. It runs before the mount, so a host-embed report overrides its badge.
+ */
+async function markUnassigned(tabId: number, tabUrl: string): Promise<void> {
+  const site = originOfUrl(tabUrl);
+  const badge = badgeFor(await readConfig(), site);
+  if (site === null || badge === null) return;
+  await showBadge(tabId, badge.text, badge.title);
+  await recordPending(site);
+}
+
+/** Read and write of the pending list run one after another, or two quick clicks lose an origin. */
+let pendingWrite: Promise<void> = Promise.resolve();
+
+function recordPending(site: string): Promise<void> {
+  pendingWrite = pendingWrite.then(async () => {
+    try {
+      const stored = (await chrome.storage.session.get([PENDING_KEY]))[PENDING_KEY];
+      const list = Array.isArray(stored) ? stored.filter((entry) => typeof entry === "string") : [];
+      await chrome.storage.session.set({ [PENDING_KEY]: addPending(list, site) });
+    } catch {
+      // Without session storage the badge still shows; the mount must not depend on the list.
+    }
+  });
+  return pendingWrite;
+}
+
+/**
+ * Ask the hubs for their app lists; what comes back counts from the next start of a page (FR-6.41).
+ *
+ * Only the two gesture handlers call this, after the mount: a page can post `request-mount` at will and
+ * must not cause requests, and a hub that does not answer must not delay the layer. Never rejects.
+ */
+async function refreshAppLists(): Promise<void> {
   try {
-    await chrome.action.setBadgeText({ tabId, text: "" });
-    // An empty title restores the manifest's own `default_title`.
-    await chrome.action.setTitle({ tabId, title: "" });
+    await refreshHubApps(
+      {
+        area: chrome.storage.local,
+        fetch,
+        contains: (pattern) => chrome.permissions.contains({ origins: [pattern] }),
+        now: () => Date.now(),
+      },
+      { force: false },
+    );
   } catch {
-    // Ignored on purpose: see markHostEmbed.
+    // The cached lists stay in use; the options page reports what is wrong with a hub.
   }
 }
 
@@ -185,16 +254,20 @@ const dispatchHooks: DispatchHooks = {
 };
 
 /**
- * What a hub request needs from the extension, from the settings read for this message. The credential is
+ * What a hub request needs from the extension, from the connection resolved for this message. The credential is
  * attached behind this; no page and no caller of the worker ever sees it. `contains` is Chrome's own check.
  */
-function hubDeps(settings: ExtensionSettings): HubFetchDeps {
+function hubDeps(settings: Pick<HubConnection, "endpoint" | "auth" | "token" | "allowInsecureEndpoint">): HubFetchDeps {
   return {
     endpoint: () => settings.endpoint,
     permissions: {
       contains: (pattern) => chrome.permissions.contains({ origins: [pattern] }),
     },
-    credential: () => ({ auth: settings.auth, token: settings.token }),
+    credential: () => ({
+      auth: settings.auth,
+      token: settings.token,
+      allowInsecure: settings.allowInsecureEndpoint,
+    }),
   };
 }
 
@@ -217,9 +290,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // the user switched it, and the "step aside" state no longer describes the tab. The message shape
   // the bridge sends carries the outcome in `ok`; a failure (`ok: false` — a mount error, or a toggle
   // on a page with no layer) must leave the badge in place, because it still says why nothing is up.
-  // Only a reported success clears it.
+  // A reported success replaces it with the sender's assignment state; it records nothing.
   if (type === "bluepencil:mounted") {
-    if ((message as { ok?: unknown }).ok === true) void clearHostEmbed(sender?.tab?.id);
+    if ((message as { ok?: unknown }).ok === true) void showAssignment(sender?.tab?.id, siteOriginOf(sender));
     return false;
   }
 
@@ -246,11 +319,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const request = (message as { request?: unknown }).request;
     void (async () => {
       try {
-        const settings = await readSettings();
-        // Endpoint, credential and host grant survive a switch to a local store, and an open tab (or
-        // any script on an activated page) can still post relay requests: only the store says no.
+        // Resolved again here, whatever the mount decided: an open tab (or any script on an activated
+        // page) can still post requests after its site was switched off, reassigned or made local.
+        const settings = await readSettings(site);
         if (settings.store !== "http") {
-          sendResponse(refuse("disallowed_target", "the hub store is not selected in the options"));
+          sendResponse(refuse("disallowed_target", "this site is not connected to a hub in the options"));
           return;
         }
         const policy = hubFetchPolicy(settings.endpoint);
@@ -266,7 +339,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // The review page's list of all notes (FR-6.35). Not part of the relay above: it answers one document
-  // of this extension, takes no parameters, and nothing a website or the bridge sends gets past the check.
+  // of this extension, and nothing a website or the bridge sends gets past the check. The only parameter
+  // is a connection id; endpoint and credential come from the stored config.
   if (type === ALL_NOTES_MESSAGE) {
     if (!isReviewPage(sender, { id: chrome.runtime.id, reviewUrl: chrome.runtime.getURL("review.html") })) {
       sendResponse(refuseAllNotes("foreign_sender", "only the extension's review page can list all notes"));
@@ -274,11 +348,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     void (async () => {
       try {
-        const settings = await readSettings();
+        // Only a hub some profile uses: one that is merely stored is never contacted.
+        const { connectionId } = message as { connectionId?: unknown };
+        const hub = referencedConnections(await readConfig()).find(({ id }) => id === connectionId);
         sendResponse(
-          settings.store === "http"
-            ? await listAllNotes(hubFetchPolicy(settings.endpoint), hubDeps(settings))
-            : refuseAllNotes("disallowed_target", "the hub store is not selected in the options"),
+          hub === undefined
+            ? refuseAllNotes("disallowed_target", "no profile uses this hub in the options")
+            : await listAllNotes(hubFetchPolicy(hub.endpoint), hubDeps(hub)),
         );
       } catch (error) {
         sendResponse(refuseAllNotes("network", error instanceof Error ? error.message : "the request failed"));
@@ -309,11 +385,13 @@ chrome.action.onClicked.addListener(async (tab) => {
   if (tab.id === undefined) return;
   await armRelay(tab.id);
   // The click is what grants `activeTab`, so `tab.url` is readable here even though it is not
-  // before. Passing it through means the notes carry their source page.
+  // before. Its origin selects the profile for this mount.
   // The result is the answer: a refused injection resolves to `{ ok: false, error }` instead of
   // rejecting, so there is no promise to catch here. The visible failure path is the page's report
   // and badge (#70), not the gesture.
+  await markUnassigned(tab.id, tab.url ?? "");
   await mountOnTab(tab.id, tab.url ?? "");
+  void refreshAppLists();
 });
 
 /**
@@ -353,19 +431,19 @@ chrome.commands.onCommand.addListener((command) => {
     await armRelay(tab.id);
     // A keyboard command grants `activeTab` for the current tab as well, so the same path applies.
     // The call resolves even when the mount is refused; there is nothing to catch.
+    await markUnassigned(tab.id, tab.url ?? "");
     await mountOnTab(tab.id, tab.url ?? "");
+    void refreshAppLists();
   });
 });
 
 // Declared for the type checker; the object itself is provided by the extension host.
 //
-// `url` is declared because the calls below still read `tab.url` and pass it to
-// `mountOnTab`, where it feeds the `tabUrl` field of the mount configuration. Nothing
-// consumes that field: the page a note belongs to comes from the element's own `route="url"`, which
-// reads the page's `location.href`. So the `tabs` permission is deliberately NOT requested — the
-// active tab's URL is readable under the `activeTab` grant the click itself makes, and the query /
-// `tab.id` never needed a permission at all. Re-adding `tabs` would be an extra permission for data nothing
-// reads; `npm run smoke:webstore` fails if it comes back.
+// `url` is declared because the gesture handlers pass `tab.url` to `mountOnTab`, where its origin
+// selects the profile (and with it the hub) and the handoff checks it against the page. Without it
+// every mount is local. The `tabs` permission is deliberately NOT requested: the active tab's URL is
+// readable under the `activeTab` grant the gesture itself makes, and the query / `tab.id` never needed
+// a permission at all. `npm run smoke:webstore` fails if `tabs` comes back.
 declare const chrome: {
   runtime: {
     /** This extension's own id; an extension page is recognised by it, a foreign sender is not. */
@@ -388,6 +466,14 @@ declare const chrome: {
     setTitle(details: { tabId?: number; title: string }): Promise<void>;
   };
   commands: { onCommand: { addListener(cb: (command: string) => void): void } };
+  storage: {
+    local: StorageArea;
+    // In memory until the browser closes; covered by the `storage` permission.
+    session: {
+      get(keys: string[]): Promise<Record<string, unknown>>;
+      set(entries: Record<string, unknown>): Promise<void>;
+    };
+  };
   tabs: { query(info: { active: boolean; currentWindow: boolean }): Promise<{ id?: number; url?: string }[]> };
   scripting: {
     // Only function injections are used here (toggle, relay gate); the file injections of the mount

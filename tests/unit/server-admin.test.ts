@@ -7,12 +7,14 @@
  * it rides on, and token issuing/revocation being live *and* durable.
  */
 import { afterEach, describe, expect, it } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseServerArgs, startServer, type ServerOptions } from "../../server/index";
 import { adminGate, handleAdmin, verifyOperatorSecret } from "../../server/admin";
-import type { AdminThrottle, HandlerContext } from "../../server/handler";
+import { handleRequest, type AdminThrottle, type HandlerContext } from "../../server/handler";
+import { hubFetchPolicy, validateHubRequest } from "../../extension/src/hub-fetch";
 import {
   createViewerSessions,
   createViewerTickets,
@@ -187,6 +189,37 @@ describe("the admin status names every accepted client credential (#112)", () =>
       headers: { authorization: "Bearer " + String(minted.json.token) },
     });
     expect(viaToken.status).toBe(200);
+  });
+});
+
+describe("the admin status reports OIDC for the connect tab (FR-6.36)", () => {
+  async function statusOf(options: Partial<ServerOptions>): Promise<Record<string, unknown>> {
+    const { port } = await serve({ adminSecret: ADMIN, ...options });
+    const status = await call(port, `${API}/admin/status`, { headers: { "x-bluepencil-admin": ADMIN } });
+    return status.json;
+  }
+
+  it("is false without OIDC and true with it", async () => {
+    expect((await statusOf({})).oidc).toBe(false);
+    // The hub loads the keys at start, so the key set is inlined instead of served.
+    const { publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const keys = [{ ...publicKey.export({ format: "jwk" }), kid: "k1" }];
+    const oidc = {
+      issuer: "https://login.example.test",
+      audience: "bp",
+      jwksUrl: `data:application/json,${encodeURIComponent(JSON.stringify({ keys }))}`,
+    };
+    expect((await statusOf({ oidc })).oidc).toBe(true);
+  });
+
+  it("serves no shared secret and no token key in the page or the responses it fills blocks from", async () => {
+    const { port } = await serve({ adminSecret: ADMIN, authSecret: CLIENT_CREDENTIAL, tokenKey: KEY });
+    for (const path of [`${API}/admin`, `${API}/admin/status`, `${API}/config`]) {
+      const answer = await call(port, path, { headers: { "x-bluepencil-admin": ADMIN } });
+      expect(answer.status, path).toBe(200);
+      expect(answer.body, path).not.toContain(CLIENT_CREDENTIAL);
+      expect(answer.body, path).not.toContain(KEY);
+    }
   });
 });
 
@@ -1017,5 +1050,139 @@ describe("the admin status reports the viewer (FR-6.29)", () => {
     const body = JSON.stringify(statusOf(adminContext({ viewer: viewerOptions() })));
     expect(body).not.toContain(ADMIN);
     expect(body).not.toContain("ticket");
+  });
+});
+
+describe("the hub app list routes (FR-6.40)", () => {
+  const SHOP = { name: "Shop", origins: ["https://shop.example"] };
+  const operator = { "x-bluepencil-admin": ADMIN };
+  const client = { "x-bluepencil-auth": CLIENT_CREDENTIAL };
+
+  const get = (port: number, headers: Record<string, string> = operator) =>
+    call(port, `${API}/admin/apps`, { headers });
+  const put = (port: number, body: unknown, headers: Record<string, string> = operator) =>
+    call(port, `${API}/admin/apps`, { method: "PUT", headers, body });
+  const codeOf = (answer: { json: Record<string, unknown> }) =>
+    (answer.json.error as { code: string; message: string }).code;
+
+  it("stores a replacement and answers it with the next revision", async () => {
+    const { port, dir } = await serve({ adminSecret: ADMIN, authSecret: CLIENT_CREDENTIAL });
+    expect((await get(port)).json).toEqual({ revision: 0, apps: [] });
+
+    const stored = await put(port, { revision: 0, apps: [SHOP] });
+    expect(stored.status).toBe(200);
+    expect(stored.json).toEqual({ revision: 1, apps: [{ id: expect.any(String), ...SHOP }] });
+    expect((await get(port)).json).toEqual(stored.json);
+    expect(JSON.parse(readFileSync(join(dir, "apps.json"), "utf8"))).toEqual(stored.json);
+
+    const seen = await call(port, `${API}/apps`, { headers: client });
+    expect(seen.status).toBe(200);
+    expect(seen.json).toEqual({ ...stored.json, environment: "dev" });
+  });
+
+  it("refuses a stale revision and a bad body without writing", async () => {
+    const { port } = await serve({ adminSecret: ADMIN });
+    await put(port, { revision: 0, apps: [SHOP] });
+
+    const stale = await put(port, { revision: 0, apps: [] });
+    expect(stale.status).toBe(409);
+    expect(codeOf(stale)).toBe("stale_revision");
+
+    const noRevision = await put(port, { apps: [] });
+    expect(noRevision.status).toBe(400);
+    expect(codeOf(noRevision)).toBe("invalid_payload");
+
+    const badOrigin = await put(port, { revision: 1, apps: [{ name: "X", origins: ["nope"] }] });
+    expect(badOrigin.status).toBe(400);
+    expect(codeOf(badOrigin)).toBe("invalid_origin");
+
+    expect((await get(port)).json.revision).toBe(1);
+  });
+
+  it("accepts the list on a read-only hub", async () => {
+    const { port } = await serve({ adminSecret: ADMIN, readOnly: true });
+    expect((await put(port, { revision: 0, apps: [SHOP] })).status).toBe(200);
+  });
+
+  it("reports a corrupt file on both routes, keeps its bytes and names the path only to the operator", async () => {
+    const { port, dir } = await serve({ adminSecret: ADMIN });
+    const file = join(dir, "apps.json");
+    writeFileSync(file, "{ fragment-of-the-file", "utf8");
+
+    const admin = await get(port);
+    const write = await put(port, { revision: 0, apps: [] });
+    const open = await call(port, `${API}/apps`);
+    for (const answer of [admin, write, open]) {
+      expect(answer.status).toBe(500);
+      expect(codeOf(answer)).toBe("registry_unreadable");
+    }
+    expect(admin.body).toContain(file);
+    expect(open.body).not.toContain(dir);
+    expect(open.body).not.toContain("fragment");
+    expect(readFileSync(file, "utf8")).toBe("{ fragment-of-the-file");
+  });
+
+  it("guards GET /apps like the notes and ignores the admin secret there", async () => {
+    const { port } = await serve({ adminSecret: ADMIN, authSecret: CLIENT_CREDENTIAL });
+    expect((await call(port, `${API}/apps`)).status).toBe(401);
+    expect((await call(port, `${API}/apps`, { headers: operator })).status).toBe(401);
+    expect((await call(port, `${API}/apps`, { headers: client })).status).toBe(200);
+  });
+
+  it("is open on a hub without a client credential", async () => {
+    const { port } = await serve({});
+    const answer = await call(port, `${API}/apps`);
+    expect(answer.json).toEqual({ revision: 0, environment: "dev", apps: [] });
+  });
+
+  it("answers 405 to other methods and lets PUT through the preflight", async () => {
+    const { port } = await serve({ adminSecret: ADMIN, cors: "https://ops.example" });
+    expect((await call(port, `${API}/apps`, { method: "POST", body: {} })).status).toBe(405);
+    expect((await call(port, `${API}/admin/apps`, { method: "POST", headers: operator, body: {} })).status).toBe(405);
+    const preflight = await call(port, `${API}/admin/apps`, { method: "OPTIONS" });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-methods")).toBe("GET, PUT, OPTIONS");
+  });
+
+  it("leaves /config unchanged and reads the file back after a restart", async () => {
+    const { port, dir } = await serve({ adminSecret: ADMIN });
+    const before = (await call(port, `${API}/config`)).json;
+    await put(port, { revision: 0, apps: [SHOP] });
+    const after = (await call(port, `${API}/config`)).json;
+    expect(Object.keys(after)).toEqual(Object.keys(before));
+    expect(JSON.stringify(after)).not.toContain("shop.example");
+
+    await started.pop()?.close();
+    const again = await startServer({
+      storePath: join(dir, "notes.json"),
+      port: 0,
+      environment: "dev",
+      quiet: true,
+      adminSecret: ADMIN,
+    });
+    started.push(again);
+    expect((await get(again.port)).json.revision).toBe(1);
+  });
+
+  it("has no list to write without a store path, and serves an empty one", () => {
+    const context: HandlerContext = {
+      store: { notes: [] },
+      base: API,
+      environment: "dev",
+      adminSecret: ADMIN,
+    };
+    expect(handleRequest({ method: "GET", url: `${API}/apps` }, context).status).toBe(200);
+    const write = handleAdmin(
+      { method: "PUT", url: `${API}/admin/apps`, headers: operator, body: '{"revision":0,"apps":[]}' },
+      context,
+    );
+    expect(write?.status).toBe(500);
+    expect(write?.body).toContain("registry_unreadable");
+  });
+
+  it("is not reachable through the extension relay", () => {
+    const base = `http://127.0.0.1:8787${API}`;
+    const result = validateHubRequest({ method: "GET", url: `${base}/apps`, headers: {} }, hubFetchPolicy(base));
+    expect(result).toMatchObject({ ok: false, error: { code: "disallowed_target" } });
   });
 });
