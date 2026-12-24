@@ -64,7 +64,7 @@ export function validateApps(
     if (id !== undefined && (typeof id !== "string" || !known.has(id) || usedIds.has(id))) {
       return refuse(`${at}.id is unknown or repeated; leave it out for a new app`);
     }
-    if (typeof name !== "string" || name.length === 0 || name.length > APP_LIMITS.name) {
+    if (typeof name !== "string" || name.trim() === "" || name.length > APP_LIMITS.name) {
       return refuse(`${at}.name must have 1 to ${APP_LIMITS.name} characters`);
     }
     if (!Array.isArray(origins) || origins.length > APP_LIMITS.origins) {
@@ -74,7 +74,7 @@ export function validateApps(
     for (const [position, value] of origins.entries()) {
       const parsed = parseOriginInput(value);
       // Only the canonical spelling: what is stored is what the operator sent.
-      if (!parsed.ok || parsed.origin === null || parsed.origin !== value) {
+      if (!parsed.ok || parsed.origin === null || parsed.origin !== value || value.includes("*")) {
         return refuse(`${at}.origins[${position}]: ${INVALID_ORIGIN_MESSAGE}`, "invalid_origin");
       }
       if (usedOrigins.has(parsed.origin)) {

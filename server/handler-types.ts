@@ -59,6 +59,8 @@ export const ERROR_CODES = [
   "too_many_attempts",
   "no_signing_key",
   "revocation_unavailable",
+  // The app list was replaced since the caller read it (server/admin.ts, FR-6.40).
+  "stale_revision",
 ] as const;
 
 export type ServerErrorCode = (typeof ERROR_CODES)[number];
@@ -255,6 +257,8 @@ export interface HandlerContext {
   };
   /** Where the device registry is kept (next to the store). */
   devicesPath?: string;
+  /** Where the hub app list is kept (next to the store); set on the hub surface only. */
+  appsPath?: string;
   /** Where the revocation list is read from at startup (`--revoked-tokens`). */
   revocationPath?: string;
   /**

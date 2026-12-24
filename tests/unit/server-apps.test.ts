@@ -110,6 +110,7 @@ describe("validateApps", () => {
     ["too many origins", [app(origins(APP_LIMITS.origins + 1))]],
     ["a long name", [app([], "x".repeat(APP_LIMITS.name + 1))]],
     ["an empty name", [app([], "")]],
+    ["a name of only spaces", [app([], "   ")]],
     ["a non-string name", [app([], 1)]],
     ["no origins list", [app("https://a.example")]],
     ["a non-object entry", ["x"]],
@@ -129,6 +130,8 @@ describe("validateApps", () => {
     [""],
     [null],
     [5],
+    ["https://*.a.example"],
+    ["https://*"],
   ])("refuses the origin %j", (origin) => {
     expect(codeOf([app([origin])])).toBe("invalid_origin");
   });
