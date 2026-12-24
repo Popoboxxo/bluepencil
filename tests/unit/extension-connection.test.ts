@@ -976,17 +976,19 @@ describe("the save path (B.8, AC-B60)", () => {
     };
   }
 
+  function storedConnections(items: Record<string, unknown> | undefined): unknown {
+    return (items?.["bluepencil:config:v2"] as { connections?: unknown } | undefined)?.connections;
+  }
+
   it("refuses a cleartext credential at save time and writes nothing", async () => {
     const page = await bootOptionsPage();
     expect(page.storageReads, "the page must have been wired before the save").toBeGreaterThan(0);
 
-    const store = document.getElementById("store") as HTMLSelectElement;
     const endpoint = document.getElementById("endpoint") as HTMLInputElement;
     const auth = document.getElementById("auth") as HTMLSelectElement;
-    store.value = "http";
     endpoint.value = "http://hub.example/api";
     auth.value = "secret";
-    document.getElementById("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    document.getElementById("connection-form")!.dispatchEvent(new Event("submit", { cancelable: true }));
     await flush();
 
     expect(page.writes, "a refused endpoint must not be persisted").toEqual([]);
@@ -998,21 +1000,21 @@ describe("the save path (B.8, AC-B60)", () => {
     // Positive control: the *same* endpoint with auth "none" is a valid save, so the assertion above
     // is the credential rule and not a form that never saves.
     auth.value = "none";
-    document.getElementById("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    document.getElementById("connection-form")!.dispatchEvent(new Event("submit", { cancelable: true }));
     await flush();
     await flush();
 
     expect(page.requested).toEqual(["http://hub.example/*"]);
     expect(page.writes).toHaveLength(1);
-    expect((page.writes[0]?.["bluepencil:settings"] as { endpoint?: string }).endpoint).toBe(
-      "http://hub.example/api",
-    );
+    expect(storedConnections(page.writes[0])).toEqual([
+      expect.objectContaining({ endpoint: "http://hub.example/api" }),
+    ]);
 
-    // A local store sends no credential, so a cleartext URL left in the hidden hub section must not
-    // block an unrelated save — the refusal is about what actually goes over the wire.
-    store.value = "chromeStorage";
+    // Another block sends no credential, so a cleartext URL left in the connection form must not
+    // block its save — the refusal is about what actually goes over the wire.
+    endpoint.value = "http://hub.example/api";
     auth.value = "secret";
-    document.getElementById("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    document.getElementById("general-form")!.dispatchEvent(new Event("submit", { cancelable: true }));
     await flush();
     await flush();
 
@@ -1023,29 +1025,24 @@ describe("the save path (B.8, AC-B60)", () => {
   it("persists the explicit cleartext opt-in when the checkbox is ticked", async () => {
     const page = await bootOptionsPage();
 
-    const store = document.getElementById("store") as HTMLSelectElement;
     const endpoint = document.getElementById("endpoint") as HTMLInputElement;
     const auth = document.getElementById("auth") as HTMLSelectElement;
     const allowInsecure = document.getElementById("allowInsecureEndpoint") as HTMLInputElement;
     expect(allowInsecure, "the options page must offer the checkbox").not.toBeNull();
     expect(allowInsecure.checked, "the opt-in must start off").toBe(false);
 
-    store.value = "http";
     endpoint.value = "http://hub.example/api";
     auth.value = "secret";
     allowInsecure.checked = true;
-    document.getElementById("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+    document.getElementById("connection-form")!.dispatchEvent(new Event("submit", { cancelable: true }));
     await flush();
     await flush();
 
     expect(page.requested).toEqual(["http://hub.example/*"]);
     expect(page.writes, "the ticked opt-in must be saved, not silently dropped").toHaveLength(1);
-    const stored = page.writes[0]?.["bluepencil:settings"] as {
-      endpoint?: string;
-      allowInsecureEndpoint?: boolean;
-    };
-    expect(stored.endpoint).toBe("http://hub.example/api");
-    expect(stored.allowInsecureEndpoint).toBe(true);
+    expect(storedConnections(page.writes[0])).toEqual([
+      expect.objectContaining({ endpoint: "http://hub.example/api", allowInsecureEndpoint: true }),
+    ]);
     expect(page.statusText()).toContain("Saved.");
   });
 });

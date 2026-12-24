@@ -39,11 +39,11 @@
   h1 { font-size: 1.35rem; margin: 0 0 .25rem; }
   .brand { display: flex; align-items: center; gap: .6rem; }
   p.lede { margin: 0 0 2rem; color: var(--bp-muted); }
-  fieldset { border: 1px solid var(--bp-border); border-radius: 8px; margin: 0 0 1.25rem; padding: 1rem 1.15rem 1.15rem; }
+  fieldset { min-width: 0; border: 1px solid var(--bp-border); border-radius: 8px; margin: 0 0 1.25rem; padding: 1rem 1.15rem 1.15rem; }
   legend { padding: 0 .4rem; font-weight: 600; font-size: .9rem; }
   label { display: block; margin: 0 0 .9rem; }
   label > span { display: block; font-weight: 500; margin-bottom: .2rem; }
-  select, input[type=text], input[type=password] {
+  textarea, select, input[type=text], input[type=password] {
     /* border-box: without it padding and border are added to the 100% and a text field ends up
        wider than its fieldset. */
     box-sizing: border-box;
@@ -70,8 +70,21 @@
     font: inherit; padding: .5rem 1.1rem; border-radius: 6px;
     border: 1px solid #2563eb; background: #2563eb; color: #fff; cursor: pointer;
   }
+  button.quiet { background: ButtonFace; color: ButtonText; border-color: var(--bp-border); }
   button[disabled] { opacity: .6; cursor: default; }
   .actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+  /* Labels, hints and action rows set `display`, which overrides the UA rule for the attribute. */
+  [hidden] { display: none !important; }
+  h3 { font-size: .95rem; margin: 1.1rem 0 .5rem; }
+  ul.entries { list-style: none; margin: .6rem 0; padding: 0; }
+  ul.entries li { border-top: 1px solid var(--bp-border); padding: .6rem 0; overflow-wrap: anywhere; }
+  ul.entries .actions { margin-top: .4rem; }
+  ul.entries select { width: auto; max-width: 100%; }
+  #sites-notice a { color: inherit; }
+  .bar {
+    position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center;
+    padding: .6rem 0; background: Canvas; color: CanvasText;
+  }
   #status { font-size: .9rem; color: var(--bp-muted); }
   #status[data-kind=error] { color: var(--bp-error); }
   #status[data-kind=ok] { color: var(--bp-ok); }
@@ -108,7 +121,7 @@
   .about h2 { font-size: 1rem; margin: 0 0 .55rem; }
   .about dl { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 0; }
   .about dt { color: var(--bp-muted); }
-  .about dd { margin: 0; }
+  .about dd { margin: 0; overflow-wrap: anywhere; }
   .about code { font-size: .85em; overflow-wrap: anywhere; }
 </style>
 </head>
@@ -126,55 +139,22 @@
     <ul>
       <li>The notes you create — the text you type, the element each note is anchored to, and the page
         it was taken on.</li>
-      <li>The settings on this page, and — only if you switch the notes store to a hub — the URL you
-        enter and the credential you paste.</li>
+      <li>The settings on this page: app names, the site addresses you assign or switch off, and — only
+        if you add a connection — each hub URL you enter and the credential you paste for it.</li>
+      <li>Until the browser closes: the addresses of up to 20 sites where you clicked the toolbar
+        button and which have no profile yet, so that you can assign them here.</li>
       <li>Nothing else: no account, no analytics, no ads, and no browsing history.</li>
     </ul>
-    <p>A note is sent only to the hub URL you enter yourself; with the default store nothing leaves
-      your machine. <a href="https://popoboxxo.github.io/bluepencil/privacy/">Privacy policy</a></p>
+    <p>A note is sent only to a hub URL you enter yourself: the hub of the profile that lists the
+      page's site, or, if you choose a profile for pages without one, the hub of that profile for every
+      other page you activate. Without a connection nothing leaves your machine. <a href="https://popoboxxo.github.io/bluepencil/privacy/">Privacy policy</a></p>
   </section>
 
-  <form id="form">
+  <p class="warn" id="sites-notice" hidden><a href="#sites" id="sites-notice-link"></a></p>
+
+  <form id="general-form">
     <fieldset>
-      <legend>Notes</legend>
-
-      <label>
-        <span>Environment</span>
-        <select id="environment">
-          <option value="dev">dev</option>
-          <option value="staging">staging</option>
-          <option value="live">live</option>
-        </select>
-        <span class="hint">The badge the layer shows on each note.</span>
-      </label>
-
-      <label>
-        <span>App name</span>
-        <input type="text" id="appName" placeholder="(the page's own title)">
-      </label>
-
-      <!-- Issue #135: the review round is intent, so it belongs here — not in the hub. The label
-           is free text; the date button only saves typing and never overwrites without a click. -->
-      <label>
-        <span>Session label</span>
-        <input type="text" id="sessionLabel" placeholder="(no session)">
-        <span class="hint">A round name such as <code>relaunch-2026-11</code>. Leave empty to keep
-          notes without a session, as before.</span>
-      </label>
-      <div class="actions">
-        <button type="button" id="session-label-today">Use today's date</button>
-      </div>
-      <label>
-        <span>Group by</span>
-        <select id="sessionStrategy">
-          <option value="given">label only (unchanged)</option>
-          <option value="origin">label + site</option>
-          <option value="route">label + site + path</option>
-          <option value="none">no session grouping</option>
-        </select>
-        <span class="hint">Decides which notes share a session ref. <strong>label only</strong>
-          keeps today's behaviour byte-for-byte.</span>
-      </label>
+      <legend>General</legend>
 
       <label>
         <span>Language</span>
@@ -193,10 +173,15 @@
         </select>
         <span class="hint">Neither is verified — the store has no authentication of its own.</span>
       </label>
-    </fieldset>
 
-    <fieldset>
-      <legend>Layer</legend>
+      <label>
+        <span>Where notes are kept on pages without a hub</span>
+        <select id="store">
+          <option value="chromeStorage">in the extension (per site; review page lists all)</option>
+          <option value="localStorage">in the page (per site)</option>
+          <option value="memory">in this tab only (lost on reload)</option>
+        </select>
+      </label>
 
       <!-- Off by default (#70). A page that already embeds Bluepencil — a <bluepencil-notes> element,
            the attach.js loader, or a hub endpoint — carries the layer on its own, and mounting a
@@ -210,95 +195,217 @@
         Off by default. On a page that carries Bluepencil itself the extension steps aside and shows a
         <em>host</em> badge naming what it found; tick this to load your layer on top of it anyway.
       </span>
+
+      <div class="actions"><button type="submit">Save</button></div>
     </fieldset>
+  </form>
 
-    <fieldset>
-      <legend>Storage</legend>
+  <fieldset>
+    <legend>Connections</legend>
+    <p class="hint">
+      A connection is a hub and its credential. Several profiles can use the same one. The hub's admin
+      page lists these values on its Connect tab, under Browser extension, with a copy button for each.
+    </p>
+    <ul class="entries" id="connection-list"></ul>
+    <p class="hint" id="connection-list-empty">No connection yet. Notes stay in this browser.</p>
 
+    <form id="connection-form">
+      <h3 id="connection-form-title">Add a connection</h3>
+      <p class="warn">
+        A hub is reachable from the network once it binds beyond loopback. It is only as safe
+        as its secret, so start it with <code>--auth-secret</code> — without that flag every caller
+        on the network can read and write your notes.
+      </p>
+      <p class="hint">
+        On a page the overlay shows, creates and changes only the notes of that page's site. It
+        cannot delete notes on a hub, and it does not reach the hub from <code>file://</code> pages.
+      </p>
+      <!-- The hint describes the field instead of labelling it: it sits outside the <label> and is
+           bound with aria-describedby, so the input's accessible name stays "Hub URL". -->
+      <div class="field">
+        <label for="endpoint">
+          <span>Hub URL</span>
+          <input type="text" id="endpoint" aria-describedby="endpoint-hint"
+                 placeholder="http://127.0.0.1:8787/api/v1/bluepencil">
+        </label>
+        <span class="hint" id="endpoint-hint">
+          The full API base, including the base path — and no <code>/notes</code> at the end. The
+          hub appends <code>/notes</code>, <code>/config</code> and the other routes itself.
+        </span>
+      </div>
+      <!-- Explicit opt-in for the cleartext exception (ADR-0.12-S2 / SEC-18). Off by default and
+           labelled as insecure on purpose: a silent downgrade is the exact failure this guard
+           exists to prevent, so the override is a conscious tick, not a hidden escape hatch. -->
+      <label class="row">
+        <input type="checkbox" id="allowInsecureEndpoint">
+        <span>Allow cleartext HTTP to this hub (insecure)</span>
+      </label>
+      <span class="hint" id="allow-insecure-hint">
+        Off by default. With this on, the shared secret or signed token travels unencrypted to this
+        hub's host, and anyone who can see that traffic can read it. Use HTTPS, or an SSH tunnel
+        with a loopback address, instead of turning this on for a network you do not fully trust.
+      </span>
       <label>
-        <span>Where notes are kept</span>
-        <select id="store">
-          <option value="chromeStorage">in the extension (per site; review page lists all)</option>
-          <option value="localStorage">in the page (per site)</option>
-          <option value="memory">in this tab only (lost on reload)</option>
-          <option value="http">on a hub (shared with an agent)</option>
+        <span>Authentication</span>
+        <select id="auth">
+          <option value="none">None — the hub has no credential</option>
+          <option value="secret">Shared secret (--auth-secret)</option>
+          <option value="token">Signed token (--token-key)</option>
         </select>
+        <span class="hint">
+          These are different headers, and picking the wrong one is a 401 that looks like a dead
+          server. <strong>Secret</strong> is one string every client shares; withdrawing it means
+          changing it everywhere at once. <strong>Token</strong> is per device, expires, and can be
+          revoked on its own — the right choice once more than one device is involved.
+        </span>
+      </label>
+      <label>
+        <span id="credential-label">Token</span>
+        <input type="password" id="token" placeholder="(optional)">
+        <span class="hint" id="credential-hint"></span>
+      </label>
+      <p class="warn" id="token-state" hidden></p>
+      <label id="device-field" hidden>
+        <span>Device name</span>
+        <input type="text" id="deviceName" placeholder="work-laptop">
+        <span class="hint">
+          Not sent anywhere — it records which machine the token was minted for, so the hub's
+          revocation list stays readable by a human. Keep the name you passed to
+          <code>bluepencil token</code>.
+        </span>
       </label>
 
-      <div id="hub" hidden>
-        <p class="warn">
-          A hub is reachable from the network once it binds beyond loopback. It is only as safe
-          as its secret, so start it with <code>--auth-secret</code> — without that flag every caller
-          on the network can read and write your notes.
-        </p>
-        <p class="hint">
-          On a page the overlay shows, creates and changes only the notes of that page's site. It
-          cannot delete notes on a hub, and it does not reach the hub from <code>file://</code> pages.
-        </p>
-        <!-- The hint describes the field instead of labelling it: it sits outside the <label> and is
-             bound with aria-describedby, so the input's accessible name stays "Hub URL". -->
-        <div class="field">
-          <label for="endpoint">
-            <span>Hub URL</span>
-            <input type="text" id="endpoint" aria-describedby="endpoint-hint"
-                   placeholder="http://127.0.0.1:8787/api/v1/bluepencil">
-          </label>
-          <span class="hint" id="endpoint-hint">
-            The full API base, including the base path — and no <code>/notes</code> at the end. The
-            hub appends <code>/notes</code>, <code>/config</code> and the other routes itself.
-          </span>
-        </div>
-        <!-- Explicit opt-in for the cleartext exception (ADR-0.12-S2 / SEC-18). Off by default and
-             labelled as insecure on purpose: a silent downgrade is the exact failure this guard
-             exists to prevent, so the override is a conscious tick, not a hidden escape hatch. -->
-        <label class="row">
-          <input type="checkbox" id="allowInsecureEndpoint">
-          <span>Allow cleartext HTTP to this hub (insecure)</span>
-        </label>
-        <span class="hint" id="allow-insecure-hint">
-          Off by default. With this on, the shared secret or signed token travels unencrypted to this
-          hub's host, and anyone who can see that traffic can read it. Use HTTPS, or an SSH tunnel
-          with a loopback address, instead of turning this on for a network you do not fully trust.
-        </span>
-        <label>
-          <span>Authentication</span>
-          <select id="auth">
-            <option value="none">None — the hub has no credential</option>
-            <option value="secret">Shared secret (--auth-secret)</option>
-            <option value="token">Signed token (--token-key)</option>
-          </select>
-          <span class="hint">
-            These are different headers, and picking the wrong one is a 401 that looks like a dead
-            server. <strong>Secret</strong> is one string every client shares; withdrawing it means
-            changing it everywhere at once. <strong>Token</strong> is per device, expires, and can be
-            revoked on its own — the right choice once more than one device is involved.
-          </span>
-        </label>
-        <label>
-          <span id="credential-label">Token</span>
-          <input type="password" id="token" placeholder="(optional)">
-          <span class="hint" id="credential-hint"></span>
-        </label>
-        <p class="warn" id="token-state" hidden></p>
-        <label id="device-field" hidden>
-          <span>Device name</span>
-          <input type="text" id="deviceName" placeholder="work-laptop">
-          <span class="hint">
-            Not sent anywhere — it records which machine the token was minted for, so the hub's
-            revocation list stays readable by a human. Keep the name you passed to
-            <code>bluepencil token</code>.
-          </span>
-        </label>
+      <label>
+        <span>Addresses the hub lists for its apps</span>
+        <select id="hubOrigins">
+          <option value="apply">use them immediately</option>
+          <option value="confirm">ask me first</option>
+        </select>
+        <span class="hint">Your own profiles and switched-off sites win in both cases.</span>
+      </label>
+      <div class="actions">
+        <button type="submit" id="save">Save connection</button>
+        <button type="button" class="quiet" id="test-connection">Test connection</button>
+        <button type="button" class="quiet" id="connection-cancel" hidden>Cancel editing</button>
       </div>
-    </fieldset>
+    </form>
+  </fieldset>
 
-    <div class="actions">
-      <button type="submit" id="save">Save</button>
-      <!-- Only meaningful for the hub store; `showSidecar()` keeps it hidden and disabled otherwise. -->
-      <button type="button" id="test-connection" hidden disabled>Test connection</button>
-      <span id="status" role="status" aria-live="polite"></span>
-    </div>
-  </form>
+  <fieldset>
+    <legend>Profiles</legend>
+    <p class="hint">
+      A profile says which app a site belongs to and where its notes go. Bluepencil picks it by the
+      address of the page, so several apps can be reviewed side by side.
+    </p>
+    <ul class="entries" id="profile-list"></ul>
+    <p class="hint" id="profile-list-empty">No profile yet.</p>
+
+    <form id="profile-form">
+      <h3 id="profile-form-title">Add a profile</h3>
+      <label>
+        <span>App name</span>
+        <input type="text" id="appName" placeholder="(the page's own title)">
+      </label>
+
+      <label>
+        <span>Environment</span>
+        <select id="environment">
+          <option value="dev">dev</option>
+          <option value="staging">staging</option>
+          <option value="live">live</option>
+        </select>
+        <span class="hint">The badge the layer shows on each note.</span>
+      </label>
+
+      <label>
+        <span>Connection</span>
+        <select id="connectionId"></select>
+      </label>
+
+      <div class="field">
+        <label for="origins">
+          <span>Sites</span>
+          <textarea id="origins" rows="3" spellcheck="false" aria-describedby="origins-hint"
+                    placeholder="http://localhost:3000"></textarea>
+        </label>
+        <span class="hint" id="origins-hint">
+          One address per line: scheme, host and port, without a path. Another port is another site.
+        </span>
+      </div>
+
+      <!-- Issue #135: the review round is intent, so it belongs here — not in the hub. The label
+           is free text; the date button only saves typing and never overwrites without a click. -->
+      <label>
+        <span>Session label</span>
+        <input type="text" id="sessionLabel" placeholder="(no session)">
+        <span class="hint">A round name such as <code>relaunch-2026-11</code>. Leave empty to keep
+          notes without a session, as before.</span>
+      </label>
+      <div class="actions">
+        <button type="button" class="quiet" id="session-label-today">Use today's date</button>
+      </div>
+      <label>
+        <span>Group by</span>
+        <select id="sessionStrategy">
+          <option value="given">label only (unchanged)</option>
+          <option value="origin">label + site</option>
+          <option value="route">label + site + path</option>
+          <option value="none">no session grouping</option>
+        </select>
+        <span class="hint">Decides which notes share a session ref. <strong>label only</strong>
+          keeps today's behaviour byte-for-byte.</span>
+      </label>
+
+
+      <div class="actions">
+        <button type="submit">Save profile</button>
+        <button type="button" class="quiet" id="profile-cancel" hidden>Cancel editing</button>
+      </div>
+    </form>
+
+    <form id="catch-all-form">
+      <h3>Pages without a profile</h3>
+      <p class="warn" id="catch-all-migrated" hidden>
+        Your settings from the previous version are now a profile. It still applies to every page you
+        activate, as before. A profile that lists a page's site wins over it.
+      </p>
+      <label>
+        <span>Use this profile for them</span>
+        <select id="catchAllProfileId"></select>
+        <span class="hint">
+          If this profile has a connection, scripts on any page you activate can read and change that
+          site's notes on its hub. Choose none, or switch a site off below, to prevent that.
+        </span>
+      </label>
+      <div class="actions"><button type="submit">Save choice</button></div>
+    </form>
+  </fieldset>
+
+  <fieldset id="sites">
+    <legend>Sites</legend>
+    <h3>Waiting for a profile</h3>
+    <ul class="entries" id="pending-list"></ul>
+    <p class="hint" id="pending-list-empty">
+      None. A site appears here after you click the toolbar button on it, until the browser closes.
+    </p>
+    <h3>Claimed twice</h3>
+    <ul class="entries" id="conflict-list"></ul>
+    <p class="hint" id="conflict-list-empty">None.</p>
+    <h3>Switched off</h3>
+    <p class="hint">
+      Notes on these sites stay in this browser, whatever a profile or a hub says. Assigning a site or
+      switching it off moves no notes; reload the page for it to take effect.
+    </p>
+    <ul class="entries" id="off-list"></ul>
+    <p class="hint" id="off-list-empty">None.</p>
+    <form id="off-form">
+      <label>
+        <span>Switch off a site</span>
+        <input type="text" id="off-site" placeholder="https://intranet.example">
+      </label>
+      <div class="actions"><button type="submit">Switch off</button></div>
+    </form>
+  </fieldset>
 
   <fieldset class="card">
     <legend>Notes</legend>
@@ -331,6 +438,16 @@
       <dd><code id="version-element">…</code></dd>
     </dl>
   </section>
+
+  <!-- One status line for all blocks. It sticks to the lower edge, so an answer is visible next to
+       whichever button was pressed. -->
+  <div class="bar">
+    <span id="status" role="status" aria-live="polite"></span>
+    <span class="actions" id="confirm" hidden>
+      <button type="button" id="confirm-yes"></button>
+      <button type="button" class="quiet" id="confirm-no">Cancel</button>
+    </span>
+  </div>
 
   <script src="./build-info.js"></script>
   <script type="module" src="./options.js"></script>
