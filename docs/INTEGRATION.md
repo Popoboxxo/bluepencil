@@ -121,6 +121,31 @@ Flags: `--store <json>` (required), `--port 8787`, `--host 127.0.0.1`, `--base /
 environment. Federation does not move, mirror or merge that store; it only widens the agent door
 (`/mcp`). A browser client that points at a hub sees that hub's notes and nothing else.
 
+### Connect tab: copy-ready client configuration
+
+With the admin surface on (`--admin-secret`), `{base}/admin` has a **Connect** tab. It builds one
+block per connector from three editable values: the hub address as your clients reach it (prefilled
+from the page), the app name (prefilled from `--app`) and the source of `attach.js`, which the hub
+does not serve. The blocks cover the browser extension (field by field), MCP (terminal command and
+`.mcp.json`), the script tag, `init()`, the CLI, the federation registry and, with `--viewer`, the
+viewer address and bookmarklet text. Replace every `<…>` placeholder.
+
+A signed token you just issued is filled into the extension and MCP blocks while its panel in the
+**Devices** tab is open, and disappears once you dismiss it. The page never knows the shared secret;
+those blocks say `<SHARED_SECRET>`.
+
+Limits to know before pasting:
+
+- A plain script tag cannot authenticate. Against a protected hub use `init()`, the element or the
+  extension.
+- A page on another origin than the hub needs the hub started with `--cors <origin>`.
+- A registry base over plain `http` that is not loopback needs `--allow-insecure` on whatever reads
+  the registry (`bluepencil-federator`, `bluepencil-hub --registry`, `bluepencil instances`). The
+  registry file must be mode `0600`, and its `app` must equal the hub's `--app`.
+- The extension sends a credential over plain `http` to a host other than this machine only when
+  **Allow cleartext HTTP to this hub (insecure)** is ticked in its options.
+- A hub that only accepts OIDC logins cannot be used by the extension.
+
 ### The aggregating hub — what it is, and what it is not
 
 Adding `--registry <file>` turns `/mcp` into an aggregate over the listed instances. It is for an

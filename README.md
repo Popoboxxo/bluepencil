@@ -531,6 +531,14 @@ curl -s http://127.0.0.1:8787/api/v1/bluepencil/config
 The same process without Docker is `bluepencil-hub --store ./dev.json --app my-web-tool
 --environment dev --host 127.0.0.1 --port 8787`. Deeper: [docs/DOCKER.md](docs/DOCKER.md).
 
+Started with `--admin-secret`, the hub's admin page has a **Connect** tab with copy-ready
+configuration for the extension, MCP, the script tag, `init()`, the CLI, a federation registry and
+the viewer. A plain script tag cannot authenticate against a protected hub; a page on another origin
+needs `--cors`; a registry base over plain `http` beyond loopback needs `--allow-insecure`; the
+extension sends a credential over plain `http` beyond this machine only with **Allow cleartext HTTP
+to this hub (insecure)** ticked. Details:
+[docs/INTEGRATION.md](docs/INTEGRATION.md#connect-tab-copy-ready-client-configuration).
+
 ### 4. Hub of hubs
 
 Federation here is one level: leaf hubs stay exactly as in shape 3, and one aggregator makes their

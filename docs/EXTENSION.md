@@ -137,6 +137,11 @@ Switch the store to *on a hub* in the options page and give it a URL. The extens
 element a `data-endpoint`; the element's HTTP adapter sends its requests through the service worker
 (below), which is what makes notes shared across devices and visible to the MCP server.
 
+A hub with the admin surface lists the values for these fields in the **Connect** tab of
+`{base}/admin` ([INTEGRATION.md](INTEGRATION.md#connect-tab-copy-ready-client-configuration)). With a
+credential and a plain `http` URL that does not point at this machine, saving is refused unless
+**Allow cleartext HTTP to this hub (insecure)** is ticked. Prefer HTTPS or a tunnel to `127.0.0.1`.
+
 The worker is the trust boundary for hub traffic, not the bridge. Any page script can post a relay
 request, so the worker enforces all of it. It relays only while the hub store is selected: after a
 switch to a local store the saved URL, credential and host grant remain, but every relay request is

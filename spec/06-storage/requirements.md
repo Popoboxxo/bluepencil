@@ -541,3 +541,18 @@ requires-trace-from: []
 The extension's review page lists all notes: it shows the notes stored in the browser profile and, with the hub store selected, those of the hub, grouped by site, page, session label or status and filtered by site, session label and status; notes without a site or label are a group and a filter value of their own. The list is read-only, renders every value as text and speaks en and de. The page makes no request itself: the service worker answers a message without parameters, only from the extension's own review.html as the browser identifies the sender, with one GET {base}/notes under the rules of the relay (endpoint origin and base, host grant, no redirect, credential in the worker). The relay of FR-6.31 is unchanged
 
 *Acceptance criteria:* With a running hub holding notes of two sites and notes without one, the page lists all of them in the expected groups and every filter narrows the list; the same message from a website, a content script on it, another page of the extension or another extension is answered `foreign_sender` without a request to the hub; no page message reaches it through the bridge; an unreachable hub or a refused credential is named on the page and the local notes stay listed
+
+## FR-6.36 The admin page offers copy-ready connector configuration: a Connect tab builds, from the…
+
+```attr
+prio: P1
+origin: N
+milestone: "M5"
+status: approved
+version: 1
+requires-trace-from: []
+```
+
+The admin page offers copy-ready connector configuration: a Connect tab builds, from the editable hub address, app name and script source, one block each for the extension, MCP, script tag, init(), CLI, federation registry and viewer, every value escaped for its target syntax; a token appears only in the extension and MCP blocks and only while its one-time panel is open, the shared secret never (placeholder <SHARED_SECRET>); the blocks name their limits (a plain script tag cannot authenticate, cross-origin needs --cors, plain http needs --allow-insecure for the registry and the cleartext opt-in in the extension)
+
+*Acceptance criteria:* With a minted token the tab offers every block; script tag, `init()`, CLI and registry blocks contain no token; after the panel is dismissed no block contains it; with placeholders filled each client accepts its block (the registry passes validation)
