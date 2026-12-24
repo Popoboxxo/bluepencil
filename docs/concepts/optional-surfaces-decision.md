@@ -190,10 +190,10 @@ satisfied, so the responsible E5 outcome is continued maintenance rather than fr
   decision record, not a security or code review.
 - **Repo/provenance:** package version 0.20.0 was read from `package.json`. Dispatch context states
   branch `feat/multi-app-profiles` at `54ce4ad` and PR #194 merged to `main` as `f9e130a`; no git
-  command was run, so these hashes/branch were not independently verified. The protected file
-  `.meta-config/project.yaml` was **not** opened or read, and user-owned framework/local files
-  (`.opencode/`, `AGENTS.md`, `opencode.json`, `.gitignore`, `.meta-config/`, `*.bak`,
-  `.claude/hooks/`, `.vitest/`) were not modified, staged, reset, stashed or checked out.
+  command was run, so these hashes/branch were not independently verified. The maintainer's local
+  uncommitted changes and untracked files were **not** read for content, modified, staged,
+  reset, stashed or checked out; the sole repository addition in this PR is this one decision
+  document.
 - **Decision evolution source:** the freeze → all-three-usage → risk note → final
   "Aktiv weiter pflegen" sequence is the 2026-12-24 maintainer input recorded in the dispatch; the
   plan document itself still shows E5 open with the freeze recommendation and was not edited.
