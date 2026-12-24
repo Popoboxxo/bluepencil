@@ -177,6 +177,135 @@ describe("both gestures mount the profile of the tab's own address", () => {
   });
 });
 
+describe("toolbar badge and pending origins (FR-6.38)", () => {
+  const SITE = "https://a.example";
+  const PENDING = "bluepencil:pending-origins";
+  const ASSIGNED = {
+    profiles: [{ id: "a", connectionId: null, source: "local", origins: [{ origin: SITE, state: "on" }] }],
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  type Listener = (message: unknown, sender: unknown, reply: (r: unknown) => void) => boolean;
+  type Click = (tab: { id: number; url: string }) => Promise<void>;
+
+  async function worker(config: Record<string, unknown> = {}, options: { session?: boolean } = {}) {
+    const tab = { id: 7, url: URL_A };
+    const events: string[] = [];
+    const session: Record<string, unknown> = {};
+    const badge = { text: "", title: "" };
+    let click: Click | undefined;
+    let command: ((name: string) => void) | undefined;
+    let listener: Listener | undefined;
+    const stored = { version: 2, connections: [], profiles: [], offOrigins: [], ...config };
+    const sessionArea = {
+      get: async () => ({ ...session }),
+      set: async (entries: Record<string, unknown>) => void Object.assign(session, entries),
+    };
+    vi.resetModules();
+    vi.stubGlobal("self", {});
+    vi.stubGlobal("chrome", {
+      runtime: { id: OWN, onMessage: { addListener: (cb: Listener) => (listener = cb) } },
+      action: {
+        onClicked: { addListener: (cb: Click) => (click = cb) },
+        setBadgeBackgroundColor: async () => undefined,
+        setBadgeText: async ({ text }: { text: string }) => {
+          badge.text = text;
+          events.splice(events.length, 0, `badge:${text}`);
+        },
+        setTitle: async ({ title }: { title: string }) => {
+          badge.title = title;
+        },
+      },
+      commands: { onCommand: { addListener: (cb: typeof command) => (command = cb) } },
+      tabs: { query: async () => [tab] },
+      storage: {
+        local: { get: async () => ({ "bluepencil:config:v2": stored }) },
+        ...(options.session === false ? {} : { session: sessionArea }),
+      },
+      scripting: {
+        executeScript: async (injection: { files?: string[] }) => {
+          events.splice(events.length, 0, ...(injection.files ?? []));
+          return [];
+        },
+      },
+    });
+    await import("../../extension/src/sw");
+    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
+    return {
+      events,
+      session,
+      badge,
+      async send(message: unknown): Promise<void> {
+        listener?.(message, { id: OWN, origin: SITE, url: URL_A, tab }, () => undefined);
+        await settle();
+      },
+      async click(): Promise<void> {
+        await click?.(tab);
+      },
+      async command(): Promise<void> {
+        command?.("toggle-bluepencil");
+        await settle();
+      },
+    };
+  }
+
+  it.each(["click", "command"] as const)("records and badges an unassigned site on a %s", async (gesture) => {
+    const w = await worker();
+    await w[gesture]();
+    expect(w.session[PENDING]).toEqual([SITE]);
+    expect(w.badge.text).toBe("?");
+    expect(w.badge.title).toContain("not assigned, local");
+    expect(w.events).toContain("bootstrap.js");
+  });
+
+  it("records nothing for a matched site", async () => {
+    const w = await worker(ASSIGNED);
+    await w.click();
+    expect(w.session).toEqual({});
+    expect(w.badge.text).toBe("");
+  });
+
+  it.each(["bluepencil:mount", "bluepencil:toggle"])("records nothing on a page's %s (AC9)", async (type) => {
+    const w = await worker();
+    await w.send({ type, enabled: true });
+    expect(w.session).toEqual({});
+  });
+
+  it("sets the assignment state on a successful mount report", async () => {
+    const w = await worker();
+    await w.send({ type: "bluepencil:mounted", ok: true });
+    expect(w.badge.text).toBe("?");
+    expect(w.session).toEqual({});
+  });
+
+  it("keeps the host-embed badge until a success clears it on an assigned site", async () => {
+    const w = await worker(ASSIGNED);
+    await w.send({ type: "bluepencil:host-embed", host: "element" });
+    expect(w.badge.text).toBe("host");
+    await w.send({ type: "bluepencil:mounted", ok: false });
+    expect(w.badge.text).toBe("host");
+    await w.send({ type: "bluepencil:mounted", ok: true });
+    expect(w.badge).toEqual({ text: "", title: "" });
+  });
+
+  it("badges before the mount, so a host-embed report has the last word", async () => {
+    const w = await worker();
+    await w.click();
+    expect(w.events.indexOf("badge:?")).toBeGreaterThan(-1);
+    expect(w.events.indexOf("badge:?")).toBeLessThan(w.events.indexOf("bridge.js"));
+  });
+
+  it("still badges and mounts without storage.session", async () => {
+    const w = await worker({}, { session: false });
+    await w.click();
+    expect(w.events).toContain("bootstrap.js");
+    expect(w.badge.text).toBe("?");
+  });
+});
+
 describe("dispatchTabMessage — one hook on the sender's tab (AC-B22)", () => {
   it("calls exactly one hook with the sender's tab id and URL", async () => {
     const { hooks, recorded } = recorder();

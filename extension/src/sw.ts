@@ -33,6 +33,9 @@
  * 5. **List all notes for the review page (FR-6.35).** A separate message that only this extension's own
  *    `review.html` can use (`all-notes.ts`).
  *
+ * 6. **Mark unassigned sites (FR-6.38).** A badge says that a page is not assigned to a profile; a toolbar
+ *    click or shortcut also records its origin for the options page (`pending.ts`).
+ *
  * The worker holds no state between events. A MV3 service worker is terminated aggressively, so
  * anything that must survive a restart has to live in `chrome.storage`, not in a module variable.
  */
@@ -40,9 +43,10 @@
 import { ALL_NOTES_MESSAGE, isReviewPage, listAllNotes, refuseAllNotes } from "./all-notes";
 import type { WorkerOutcome } from "./bridge-messages";
 import { hubFetchPolicy, refuse, type HubFetchDeps } from "./hub-fetch";
-import { relayForSite, siteOriginOf } from "./hub-site";
+import { originOfUrl, relayForSite, siteOriginOf } from "./hub-site";
 import { mountOnTab, readConfig, readSettings } from "./mount";
 import { RELAY_GATE_KEY } from "./relay-gate";
+import { addPending, badgeFor, PENDING_KEY } from "./pending";
 import type { HubConnection } from "./profiles";
 import { dispatchTabMessage, type DispatchHooks } from "./tab-binding";
 
@@ -71,36 +75,64 @@ self.__bluepencilModule = { mountOnTab };
 const HOST_EMBED_BADGE = "host";
 
 /**
- * Mark a tab whose page embeds Bluepencil on its own (#70).
+ * Put a badge and its sentence on one tab's toolbar icon.
  *
- * A click that mounts nothing must not look like a broken extension: the badge says the extension
- * stepped aside, and the title names the shape that was found and how to run alongside it anyway.
  * A failure here is swallowed — a badge is a courtesy, and a tab that can no longer be addressed must
- * not turn an otherwise-informed step-aside into an error.
+ * not turn an otherwise successful or informed outcome into an error.
  */
-async function markHostEmbed(tabId: number | undefined, host: string): Promise<void> {
-  if (tabId === undefined) return;
+async function showBadge(tabId: number, text: string, title: string): Promise<void> {
   try {
     await chrome.action.setBadgeBackgroundColor({ color: "#6b7280" });
-    await chrome.action.setBadgeText({ tabId, text: HOST_EMBED_BADGE });
-    await chrome.action.setTitle({
-      tabId,
-      title: `Bluepencil — this page already embeds it (${host}); switch on "also load" in the options to run alongside`,
-    });
+    await chrome.action.setBadgeText({ tabId, text });
+    await chrome.action.setTitle({ tabId, title });
   } catch {
     // Ignored on purpose: see above.
   }
 }
 
-/** Take the host-embed badge back off, once the layer is up (#70). */
-async function clearHostEmbed(tabId: number | undefined): Promise<void> {
+/**
+ * Mark a tab whose page embeds Bluepencil on its own (#70).
+ *
+ * A click that mounts nothing must not look like a broken extension: the badge says the extension
+ * stepped aside, and the title names the shape that was found and how to run alongside it anyway.
+ */
+async function markHostEmbed(tabId: number | undefined, host: string): Promise<void> {
   if (tabId === undefined) return;
+  await showBadge(
+    tabId,
+    HOST_EMBED_BADGE,
+    `Bluepencil — this page already embeds it (${host}); switch on "also load" in the options to run alongside`,
+  );
+}
+
+/**
+ * After a successful mount or toggle: the host-embed badge is stale, and the icon shows the site's
+ * assignment state again, which is nothing for an assigned site (FR-6.38).
+ */
+async function showAssignment(tabId: number | undefined, site: string | null): Promise<void> {
+  if (tabId === undefined) return;
+  const badge = badgeFor(await readConfig(), site);
+  // An empty title restores the manifest's own `default_title`.
+  await showBadge(tabId, badge?.text ?? "", badge?.title ?? "");
+}
+
+/**
+ * Badge a site that needs an assignment and record it for the options page.
+ *
+ * Only the two gesture handlers call this: a page can post `request-mount` at will and must not be
+ * able to fill the list. It runs before the mount, so a host-embed report overrides its badge.
+ */
+async function markUnassigned(tabId: number, tabUrl: string): Promise<void> {
+  const site = originOfUrl(tabUrl);
+  const badge = badgeFor(await readConfig(), site);
+  if (site === null || badge === null) return;
+  await showBadge(tabId, badge.text, badge.title);
   try {
-    await chrome.action.setBadgeText({ tabId, text: "" });
-    // An empty title restores the manifest's own `default_title`.
-    await chrome.action.setTitle({ tabId, title: "" });
+    const stored = (await chrome.storage.session.get([PENDING_KEY]))[PENDING_KEY];
+    const list = Array.isArray(stored) ? stored.filter((entry) => typeof entry === "string") : [];
+    await chrome.storage.session.set({ [PENDING_KEY]: addPending(list, site) });
   } catch {
-    // Ignored on purpose: see markHostEmbed.
+    // Without session storage the badge still shows; the mount must not depend on the list.
   }
 }
 
@@ -218,9 +250,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // the user switched it, and the "step aside" state no longer describes the tab. The message shape
   // the bridge sends carries the outcome in `ok`; a failure (`ok: false` — a mount error, or a toggle
   // on a page with no layer) must leave the badge in place, because it still says why nothing is up.
-  // Only a reported success clears it.
+  // A reported success replaces it with the sender's assignment state; it records nothing.
   if (type === "bluepencil:mounted") {
-    if ((message as { ok?: unknown }).ok === true) void clearHostEmbed(sender?.tab?.id);
+    if ((message as { ok?: unknown }).ok === true) void showAssignment(sender?.tab?.id, siteOriginOf(sender));
     return false;
   }
 
@@ -316,6 +348,7 @@ chrome.action.onClicked.addListener(async (tab) => {
   // The result is the answer: a refused injection resolves to `{ ok: false, error }` instead of
   // rejecting, so there is no promise to catch here. The visible failure path is the page's report
   // and badge (#70), not the gesture.
+  await markUnassigned(tab.id, tab.url ?? "");
   await mountOnTab(tab.id, tab.url ?? "");
 });
 
@@ -356,6 +389,7 @@ chrome.commands.onCommand.addListener((command) => {
     await armRelay(tab.id);
     // A keyboard command grants `activeTab` for the current tab as well, so the same path applies.
     // The call resolves even when the mount is refused; there is nothing to catch.
+    await markUnassigned(tab.id, tab.url ?? "");
     await mountOnTab(tab.id, tab.url ?? "");
   });
 });
@@ -389,6 +423,13 @@ declare const chrome: {
     setTitle(details: { tabId?: number; title: string }): Promise<void>;
   };
   commands: { onCommand: { addListener(cb: (command: string) => void): void } };
+  // In memory until the browser closes; covered by the `storage` permission.
+  storage: {
+    session: {
+      get(keys: string[]): Promise<Record<string, unknown>>;
+      set(entries: Record<string, unknown>): Promise<void>;
+    };
+  };
   tabs: { query(info: { active: boolean; currentWindow: boolean }): Promise<{ id?: number; url?: string }[]> };
   scripting: {
     // Only function injections are used here (toggle, relay gate); the file injections of the mount
