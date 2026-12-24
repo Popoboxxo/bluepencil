@@ -59,7 +59,7 @@ Where the spec cannot be built as written, the chosen reading is named here.
 |---|---|---|
 | S0 | Resolved: the spec status is `APPROVED`. | Nothing to do. |
 | S1 | *Terms* defines "local profile" as a profile **without a connection** and says only a local profile can be the catch-all. Migration and AC2 need a catch-all **with** a hub; read literally it would be loaded as `null`. | "Local" means `source: "local"`. |
-| S2 | Resolved (user decision): a connection that no profile references stays dormant. | Only referenced connections are contacted: all-notes list, review page, refresh (Tasks 7, 16). |
+| S2 | Resolved (user decision, 2026-12-24): only the migrated, deselected old hub stays dormant for the app list. | All-notes list and review page contact referenced connections (Task 7). The app-list refresh contacts `appListConnections`: all except `dormant` ones without a referencing profile (Tasks 4, 8, 10, 16). |
 | S3 | The extension block must say on an OIDC-only hub that the extension cannot log in, but `/admin/status` does not report OIDC. | Add `oidc: boolean` to `statusPayload` (Task 2). |
 | S4 | "Smokes keep passing through the catch-all" holds only for seeding. `extension/smoke.mjs` also drives the options form, and after one save v2 exists, so later v1 seeding is ignored. | Smokes are updated in Task 9. |
 | S5 | A maximal valid app list (50 apps, 20 origins of up to 512 characters) exceeds the 64 KiB block limit. | Keep 64 KiB; the Connect tab warns when its block is larger (Task 14). |
@@ -85,23 +85,22 @@ Where the spec cannot be built as written, the chosen reading is named here.
 
 ## Every phase
 
-One phase is one branch from `main` and one PR; a later phase starts after the earlier one is merged.
+All phases are built on one branch (`feat/multi-app-profiles`, which also holds spec and plan) and ship as
+one PR. There is one version bump, to 0.20.0, with one `CHANGELOG.md` section, both in Task 17.
 Each task is red test → code → green → commit.
 
-**Release step** (the last task of each phase):
+**Phase close** (Tasks 3, 9, 11, 14 and 17; no version or `CHANGELOG.md` change except in Task 17):
 
-- [ ] Set the version in `package.json`, `package-lock.json` and `extension/manifest.json`; add a
-      `CHANGELOG.md` section (Added / Changed / Fixed / Verified / Known gaps); update the README status line.
 - [ ] Add the phase's FR rows to `docs/REQUIREMENTS.md`, then `npm run spec` (CI fails if `spec/` drifts).
 - [ ] Run, each expected to exit 0:
       `npm run verify`, `npm run smoke:webstore`, `npm run smoke:ext`, `npm run smoke:ext:review`,
       `npm run smoke:ext:notes`, `npm run smoke:round-trip`, `npm run secret-scan`, `npm run spec:check`.
       `npm run size` (part of `verify`) passes with unchanged budgets.
-- [ ] Commit, then `npm run check-version-bump` → `OK`.
+- [ ] Commit.
 
 ---
 
-# Phase 1: Copy blocks (branch `feat/connect-tab`, version 0.20.0, FR-6.36, AC 12-14)
+# Phase 1: Copy blocks (FR-6.36, AC 12-14)
 
 ### Task 1: Block builder
 
@@ -152,16 +151,16 @@ bpConnect.blocks(input: {
 - [ ] **Step 4:** Same command → PASS. `npm run typecheck` → 0 errors.
 - [ ] **Step 5:** Commit `feat: add connect tab to the hub admin page`.
 
-### Task 3: Docs and release 0.20.0
+### Task 3: Connect tab docs and requirements
 
-**Files:** Modify `README.md`, `docs/EXTENSION.md`, `docs/MCP.md`, `docs/INTEGRATION.md`, `CHANGELOG.md`, `docs/REQUIREMENTS.md`, `spec/`, version files.
+**Files:** Modify `README.md`, `docs/EXTENSION.md`, `docs/MCP.md`, `docs/INTEGRATION.md`, `docs/REQUIREMENTS.md`, `spec/`.
 
 - [ ] Document the Connect tab, including: plain tag cannot authenticate, cross-origin needs `--cors`, registry over plain http needs `--allow-insecure`.
-- [ ] Release step. Commit `chore: release 0.20.0 with the connect tab`.
+- [ ] Phase close. Commit `docs: describe the connect tab`.
 
 ---
 
-# Phase 2: Local profiles (branch `feat/extension-profiles`, version 0.21.0, FR-6.37/6.38, AC 1-3, 8-11, 18)
+# Phase 2: Local profiles (FR-6.37/6.38, AC 1-3, 8-11, 18)
 
 ### Task 4: Config model, migration, resolver
 
@@ -183,7 +182,13 @@ export function switchOff(config: ExtensionConfig, origin: string): ExtensionCon
 export function switchOn(config: ExtensionConfig, origin: string): ExtensionConfig;
 export function deleteConnection(config: ExtensionConfig, id: string): ExtensionConfig | null; // null = referenced
 export function changeEndpoint(config: ExtensionConfig, id: string, endpoint: string): ExtensionConfig | null; // null = duplicate
+export function appListConnections(config: ExtensionConfig): HubConnection[]; // !dormant, or named by a profile
+export function wakeConnection(config: ExtensionConfig, id: string): ExtensionConfig; // dormant: false
+export function wakeReferenced(config: ExtensionConfig): ExtensionConfig; // dormant: false where a profile names it
 ```
+
+`HubConnection.dormant` is `true` only from `migrateSettings`, on the connection of a v1 local store with an
+endpoint. `normalizeConfig` reads anything but literal `true` as `false`.
 
 `settingsFor`: connection → `store: "http"` plus its endpoint and credential; no connection → `store: global.localStore`, `endpoint`/`token` empty, `auth: "none"`. Kind `local` → default profile values. Source `hub` → `appNameOverride ?? appName`.
 
@@ -192,6 +197,7 @@ export function changeEndpoint(config: ExtensionConfig, id: string, endpoint: st
   - `origin: null` with a hub catch-all → `local/unknown`;
   - migration, one case per row of the spec table (S1: hub catch-all survives `normalizeConfig`); `prod` → `live`; same input twice gives deep-equal output (AC10);
   - `normalizeConfig`: invalid origin dropped, unknown state → `pending`, bad `catchAllProfileId` → `null`, unknown `hubOrigins` → `confirm`;
+  - dormant: migration of a local store with endpoint gives `true`, `store: "http"` gives `false`; missing or `"yes"` → `false`; `true` survives `normalizeConfig`; `appListConnections` skips a dormant unreferenced connection, includes a dormant referenced one and a fresh unreferenced one; `wakeConnection` and `wakeReferenced` clear it and leave others unchanged (AC21, AC22);
   - **RF2:** `configFrom` with `CONFIG_KEY: "garbage"` and a v1 hub blob yields no connection;
   - **RF4:** `assignOrigin` with `HTTPS://Shop.Test:443/` then `https://shop.test` yields one entry;
   - `assignOrigin` marks `declined` elsewhere and removes from `offOrigins`; `changeEndpoint` sets hub profiles' `on` to `pending`.
@@ -238,7 +244,7 @@ export function badgeFor(config: ExtensionConfig, origin: string | null): { text
 
 **Interfaces — Produces:** `referencedConnections(config: ExtensionConfig): HubConnection[]` in `profiles.ts` (connections some profile names, each once); message `{ type: "bluepencil:list-all-notes", connectionId: string }`; `NotesListDeps.askHub(connectionId: string): Promise<unknown>`; `listAllNotes(policy, deps)` unchanged.
 
-- [ ] **Step 1: Failing tests:** one message per referenced connection; an unreferenced connection (for example the migrated one of a local store) gets no message, and the worker refuses its id without `fetch`; unknown id refused without `fetch`; an `endpoint` in the message is ignored; sender check unchanged; one failing hub is named by origin + path and the other's notes show (AC11); same note id on two hubs shows twice; "not reachable" follows `global.localStore`; language from `config.global.language`.
+- [ ] **Step 1: Failing tests:** one message per referenced connection; an unreferenced connection (dormant or not) gets no message, and the worker refuses its id without `fetch`; unknown id refused without `fetch`; an `endpoint` in the message is ignored; sender check unchanged; one failing hub is named by origin + path and the other's notes show (AC11); same note id on two hubs shows twice; "not reachable" follows `global.localStore`; language from `config.global.language`.
 - [ ] **Step 2:** `npx vitest run tests/unit/extension-profiles.test.ts tests/unit/extension-all-notes.test.ts tests/unit/extension-notes-list.test.ts` → FAIL.
 - [ ] **Step 3:** Implement; page and worker both use `referencedConnections`. Hub names through `textContent`.
 - [ ] **Step 4:** Same command plus `extension-review.test.ts` → PASS.
@@ -257,26 +263,26 @@ export function grantToRemove(after: ExtensionConfig, removedEndpoint: string): 
 
 Page layout, one form per block: **General** (`language`, `identity`, `store` = local store without `http`, `mountAlongsideHost`); **Connections** (`endpoint`, `auth`, `token`, `deviceName`, `allowInsecureEndpoint`, `hubOrigins`, `test-connection`); **Profiles** (`environment`, `appName`, `sessionLabel`, `sessionStrategy`, `connectionId`, origins, catch-all choice with a one-time explanation, only source-local profiles selectable); **Sites** (pending origins with *Assign to profile* / *Switch off*, conflicts with a choice, switched-off list). Keep the listed element ids.
 
-- [ ] **Step 1: Failing tests:** permission is requested synchronously in the saving click, refusal writes nothing; cleartext rule applies per connection; referenced connection cannot be deleted; `grantToRemove` returns `null` while another connection shares the pattern; first save writes v2 and leaves `bluepencil:settings` untouched (AC10); saving a profile preserves connections and tokens; confirming an origin another profile has `on` shows that profile first; assigned entry leaves the pending list; **RF1:** two page instances, A switches a site off, B (loaded earlier) saves a profile → the site stays off.
+- [ ] **Step 1: Failing tests:** permission is requested synchronously in the saving click, refusal writes nothing; cleartext rule applies per connection; referenced connection cannot be deleted; `grantToRemove` returns `null` while another connection shares the pattern; first save writes v2 and leaves `bluepencil:settings` untouched (AC10); saving a profile preserves connections and tokens; confirming an origin another profile has `on` shows that profile first; assigned entry leaves the pending list; saving a dormant connection's form (unchanged too), or a profile that references it, stores `dormant: false`, while saving General or *Test connection* keeps `true` (AC22); **RF1:** two page instances, A switches a site off, B (loaded earlier) saves a profile → the site stays off.
 - [ ] **Step 2:** `npx vitest run tests/unit/extension-options-page.test.ts tests/unit/extension-connection.test.ts` → FAIL.
-- [ ] **Step 3:** Implement: every save goes through `updateConfig` and changes only the edited object; rebuild lists with `textContent`. `updateConfig` must not put an `await` before `ports.request`. Extend the `options.html` disclosure (assigned site addresses, several hubs, catch-all).
+- [ ] **Step 3:** Implement: every save goes through `updateConfig` and changes only the edited object, apart from waking: `updateConfig` applies `wakeReferenced` to the changed config, and the connection form's save applies `wakeConnection`. Rebuild lists with `textContent`. `updateConfig` must not put an `await` before `ports.request`. Extend the `options.html` disclosure (assigned site addresses, several hubs, catch-all).
 - [ ] **Step 4:** Same command → PASS; `npm run typecheck:ext` → 0 errors.
 - [ ] **Step 5:** Commit `feat: manage connections and profiles on the options page`.
 
-### Task 9: Smokes, extension block, docs, release 0.21.0
+### Task 9: Smokes, extension block, docs
 
-**Files:** Modify `extension/smoke.mjs`, `smoke-review.mjs`, `smoke-all-notes.mjs`, `tests/e2e/round-trip.e2e.mjs`, `server/connect-blocks.ts`, `scripts/webstore-compliance.mjs` (add `profiles.ts`, `pending.ts` to the no-network source list), `docs/EXTENSION.md`, `docs/PRIVACY.md`, `docs/WEBSTORE.md`, `README.md`, release files.
+**Files:** Modify `extension/smoke.mjs`, `smoke-review.mjs`, `smoke-all-notes.mjs`, `tests/e2e/round-trip.e2e.mjs`, `server/connect-blocks.ts`, `scripts/webstore-compliance.mjs` (add `profiles.ts`, `pending.ts` to the no-network source list), `docs/EXTENSION.md`, `docs/PRIVACY.md`, `docs/WEBSTORE.md`, `README.md`, `docs/REQUIREMENTS.md`, `spec/`.
 
 - [ ] In every smoke helper that seeds `bluepencil:settings`, also remove `bluepencil:config:v2` first (S4).
 - [ ] Rewrite the options-form checks of `smoke.mjs` for the new blocks; extend the contrast checks to the new controls; add one two-tab, two-hub check (AC1) and one badge check (AC9).
 - [ ] Update the Extension block fields and their test (S7): connection fields and profile fields separately.
 - [ ] Docs: assigned addresses, several hubs, catch-all. `docs/WEBSTORE.md`: pending origins are session-only, no list of visited pages is built.
-- [ ] Release step. `extension/manifest.json` permissions unchanged (`git diff` shows the version only).
-- [ ] Commit `feat: release 0.21.0 with multi-app profiles`.
+- [ ] Phase close. `git diff main -- extension/manifest.json` is empty.
+- [ ] Commit `test: cover multi-app profiles in smokes and docs`.
 
 ---
 
-# Phase 3: Paste connection (branch `feat/paste-connection`, version 0.22.0, FR-6.39, AC 15)
+# Phase 3: Paste connection (FR-6.39, AC 15)
 
 ### Task 10: Parse and apply a block
 
@@ -298,15 +304,18 @@ export function previewOrigins(config: ExtensionConfig, block: ConnectionBlock):
 export function applyConnectionBlock(config: ExtensionConfig, block: ConnectionBlock, choice: { ticked: string[]; token?: string; replaceCredential: boolean }): ExtensionConfig;
 ```
 
-- [ ] **Step 1: Failing tests:** refused as a whole for over 64 KiB, `bluepencilConnection !== 1`, unusable endpoint, any invalid field or origin; `allowInsecureEndpoint`, `hubOrigins` and unknown keys land in `ignored`; `<SHARED_SECRET>` / `<TOKEN>` → `token: ""`, `needsCredential` (S6); new connection has `hubOrigins: "apply"`, `allowInsecureEndpoint: false`; existing endpoint keeps endpoint and mode, replaces the credential only with `replaceCredential`; ticked → `on`, others `declined`; taken origins not ticked; catch-all and `offOrigins` unchanged; applying twice adds nothing.
+`applyConnectionBlock` stores `dormant: false` on the new connection and on an existing one with the same
+endpoint (`wakeConnection`), also without `replaceCredential`.
+
+- [ ] **Step 1: Failing tests:** a new connection with `apps: []` has `dormant: false` and is in `appListConnections` (AC21); pasting the endpoint of a dormant connection wakes it (AC22); `dormant` in a block lands in `ignored`; refused as a whole for over 64 KiB, `bluepencilConnection !== 1`, unusable endpoint, any invalid field or origin; `allowInsecureEndpoint`, `hubOrigins` and unknown keys land in `ignored`; `<SHARED_SECRET>` / `<TOKEN>` → `token: ""`, `needsCredential` (S6); new connection has `hubOrigins: "apply"`, `allowInsecureEndpoint: false`; existing endpoint keeps endpoint and mode, replaces the credential only with `replaceCredential`; ticked → `on`, others `declined`; taken origins not ticked; catch-all and `offOrigins` unchanged; applying twice adds nothing.
 - [ ] **Step 2:** `npx vitest run tests/unit/extension-connection-block.test.ts` → FAIL.
 - [ ] **Step 3:** Implement. Hub profile id `hub:<connectionId>:<appId>`.
 - [ ] **Step 4:** Same command → PASS.
 - [ ] **Step 5:** Commit `feat: parse and apply pasted connection blocks`.
 
-### Task 11: Paste UI, admin block, release 0.22.0
+### Task 11: Paste UI, admin block
 
-**Files:** Modify `extension/src/options.ts`, `extension/options.html`, `server/connect-blocks.ts`, `server/admin-html.ts`, `server/admin-i18n.ts`, `scripts/webstore-compliance.mjs`, `extension/smoke.mjs`, docs, release files; tests from Tasks 1 and 8.
+**Files:** Modify `extension/src/options.ts`, `extension/options.html`, `server/connect-blocks.ts`, `server/admin-html.ts`, `server/admin-i18n.ts`, `scripts/webstore-compliance.mjs`, `extension/smoke.mjs`, docs, `docs/REQUIREMENTS.md`, `spec/`; tests from Tasks 1 and 8.
 
 **Interfaces — Produces:** `bpConnect.blocks(...).connection: string` (spec JSON, `apps: []`, token only while the one-time panel is open).
 
@@ -314,11 +323,11 @@ export function applyConnectionBlock(config: ExtensionConfig, block: ConnectionB
 - [ ] **Step 2:** `npx vitest run tests/unit/extension-options-page.test.ts tests/unit/server-connect-blocks.test.ts` → FAIL.
 - [ ] **Step 3:** Implement with a `textarea`; no `navigator.clipboard` read; no page message can import. Add `connection-block.ts` to the compliance source list.
 - [ ] **Step 4:** Same command → PASS; one paste round added to `smoke.mjs`.
-- [ ] **Step 5:** Release step. Commit `feat: release 0.22.0 with paste connection`.
+- [ ] **Step 5:** Phase close. Commit `feat: paste a connection block on the options page`.
 
 ---
 
-# Phase 4: Hub app list (branch `feat/hub-app-list`, version 0.23.0, FR-6.40, AC 16, 17)
+# Phase 4: Hub app list (FR-6.40, AC 16, 17)
 
 ### Task 12: `apps.json`
 
@@ -355,9 +364,9 @@ export function writeApps(path: string, list: AppList): void; // writeAtomic
 - [ ] **Step 4:** Same command → PASS; `npm run smoke:auth` → exit 0.
 - [ ] **Step 5:** Commit `feat: serve the hub app list`.
 
-### Task 14: Apps tab, blocks use apps, release 0.23.0
+### Task 14: Apps tab, blocks use apps
 
-**Files:** Modify `server/admin-html.ts`, `admin-i18n.ts`, `connect-blocks.ts`, `docs/DOCKER.md` (`apps.json` in the data directory and backups), `docs/EXTENSION.md`, release files; tests from Tasks 1, 2.
+**Files:** Modify `server/admin-html.ts`, `admin-i18n.ts`, `connect-blocks.ts`, `docs/DOCKER.md` (`apps.json` in the data directory and backups), `docs/EXTENSION.md`, `docs/REQUIREMENTS.md`, `spec/`; tests from Tasks 1, 2.
 
 **Interfaces — Produces:** `bpConnect.blocks` input gains `apps: HubApp[]`; the Connect tab gets an app selector (free text stays).
 
@@ -365,11 +374,11 @@ export function writeApps(path: string, list: AppList): void; // writeAtomic
 - [ ] **Step 2:** `npx vitest run tests/unit/server-admin-page.test.ts tests/unit/server-connect-blocks.test.ts` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Same command → PASS.
-- [ ] **Step 5:** Release step. Commit `feat: release 0.23.0 with the hub app list`.
+- [ ] **Step 5:** Phase close. Commit `feat: manage hub apps on the admin page`.
 
 ---
 
-# Phase 5: Hub list in the extension (branch `feat/extension-hub-apps`, version 0.24.0, FR-6.41, AC 4-7, 19, 20)
+# Phase 5: Hub list in the extension (FR-6.41, AC 4-7, 19-22)
 
 ### Task 15: Merge rules
 
@@ -388,7 +397,7 @@ export function mergeHubApps(config: ExtensionConfig, caches: Readonly<Record<st
 export function effectiveConfig(entries: Record<string, unknown>): ExtensionConfig; // mergeHubApps(configFrom(entries), ...)
 ```
 
-- [ ] **Step 1: Failing tests:** one per row of the spec's merge table, in `apply` and `confirm`; switching to `apply` turns `pending` on and keeps `declined` (S8); cache for another endpoint or unknown connection ignored; merging twice equals once; input config not mutated; local profiles untouched; local beats hub (AC4); two hubs → conflict (`confirm`: pending); `offOrigins` survives removal and re-adding (AC5); a list with duplicate origins or over limits → `null`.
+- [ ] **Step 1: Failing tests:** one per row of the spec's merge table, in `apply` and `confirm`; switching to `apply` turns `pending` on and keeps `declined` (S8); cache for another endpoint or unknown connection ignored; merging twice equals once; input config not mutated; local profiles untouched; local beats hub (AC4); two hubs → conflict (`confirm`: pending); `offOrigins` survives removal and re-adding (AC5); a list with duplicate origins or over limits → `null`; a cache for a connection that no stored profile references creates its hub profiles, and `referencedConnections` of the result includes it (AC21); an empty list leaves it unreferenced and in `appListConnections`.
 - [ ] **Step 2:** `npx vitest run tests/unit/extension-profiles.test.ts tests/unit/extension-hub-apps.test.ts` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Same command → PASS.
@@ -398,7 +407,7 @@ export function effectiveConfig(entries: Record<string, unknown>): ExtensionConf
 
 **Files:** Modify `extension/src/hub-apps.ts`, `sw.ts`, `mount.ts`, `all-notes.ts`, `notes-list.ts`, `options.ts`; tests `extension-hub-apps`, `extension-worker-dispatch`, `extension-mount-execution`.
 
-**Interfaces — Consumes:** `referencedConnections` (Task 7). **Produces:**
+**Interfaces — Consumes:** `appListConnections` (Task 4), `referencedConnections` (Task 7). **Produces:**
 
 ```ts
 export const HUB_APPS_INTERVAL_MS = 5 * 60_000;
@@ -408,15 +417,15 @@ export function refreshConnection(connection: HubConnection, deps: {
 }, options: { force: boolean }): Promise<RefreshOutcome>;
 ```
 
-- [ ] **Step 1: Failing tests:** `attemptedAt` stored before `fetch`; failure keeps `list`; 404 → `no_list`; redirect, timeout, invalid body → `failed`, nothing changes (AC7); no grant or `insecureEndpointRefusal` → no `fetch`; request carries the credential header and no page address; click and command refresh every referenced connection after the mount started, an unreferenced one gets no `fetch` and no cache key (also from the options page), and a never-answering hub does not delay the mount (AC19); `request-mount` causes no request; second click within 5 minutes none (AC20); `force` ignores the limit; **RF5:** two concurrent calls → one `fetch`; after a list moves an origin, the running page's request is refused, never sent to the other hub (AC20).
+- [ ] **Step 1: Failing tests:** `attemptedAt` stored before `fetch`; failure keeps `list`; 404 → `no_list`; redirect, timeout, invalid body → `failed`, nothing changes (AC7); no grant or `insecureEndpointRefusal` → no `fetch`; request carries the credential header and no page address; click and command refresh every connection of `appListConnections` after the mount started; a fresh pasted or typed connection with no referencing profile and an empty list is fetched, also from the options page, and gets no all-notes request (AC21); a migrated dormant hub gets no `fetch` and no cache key from click, command, page open or **Refresh**, also after a General save, and is fetched once woken (AC22); the worker accepts `list-all-notes` for a connection referenced only through the cache; a never-answering hub does not delay the mount (AC19); `request-mount` causes no request; second click within 5 minutes none (AC20); `force` ignores the limit; **RF5:** two concurrent calls → one `fetch`; after a list moves an origin, the running page's request is refused, never sent to the other hub (AC20).
 - [ ] **Step 2:** `npx vitest run tests/unit/extension-` → new cases FAIL.
-- [ ] **Step 3:** Implement with an in-flight set per connection id, `redirect: "manual"`, `credentials: "omit"`, `authHeadersFor`, and a timeout and size limit as in `connection.ts`. Callers (worker and options page) iterate `referencedConnections`. Do not add `/apps` to `hub-fetch.ts`. Worker writes cache keys only, never `CONFIG_KEY`. All readers switch to `effectiveConfig`.
+- [ ] **Step 3:** Implement with an in-flight set per connection id, `redirect: "manual"`, `credentials: "omit"`, `authHeadersFor`, and a timeout and size limit as in `connection.ts`. Callers (worker and options page) iterate `appListConnections`; the all-notes list and review page keep `referencedConnections`, now on `effectiveConfig`, also for the worker's id check. Do not add `/apps` to `hub-fetch.ts`. Worker writes cache keys only, never `CONFIG_KEY`. All readers switch to `effectiveConfig`.
 - [ ] **Step 4:** Same command → PASS; `npm run smoke:webstore` → exit 0.
 - [ ] **Step 5:** Commit `feat: refresh hub app lists on toolbar click`.
 
-### Task 17: Confirm, override, release 0.24.0
+### Task 17: Confirm, override, release 0.20.0
 
-**Files:** Modify `extension/src/options.ts`, `options.html`, `scripts/webstore-compliance.mjs` if it reports the new file, `extension/smoke.mjs`, `docs/EXTENSION.md`, `PRIVACY.md`, `WEBSTORE.md`, release files; test `extension-options-page.test.ts`.
+**Files:** Modify `extension/src/options.ts`, `options.html`, `scripts/webstore-compliance.mjs` if it reports the new file, `extension/smoke.mjs`, `docs/EXTENSION.md`, `PRIVACY.md`, `WEBSTORE.md`, `docs/REQUIREMENTS.md`, `spec/`, `README.md`, `CHANGELOG.md`, `package.json`, `package-lock.json`, `extension/manifest.json`; test `extension-options-page.test.ts`.
 
 **Interfaces — Consumes:** Tasks 15, 16. Saving a decision writes the merged hub profile (with `appNameOverride` / `declined` / `on`) into the config through `updateConfig`.
 
@@ -424,4 +433,5 @@ export function refreshConnection(connection: HubConnection, deps: {
 - [ ] **Step 2:** `npx vitest run tests/unit/extension-options-page.test.ts` → FAIL.
 - [ ] **Step 3:** Implement. Disclosure and privacy docs: hub request on click, hub-supplied addresses apply without confirmation by default.
 - [ ] **Step 4:** Same command → PASS; one refresh round in `smoke.mjs`.
-- [ ] **Step 5:** Release step. Commit `feat: release 0.24.0 with hub-managed addresses`.
+- [ ] **Step 5:** Release, the only version bump of the branch: set 0.20.0 in `package.json`, `package-lock.json` and `extension/manifest.json` (permissions unchanged); add one `CHANGELOG.md` section `## [0.20.0]` (Added / Changed / Fixed / Verified / Known gaps) covering all five phases; update the README status line.
+- [ ] **Step 6:** Phase close. Commit `feat: confirm and override hub-managed addresses`, then `npm run check-version-bump` → `OK`.

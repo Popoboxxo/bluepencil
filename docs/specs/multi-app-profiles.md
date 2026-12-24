@@ -4,7 +4,7 @@
 > Items marked **(proposal)** have not been confirmed by the user.
 > Items marked **(settled in review)** are gaps the reviewer closed against the code on 2026-12-23. The
 > user has not confirmed them either.
-> Items marked **(user decision)** were decided by the user (D1, D2, D5, D6, D7). Items marked
+> Items marked **(user decision)** were decided by the user (D1, D2, D5, D6, D7, D8). Items marked
 > **(settled in revision)** are consequences filled in while applying those decisions, not confirmed.
 > Trace anchor: `spec-id: SPEC-multi-app-profiles`
 > Builds on: [extension-relay-origin-binding.md](extension-relay-origin-binding.md) (stays in force)
@@ -62,6 +62,10 @@ the extension.
   **(settled in revision)** Only a local profile can be the catch-all, because a refresh can remove hub
   profiles. The user can choose another or none. A new installation has none, and pasting a connection
   does not set one.
+- **Dormant connection** **(user decision)**: the old hub that the migration kept although it was
+  deselected (v1 had a hub endpoint and a local store). It carries `dormant: true` and is not asked for its
+  app list while no profile references it. No other connection is ever dormant: one the user adds (pasted or
+  typed) is asked for its app list even before any profile references it.
 
 ### Stored shape (extension)
 
@@ -90,6 +94,7 @@ interface HubConnection {
   tokenExpiresAt: string;
   deviceName: string;
   allowInsecureEndpoint: boolean;
+  dormant: boolean;                        // true only when set by the migration
 }
 interface Profile {
   id: string;
@@ -111,7 +116,12 @@ Rules **(settled in review)**:
   either writer go to a separate cache (see *Refresh from the hub*).
 - A read is normalised field by field like `normalizeSettings` does today. An invalid origin entry is
   dropped; an unknown `state` becomes `pending`. A `catchAllProfileId` that names no local profile is
-  read as `null`; an unknown `hubOrigins` value as `confirm`.
+  read as `null`; an unknown `hubOrigins` value as `confirm`. `dormant` is read as `true` only if it is
+  literally `true`, otherwise `false`.
+- **Waking** **(user decision)**: the options page stores `dormant: false` on a connection when a config it
+  saves has a profile that references it, or when the user saves that connection's form or saves a pasted
+  block for its endpoint (changed or not, with or without replacing the credential). Nothing sets it back.
+  *Test connection*, a hub answer and a pasted field cannot change it.
 - There is at most one connection per endpoint, compared as origin plus path without trailing slash.
 - A connection that a profile references cannot be deleted. If a stored `connectionId` matches no
   connection, the profile resolves to `local/unknown`, never to another connection and not to the
@@ -201,12 +211,13 @@ Details **(settled in review)**:
 hub a note came from. A failing hub is reported by name and does not hide the others. The sender check
 stays unchanged.
 
-**(user decision)** A connection that no profile references stays dormant. It is not contacted for the
-all-notes list, the review page or a refresh.
+**(user decision)** A connection that no profile references is not contacted for the all-notes list or
+the review page. The app list has its own rule (see *Refresh from the hub*).
 
 Details **(settled in review)**: `review.html` sends one `bluepencil:list-all-notes` message per
 referenced connection, with the connection id as its only parameter. The worker looks the id up in the
-stored config and refuses an unknown or unreferenced one; an endpoint is never taken from the message. One message per hub keeps the
+stored config merged with the hub cache **(settled in revision)**, because a newly added hub may be
+referenced only by profiles from its app list, and refuses an unknown or unreferenced one; an endpoint is never taken from the message. One message per hub keeps the
 8 MiB response limit per hub and below Chrome's message limit. A hub is named by its endpoint (origin and
 base path). Notes are not merged across hubs; the same id on two hubs is shown twice. The "not reachable"
 hint for `localStorage` and `memory` follows `global.localStore`.
@@ -248,13 +259,14 @@ Details **(settled in review)**:
 
 ### Extension: refresh from the hub
 
-`{base}/apps` is fetched per connection that a profile references **(user decision)** when the options
-page opens, on **Refresh**, and on a toolbar click or shortcut **(user decision, D7)**. No timer or polling, no new permission. The hub can never
+`{base}/apps` is fetched per connection, referenced or not, except a dormant one that no profile
+references **(user decision, D8)**, when the options page opens, on **Refresh**, and on a toolbar click or
+shortcut **(user decision, D7)**. A skipped connection gets no request and no cache key. No timer or polling, no new permission. The hub can never
 change an endpoint or a credential. A `404` (older hub) is shown as "this hub has no app list".
 
 Refresh on click **(settled in revision)**:
 
-- The worker starts it for every connection that a profile references **(user decision)** after it has
+- The worker starts it for every such connection **(user decision)** after it has
   started the mount, and the mount never waits for it. Only a click or shortcut starts it, never a page message such as `request-mount`.
 - At most one attempt per connection every 5 minutes. The attempt time is stored before the request, so
   failures are throttled too and a restarted worker keeps the limit. The options page ignores the limit.
@@ -292,7 +304,8 @@ Merge rules **(settled in review)**, per connection:
 | origin or app missing from a valid list | the entry or profile is removed; `offOrigins` stays |
 | any error, timeout, redirect or invalid list | nothing changes, the last good copy stays in use |
 
-Local profiles are never changed by a refresh. The request uses the rules of *Test connection*: no
+The rules apply to every connection with a cached list, referenced or not; hub profiles created this way
+make their connection referenced. Local profiles are never changed by a refresh. The request uses the rules of *Test connection*: no
 redirects, a timeout, `insecureEndpointRefusal`, and only with an existing host grant. The answer is
 validated against the limits of the app list before it is merged.
 
@@ -381,7 +394,7 @@ through the clipboard. Users are reviewers and hub operators. Data: notes, token
 |---|---|---|
 | Any activated unassigned page uses the catch-all credential (accepted, **user decision**) | only after a click; origin binding and route allowlist; badge; switch the site off, or set no catch-all | that site's scripts can read and write the notes of that site on the catch-all hub |
 | Whoever administers a hub routes origins to it, such as `https://bank.example` (default **apply immediately**) | local profiles and `offOrigins` win; **confirm first** per connection; still needs a click on the page; endpoint and credential never come from the hub | review notes of a sensitive page reach that hub without the reviewer being asked |
-| Refresh on click tells every hub that a profile references when the extension is used | the request carries no page address; only on click or shortcut; at most every 5 minutes per hub | a hub operator sees times of use, also for pages of other apps |
+| Refresh on click tells every saved hub, except a dormant unreferenced one, when the extension is used | the request carries no page address; only on click or shortcut; at most every 5 minutes per hub | a hub operator sees times of use, also for pages of other apps |
 | A hub claims an origin that already belongs to another hub's app | conflict, local until the user decides (in confirm mode it stays `pending`) | the other app's pages stay local until decided |
 | Profile A's page reaches hub B | deps come from the resolved connection only; `hub-fetch.ts` refuses other bases | cross-app leak of notes |
 | A forged connection block is pasted | preview of endpoint and origins, explicit save, permission prompt, cleartext rule; an existing endpoint is never changed | notes go to an attacker's hub |
@@ -414,7 +427,7 @@ background, so two of them cannot race. Once v2 exists, v1 is ignored.
 | (stored v1 settings) | always one local-source profile without origins, set as the catch-all (**user decision**) |
 | `language`, `identity`, `mountAlongsideHost` | `global` |
 | `store` other than `http` | `global.localStore`; the catch-all has no connection |
-| `store` other than `http`, but an `endpoint` is stored | additionally one connection that no profile references, so URL and credential are not lost; it stays dormant (**user decision**) |
+| `store` other than `http`, but an `endpoint` is stored | additionally one connection that no profile references, so URL and credential are not lost; it is stored with `dormant: true` (**user decision**), every other connection with `false` |
 | `store: "http"` with `endpoint` | one connection (endpoint, auth, token, expiry, device name, insecure opt-in, `hubOrigins: "apply"`) used by the catch-all; `global.localStore` is `chromeStorage` |
 | `store: "http"` without `endpoint` | as a local store with `chromeStorage` |
 | `appName`, `environment`, `sessionLabel`, `sessionStrategy` | the catch-all |
@@ -471,6 +484,13 @@ background, so two of them cannot race. Once v2 exists, v1 is ignored.
 20. Given several clicks within 5 minutes, then each hub gets at most one request; a page message causes
     none. A new address applies after the page is reloaded and activated again, and until then no request
     of a running page goes to another hub.
+21. Given a freshly pasted or typed connection that no profile references and whose app list was empty, when
+    the options page opens or the icon is clicked (outside the 5-minute limit), then its app list is
+    fetched again, and it gets no all-notes request.
+22. Given v1 settings with a hub endpoint and a local store, when the options page opens, on Refresh and on
+    a click, then that hub gets no request and has no cache key, before and after the first save of other
+    settings. Once a profile references it, or the user saves or pastes that connection, it is fetched, and
+    it stays awake.
 
 ### Proposed requirement ids
 
@@ -483,21 +503,21 @@ background, so two of them cannot race. Once v2 exists, v1 is ignored.
 | FR-6.38 | Credential only through a matched or catch-all profile, never for switched-off or conflicting sites | 2, 3, 5, 18 |
 | FR-6.39 | Import of a connection block on the options page | 15 |
 | FR-6.40 | Hub-maintained app list | 16, 17 |
-| FR-6.41 | Hub list in the extension: apply or confirm, local override | 5-7, 19, 20 |
+| FR-6.41 | Hub list in the extension: apply or confirm, local override | 5-7, 19-22 |
 
 ## Phases
 
-Each phase ships on its own, in this order. Tests go to `tests/unit/`; docs (README, extension and admin
+The phases are built in this order and ship together in one branch and one pull request, as version 0.20.0. Tests go to `tests/unit/`; docs (README, extension and admin
 pages, privacy text) change with the phase that changes behaviour. The resolver supports both sources from
 phase 2 on, so phases 3 and 5 only add data.
 
 | Phase | Delivers | Files | Criteria |
 |---|---|---|---|
 | 1. Copy blocks | Connect tab; usable with today's extension field by field | `server/admin-html.ts`, `server/admin-i18n.ts`, new `server/connect-blocks.ts` | 12-14 |
-| 2. Local profiles | several apps at once, catch-all, migration, badge and assignment, review across hubs | `extension/src/` `settings.ts`, new `profiles.ts`, `options.ts`, `mount.ts`, `mount-plan.ts`, `handoff.ts`, `sw.ts`, `all-notes.ts`, `notes-list.ts`, `notes-list-i18n.ts`, `review.ts`; `extension/options.html`, `extension/manifest.json` (version) | 1-3, 8-11, 18 |
+| 2. Local profiles | several apps at once, catch-all, migration, badge and assignment, review across hubs | `extension/src/` `settings.ts`, new `profiles.ts`, `options.ts`, `mount.ts`, `mount-plan.ts`, `handoff.ts`, `sw.ts`, `all-notes.ts`, `notes-list.ts`, `notes-list-i18n.ts`, `review.ts`; `extension/options.html` | 1-3, 8-11, 18 |
 | 3. Paste connection | one paste instead of field by field | `server/connect-blocks.ts`, `server/admin-html.ts`, `extension/src/options.ts`, new `extension/src/connection-block.ts`, `extension/options.html` | 15 |
 | 4. Hub app list | admin maintains apps and origins; `GET /apps`; blocks use them | new `server/apps.ts`, `server/admin.ts`, `server/handler.ts`, `server/handler-types.ts`, `server/hub.ts`, `server/admin-html.ts`, `server/admin-i18n.ts` | 16, 17 |
-| 5. Hub list in extension | refresh (also on click), both modes, local override | `extension/src/profiles.ts`, `options.ts`, `sw.ts`, `mount.ts`, `all-notes.ts`, new `hub-apps.ts`; `extension/options.html` | 4-7, 19, 20 |
+| 5. Hub list in extension | refresh (also on click), both modes, local override | `extension/src/profiles.ts`, `options.ts`, `sw.ts`, `mount.ts`, `all-notes.ts`, new `hub-apps.ts`; `extension/options.html` | 4-7, 19-22 |
 
 In phase 2, what seeds `bluepencil:settings` with a hub (`extension/smoke.mjs`, `smoke-all-notes.mjs`,
 `smoke-review.mjs`, `tests/e2e/round-trip.e2e.mjs`) should keep passing through the catch-all; the
@@ -515,6 +535,7 @@ confirmation.
 | D5 | One token sees all apps and notes of its hub, for now. |
 | D6 | Both modes for hub-supplied addresses; default is apply immediately. |
 | D7 | A click on the extension icon also refreshes the hub app list. |
+| D8 | 2026-12-24: only the migrated, deselected old hub stays dormant for the app list; hubs the user adds are asked even without a profile. |
 
 Settled in review, following the recommendation: D3, origins removed on the hub are dropped without asking
 (it only narrows access). D4, the extension block may carry the token, in the one-time panel only (the
