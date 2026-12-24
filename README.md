@@ -14,7 +14,7 @@ shared by UI, CLI, hub and MCP.
 
 | Section | What you find |
 |---|---|
-| [Status](#status) | What `0.19.3` contains — and what it honestly does not |
+| [Status](#status) | What `0.20.0` contains — and what it honestly does not |
 | [Which way do I need?](#which-way-do-i-need) | **Start here:** one row per usage mode × what it requires |
 | [Why the name](#why-the-name) | Where the metaphor comes from |
 | [Quick start](#quick-start) | Build, artifact table, one `init()` call, the runtime handle |
@@ -36,7 +36,10 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.19.3`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+**`0.20.0`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.20.0 lets the extension review several apps on several hubs at once: the page address picks the profile,
+a hub can list the addresses of its apps, and its admin page builds copy-ready configuration for every
+client. Read [Upgrading to 0.20](docs/EXTENSION.md#upgrading-to-020) if your hub runs over plain `http`.
 0.19.3 puts the project icon on the extension's own pages and on the pages the hub serves, and keeps
 the text fields of the options page inside their frame.
 0.19.2 stops the hub from re-tagging stored notes: a store file holding notes of another environment is
@@ -143,7 +146,7 @@ What is in the tree:
   `app` — a missing `federates` is a start error, not a warning.
 - **Distribution.** The package is named `@popoboxxo/bluepencil` and is not on the npm registry
   yet — install from the tag
-  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.3`; the `prepare` script builds
+  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.20.0`; the `prepare` script builds
   `dist/` during install; tags up to v0.17.x carry the old name `bluepencil`, which the
   `@popoboxxo/bluepencil@` prefix overrides) or use the release artifacts: loader, layer, package tarball, the MV3 browser
   extension, one `SHA256SUMS` over all of them, and the hub image on
@@ -501,7 +504,7 @@ process: `/notes` for the page, `/mcp` for the agent, `/config` to describe it w
 ```yaml
 services:
   hub:
-    image: ghcr.io/popoboxxo/bluepencil:0.19.3
+    image: ghcr.io/popoboxxo/bluepencil:0.20.0
     ports: ["127.0.0.1:8787:8787"]
     volumes: ["bluepencil-notes:/data"]
     environment:
@@ -532,8 +535,8 @@ The same process without Docker is `bluepencil-hub --store ./dev.json --app my-w
 --environment dev --host 127.0.0.1 --port 8787`. Deeper: [docs/DOCKER.md](docs/DOCKER.md).
 
 Started with `--admin-secret`, the hub's admin page has a **Connect** tab with copy-ready
-configuration for the extension, MCP, the script tag, `init()`, the CLI, a federation registry and
-the viewer. A plain script tag cannot authenticate against a protected hub; a page on another origin
+configuration for the extension (one block for **Paste connection** on its options page), MCP, the
+script tag, `init()`, the CLI, a federation registry and the viewer. A plain script tag cannot authenticate against a protected hub; a page on another origin
 needs `--cors`; a registry base over plain `http` beyond loopback needs `--allow-insecure`; the
 extension sends a credential over plain `http` beyond this machine only with **Allow cleartext HTTP
 to this hub (insecure)** ticked. Details:
@@ -601,7 +604,7 @@ docker run -i --rm --network bluepencil-federation \
   --env-file .env \
   --no-healthcheck \
   -v "$PWD/instances.json:/etc/bluepencil/instances.json:ro" \
-  ghcr.io/popoboxxo/bluepencil:0.19.3 bluepencil-federator \
+  ghcr.io/popoboxxo/bluepencil:0.20.0 bluepencil-federator \
   --registry /etc/bluepencil/instances.json --read-only --allow-insecure
 ```
 
@@ -969,6 +972,9 @@ Several apps can be reviewed at once: the **address of the page** picks the prof
 | Profiles | App name, Environment (`dev`, `staging`, `live`), Session label, Connection, assigned addresses | what a page of these origins (scheme, host, port) is called and where its notes go |
 | Sites | waiting, claimed twice, switched off | decisions about single addresses |
 
+A hub can also list the addresses of its apps; the extension fetches that list and uses new addresses at
+once, or after you confirm them
+([docs/EXTENSION.md](docs/EXTENSION.md#addresses-that-come-from-the-hub)).
 One profile can be the **catch-all** for activated pages that no profile lists. A switched-off or
 doubly claimed site never uses a hub. An unassigned page gets a `?` badge and is offered on the options
 page. The page describes what you selected as you select it — including, for a signed token, whether it
@@ -1128,7 +1134,7 @@ tagged commit, builds the assets and publishes them — no manual upload steps.
   job publishes the digest-checked release tarball with trusted publishing
   ([docs/RELEASING.md](docs/RELEASING.md#the-npm-registry)).
 
-Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.19.3`. The full procedure, failure modes
+Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.20.0`. The full procedure, failure modes
 and the store workflow are in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Documentation

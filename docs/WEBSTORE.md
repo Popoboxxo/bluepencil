@@ -252,7 +252,8 @@ chrome.storage.local holds two things, both inside the user's own browser profil
 
 1. the extension's settings — interface language, which notes store to use, the user's profiles (app
    names, environment badges, the site addresses assigned or switched off) and, only if the user adds a
-   connection, the hub URLs and credentials the user entered;
+   connection, the hub URLs and credentials the user entered and the list of apps and site addresses
+   each of those hubs supplies;
 2. the review notes the user creates, in the default store mode, so that notes taken on a page are
    still there on the next visit. They are stored separately per site (origin) and shared across that
    site's tabs; the extension's own review page lists all of them. If the user has configured a hub,
@@ -317,7 +318,7 @@ The justification field is not required for a "No" answer. If a reviewer asks, t
 All logic ships inside the package. The extension's own build inlines the review layer into the
 bootstrap file injected into the page's world; no code is fetched or evaluated at runtime. The only
 network call in the package belongs to the optional hub adapter, which the user configures themselves,
-and it exchanges note data — never code.
+and it exchanges note data and the hub's list of app addresses — never code.
 ```
 
 ### **In-product disclosure** (not a dashboard field)
@@ -335,14 +336,17 @@ Everything stays in this browser profile unless you point Bluepencil at a hub UR
 - The notes you create — the text you type, the element each note is anchored to, and the page it was
   taken on.
 - The settings on this page: app names, the site addresses you assign or switch off, and — only if
-  you add a connection — each hub URL you enter and the credential you paste for it.
+  you add a connection — each hub URL you enter or paste and the credential for it.
 - Until the browser closes: the addresses of up to 20 sites where you clicked the toolbar button and
   which have no profile yet, so that you can assign them here.
 - Nothing else: no account, no analytics, no ads, and no browsing history.
 
-A note is sent only to a hub URL you enter yourself: the hub of the profile that lists the page's
+A note is sent only to a hub URL you enter or paste yourself: the hub of the profile that lists the page's
 site, or, if you choose a profile for pages without one, the hub of that profile for every other page
-you activate. Without a connection nothing leaves your machine.
+you activate. A hub can list addresses for its apps; they are used without asking you unless you choose
+“ask me first” for its connection. Opening this page, clicking the toolbar button or pressing the shortcut
+asks your hubs for that list, without naming the page you are on. Without a connection nothing leaves your
+machine.
 Privacy policy: https://popoboxxo.github.io/bluepencil/privacy/
 ```
 
@@ -394,6 +398,8 @@ WHAT IT STORES
   stay in your browser profile, and each credential is only ever sent to its own URL.
 • Several apps on several hubs can be reviewed side by side; the page address picks the profile. One
   optional catch-all profile covers pages without one.
+• A hub you added can supply the addresses of its apps. The extension asks for them when you open its
+  options or activate it on a page. They are used directly, or only after you confirm them.
 
 WHAT IT DOES NOT DO
 • No account, no sign-up, no analytics, no telemetry.

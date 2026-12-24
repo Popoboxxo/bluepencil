@@ -586,3 +586,48 @@ requires-trace-from: []
 A credential is used only through a matched or catch-all profile: the worker resolves the profile from the sending page's origin on every request; a switched-off site, a site claimed twice and a page without a profile and catch-all hub receive no hub address and cause no credentialed request. The relay's origin binding and route allowlist stay in force and the manifest permissions are unchanged
 
 *Acceptance criteria:* A request aimed at another hub than the page's is refused; a switched-off or conflicting site stays local even with a catch-all; without a profile the reply is `disallowed_target` and no request is made; a page can neither read nor write the stored config or the list of pending sites
+
+## FR-6.39 A connection block can be pasted on the options page: the admin page's Connect tab offer…
+
+```attr
+prio: P1
+origin: N
+milestone: "M5"
+status: approved
+version: 1
+requires-trace-from: []
+```
+
+A connection block can be pasted on the options page: the admin page's Connect tab offers one JSON block with hub address, environment and credential, and the extension's options page reads it from a text field. A preview names address, environment, every site and every ignored field and masks the token; only Save stores anything, asks for the host permission in the same click and applies the cleartext rule. A block cannot opt in to cleartext or change the endpoint of a stored connection, and it replaces a stored credential only when the user ticks that. No page message can import a block and the clipboard is never read
+
+*Acceptance criteria:* A block copied from the Connect tab is accepted; before Save the stored config is unchanged; an invalid block is refused as a whole without repeating its content; a site another profile uses cannot be ticked; a placeholder credential is asked for; the field is empty after Save and Cancel
+
+## FR-6.40 The hub keeps an app list: apps.json next to the store names which origins belong to whi…
+
+```attr
+prio: P1
+origin: N
+milestone: "M5"
+status: approved
+version: 1
+requires-trace-from: []
+```
+
+The hub keeps an app list: apps.json next to the store names which origins belong to which app (at most 50 apps with 20 origins each, one origin in one app). The admin page's Apps tab edits it through GET and PUT {base}/admin/apps, guarded by a revision; authenticated clients read it at GET {base}/apps. It is not part of /config, not served on the viewer and not relayed to pages. The Connect tab puts the list into the connection block and offers its app names for the other blocks
+
+*Acceptance criteria:* An admin save answers the stored list with a higher revision; a stale revision is `409` and keeps the typed text; a corrupt file is reported and not overwritten; without a credential `GET {base}/apps` answers like the notes routes; a connection block with the list is accepted by the extension, and one over 64 KiB is announced on the Connect tab; names are rendered as text
+
+## FR-6.41 The extension uses the app list of its hubs: it fetches GET {base}/apps for every connec…
+
+```attr
+prio: P1
+origin: N
+milestone: "M5"
+status: approved
+version: 1
+requires-trace-from: []
+```
+
+The extension uses the app list of its hubs: it fetches GET {base}/apps for every connection (not for the unused hub of a migrated installation) when the options page opens, on Refresh, and on a toolbar click or shortcut, then at most every five minutes per hub and without delaying the mount. New addresses are used at once, or per connection only after confirmation; that setting is changed on the options page only. A local name, a declined address, local profiles and switched-off sites win over the hub. A failed or invalid answer changes nothing; no page message causes a request. Deleting a connection deletes the profiles made from its list
+
+*Acceptance criteria:* With `confirm` a new address is not used until confirmed, with `apply` it is; a removed address no longer resolves to the hub; a switched-off site stays local after a refresh, a paste and re-adding; a hub that does not answer neither delays the mount nor changes the list; several clicks within five minutes cause one request per hub; an address claimed by two hubs stays local until the user picks one

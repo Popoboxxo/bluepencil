@@ -12,7 +12,7 @@ npm run build:ext     # writes extension/dist/
 Then load it: `chrome://extensions` → enable *Developer mode* → *Load unpacked* → pick
 `extension/dist`.
 
-`npm run smoke:ext` verifies the build: 133 checks — static artefact checks, the host-embed detection
+`npm run smoke:ext` verifies the build: 218 checks — static artefact checks, the host-embed detection
 pinned against fake documents without a browser, and a real Chrome run. The browser run mounts the
 layer against a host page with `script-src 'self'`, asserts it actually mounted, and drives a second
 page that already carries `<bluepencil-notes>` to prove the extension steps aside there. The options
@@ -156,10 +156,57 @@ Save a connection with the hub URL, then a profile that uses it and lists the si
 the element a `data-endpoint`; the element's HTTP adapter sends its requests through the service worker
 (below), which is what makes notes shared across devices and visible to the MCP server.
 
-A hub with the admin surface lists the values for these fields in the **Connect** tab of
-`{base}/admin` ([INTEGRATION.md](INTEGRATION.md#connect-tab-copy-ready-client-configuration)). With a
+The short way is **Paste connection**: copy the connection block from the **Connect** tab of the hub's
+`{base}/admin` ([INTEGRATION.md](INTEGRATION.md#connect-tab-copy-ready-client-configuration)) and paste
+it into the field on the options page.
+
+- The preview shows the hub address, the environment, every site the block lists and the fields it
+  ignores; a token is masked. Nothing is stored before you press **Save pasted connection**. Then the
+  field is emptied.
+- A block without a credential holds a placeholder such as `<SHARED_SECRET>`; the page asks for the value.
+- For a hub that is already saved, the stored credential is replaced only if you tick that box. Address and
+  cleartext setting of a saved connection never change.
+- Sites in the block become profiles of that hub. A site another profile uses cannot be ticked. If the
+  block lists no apps, the page offers a new profile with this hub already chosen. The hub operator
+  maintains that list on the **Apps** tab of the admin page. A pasted block is a copy of it at that
+  moment; later changes come with the hub's app list (next section).
+- The extension never reads the clipboard, and no web page can hand it a block.
+
+An unticked site is only **declined** for that one app. It is not a permanent block: if the hub moves it
+to another app and the connection applies new hub addresses immediately, it comes back as `on` there.
+Only a **switched-off** site stays off whatever the hub or a later paste says.
+
+### Addresses that come from the hub
+
+A hub can list which addresses belong to which app. The extension fetches that list (`GET {base}/apps`)
+when the options page opens, when you press **Refresh app lists** there, and on a toolbar click or the
+shortcut, then at most once every five minutes per hub. There is no timer. The mount does not wait for the
+answer, and the request does not name the page you are on. A web page cannot trigger it.
+
+- **Each app becomes a profile** of that connection. You can give it a local name and a session label;
+  name, environment and addresses otherwise follow the hub. A hub can never change its own address, its
+  credential, your own profiles or a switched-off site.
+- **New addresses are used without asking you** by default. Choose **ask me first** on the connection to
+  have them wait under *Sites* until you press **Confirm** or **Decline**. Only the options page can change
+  this setting. An address that the hub removes is dropped. Listed again later it counts as new, provided
+  the options page saw the list without it.
+- **An address that two hubs list** stays local until you pick one. Your own profile always wins.
+- **A change counts from the next start:** reload the page and activate the extension again. Until then,
+  requests of a page whose address moved to another hub are refused, never sent to the other hub.
+- If a hub does not answer or sends an invalid list, the last list stays in use. The list of connections
+  says why; an older hub shows *This hub has no app list.*
+- The hub of a 0.19 installation that you had switched back to local storage is not asked until a profile
+  uses it or you save it.
+
+**Deleting a connection** also deletes the profiles its app list made, the stored list and the host
+permission, after a question. Notes on the hub stay there. It is refused while a profile of your own uses
+the connection.
+
+The Connect tab also lists the same values field by field. With a
 credential and a plain `http` URL that does not point at this machine, saving is refused unless
 **Allow cleartext HTTP to this hub (insecure)** is ticked. Prefer HTTPS or a tunnel to `127.0.0.1`.
+Since 0.20.0 the same rule applies to every request, so a hub stored before without that tick stops
+syncing ([Upgrading to 0.20](#upgrading-to-020)).
 
 The worker is the trust boundary for hub traffic, not the bridge. Any page script can post a relay
 request, so the worker enforces all of it. It resolves the profile of the sending page on every
@@ -338,7 +385,7 @@ the isolated-world bridge performs that call on its behalf. Storage is partition
 `window.location` and never from a field the page supplies. The channel is reachable by any page
 script, so the bridge accepts exactly that one derived key — for reads, writes and removes alike.
 `bluepencil:config:v2` (connections, credentials and profiles), `bluepencil:settings` (the settings of
-0.19 and older), `bluepencil:pending-origins`, the legacy shared blob
+0.19 and older), `bluepencil:hub-apps:*` (the app lists of the hubs), `bluepencil:pending-origins`, the legacy shared blob
 `bluepencil:default:v1`, `bluepencil:ui:*` and the assign sidecar `bluepencil:assign:<origin>` are
 all refused as `foreign_key` before any storage call happens. A page cannot select another origin's
 store by spoofing a key, and an opaque origin (`file:`, a sandboxed frame) has no bucket at all
@@ -429,6 +476,20 @@ is a confidentiality regression if you downgrade.
   to memory and the tab reports it. Use the local adapter when notes on `file://` pages must survive a
   reload; since 0.18 the extension does not reach a hub from there (serve the page over `http://localhost`
   if it should).
+
+## Upgrading to 0.20
+
+- **Your settings keep working.** They become one connection and a catch-all profile that applies to every
+  page you activate, as before. The old settings are left in place.
+- **A hub over plain `http` can stop syncing.** The worker now refuses to send a credential in cleartext to a
+  host other than this machine unless the connection allows it. Notes of such a hub are neither loaded nor
+  sent until you open the options page, edit the connection and tick **Allow cleartext HTTP to this hub
+  (insecure)**, or save an HTTPS address. A hub on `localhost` or `127.0.0.1` and one without a credential
+  are not affected.
+- **A hub address with a query (`?`) or fragment (`#`) is no longer used.** Save it without them.
+- **Clicking the toolbar button now contacts your hubs** for their app lists, and addresses a hub lists are
+  used without asking unless you choose otherwise ([above](#addresses-that-come-from-the-hub)).
+- **`file://` pages** do not use the hub of the catch-all profile; the relay already refused them.
 
 ## Upgrading to 0.18 in hub mode
 

@@ -30,7 +30,7 @@ data from us.
 
 **Your settings.** Interface language, which storage mode you chose, your profiles (app names,
 environment badges and the site addresses you assign or switch off), and — only if you add a connection —
-each hub URL and the credential you entered for it.
+each hub URL and the credential you entered or pasted for it.
 
 **Your credential, only if you supply one.** The shared secret or signed token you paste for a
 connection is kept in the browser's extension storage on your machine.
@@ -38,6 +38,9 @@ connection is kept in the browser's extension storage on your machine.
 **Addresses waiting for a profile.** When you click the toolbar button on a site that has no profile,
 its address (scheme, host and port, at most 20) is kept until the browser closes, only so that you can
 assign it. No list of visited pages is built.
+
+**App lists of your hubs.** If a hub you added lists its apps, their names and site addresses are stored
+with your settings, until you delete that connection.
 
 Bluepencil does **not** collect your browsing history, the pages you visit, your clicks or keystrokes,
 your location, health or financial information, or any form data. It has no access to any page you have
@@ -61,7 +64,15 @@ If you add a connection (the "hub mode" below), the notes you create on a site a
 connection's URL** — a server you host and control, or one you were given access to. You can add several
 hubs: each site uses the hub of the profile that lists its address. You may choose one catch-all profile
 for every activated page that no profile lists; if it has a connection, those pages use that hub. That
-transmission happens only to URLs you typed, and the note content is the only thing sent. The developer operates no server and
+transmission happens only to URLs you typed or pasted and saved, and carries only the notes and the
+credential you entered for that hub.
+
+A hub can also list which site addresses belong to its apps. By default these addresses are used without
+asking you: notes on such a page then go to that hub. Choose "ask me first" on a connection to confirm each
+new address. Your own profiles and the sites you switched off always win. Bluepencil asks your hubs for this
+list when you open the options page or press Refresh there, and when you click the toolbar button or press
+the shortcut, then at most every five minutes. The request contains the hub's credential but not the address
+of the page you are on; the hub's operator can see when it was made. The developer operates no server and
 receives nothing. No data is sold, transferred or disclosed to advertisers, data brokers or any other
 third party.
 
@@ -101,6 +112,7 @@ long as you keep them there. Notes on a hub are deleted on the hub, not from the
 - Choose the "in this tab only" storage mode: notes are discarded when the tab is reloaded.
 - Choose "leave the notes anonymous": no author name is stored.
 - Add no connection: nothing is transmitted anywhere.
+- Choose "ask me first" on a connection: an address a hub lists is not used until you confirm it.
 - Switch a site off on the options page: its notes stay in your browser, whatever a profile says.
 - Uninstall: the extension's storage is removed with it.
 

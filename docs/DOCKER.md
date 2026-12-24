@@ -161,6 +161,10 @@ clients; the page labels it accordingly. It also records which devices were revo
 that at every start: keep it with the store, and if it is damaged a hub with a token key does not start.
 Deleting it forgets those revocations, unless `--revoked-tokens` holds them too.
 
+The **Apps** tab keeps `apps.json` in the same directory (`/data/apps.json`): which page origins belong
+to which app. Include it in your backups of the `/data` volume. A lost file reads as an empty list,
+because a missing file is the normal start; a damaged file is reported and never overwritten.
+
 **What the surface can and cannot see.** It records note writes, the credentials issued from this
 page and the last acceptance time per credential kind: `presence: { "token": …, "secret": … }` in
 `GET {base}/admin/status`, each an ISO-8601 timestamp or `null`. The stamp is set by the shared

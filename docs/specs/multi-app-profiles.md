@@ -123,7 +123,10 @@ Rules **(settled in review)**:
   block for its endpoint (changed or not, with or without replacing the credential). Nothing sets it back.
   *Test connection*, a hub answer and a pasted field cannot change it.
 - There is at most one connection per endpoint, compared as origin plus path without trailing slash.
-- A connection that a profile references cannot be deleted. If a stored `connectionId` matches no
+- A connection that a local profile references cannot be deleted. **(gap fill, Task 17)** Its hub profiles do
+  not block it: they come back with every refresh and the user cannot delete them, so a hub that ever
+  listed an app could never be deleted. After a confirmation that names them, deleting removes the
+  connection, its hub profiles, its cache key and its host grant. `offOrigins` stays. If a stored `connectionId` matches no
   connection, the profile resolves to `local/unknown`, never to another connection and not to the
   catch-all.
 - Changing a connection's endpoint sets the `on` origins of its hub profiles back to `pending` until a
@@ -293,6 +296,13 @@ claimed by two hubs is a conflict that the user decides.
 
 Origins removed on the hub are dropped without asking. Their pages are then unassigned, so they use the
 catch-all if one is set.
+
+**(gap fill, Task 17)** An origin that the hub removes and lists again is new, so in confirm mode it is
+`pending` again. The worker does not write the config, so the stored `on` would survive a gap without an
+options save. The options page therefore stores the merged config whenever a cached list no longer names a
+stored hub origin or profile: on opening (before it fetches) and after each refresh. This also forgets local
+names and declined entries of what was removed. Remaining gap: if the hub removes and re-adds the origin
+while the options page is not opened in between, the state is kept.
 
 Merge rules **(settled in review)**, per connection:
 

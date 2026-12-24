@@ -1,3 +1,73 @@
+## [0.20.0] - 2026-12-24
+
+### Added
+
+- **Several apps can be reviewed at once with the extension.** The options page holds connections (a hub
+  and its credential, stored once) and profiles (app name, environment, session, connection, sites). The
+  address of the page picks the profile, so two tabs can write to two hubs. One catch-all profile can cover
+  pages without one, and single sites can be switched off
+  ([docs/EXTENSION.md](docs/EXTENSION.md#connections-profiles-and-sites)).
+- **A badge marks a page without a profile** (`?`) and one that two profiles claim. The options page offers
+  these sites for assignment. The list of waiting sites is kept only until the browser closes.
+- **The review page lists the notes of every hub a profile uses** and names a hub that does not answer.
+- **The hub's admin page has a Connect tab** with copy-ready configuration for the extension, MCP, the script
+  tag, `init()`, the CLI, a federation registry and the viewer
+  ([docs/INTEGRATION.md](docs/INTEGRATION.md#connect-tab-copy-ready-client-configuration)).
+- **Paste connection** on the options page reads the extension block of that tab. A preview shows its
+  contents; nothing is stored before you save.
+- **The hub keeps an app list.** The admin page's Apps tab edits which addresses belong to which app
+  (`apps.json` next to the store, `GET`/`PUT {base}/admin/apps`). Clients read it at `GET {base}/apps` with
+  the credential rule of the notes; it is not on the viewer, not in `/config` and not relayed to pages.
+- **The extension uses that list.** It is fetched when the options page opens, on *Refresh app lists* and on a
+  toolbar click or shortcut (at most every five minutes per hub). New addresses are used at once or, per
+  connection, after you confirm them. A local name, a declined address, your own profiles and switched-off
+  sites win over the hub ([docs/EXTENSION.md](docs/EXTENSION.md#addresses-that-come-from-the-hub)).
+
+### Changed
+
+- **A stored hub over plain `http` can stop syncing.** The extension's worker now refuses to send a
+  credential in cleartext to a host other than this machine unless **Allow cleartext HTTP to this hub
+  (insecure)** is ticked. Until now only saving and testing checked that, so a hub stored earlier without the
+  tick kept working. Its notes are neither loaded nor sent until you tick it or save an HTTPS address.
+  Loopback hubs and hubs without a credential are not affected.
+- **A click on the toolbar button contacts your hubs** for their app lists. The request does not name the page.
+- The settings of 0.19 and older are read as one connection and one catch-all profile and left in place. A hub
+  you had switched back to local storage is kept but not contacted.
+- A hub address with a query or fragment is no longer used for requests.
+- With a hub, a page without a web origin (`file://`) is mounted with the local store; the relay already
+  refused its requests.
+- Deleting a connection gives its host permission back and deletes the profiles its app list made. It is
+  refused while a profile of your own uses the connection.
+
+### Fixed
+
+- **The size limit for hub answers applies while reading.** An answer without `content-length` was loaded
+  completely before the limit was checked.
+- A host permission granted for a connection that then could not be stored is given back.
+
+### Verified
+
+- Type checks, unit tests, builds, size guard, `smoke:webstore`, `smoke:ext`, `smoke:ext:review`,
+  `smoke:ext:notes` and `smoke:round-trip` pass. The manifest permissions and the size budgets of the library
+  bundles are unchanged.
+- `npm run verify` stops at its viewer-launcher check, which fails in the same way on 0.19.3 (it waits for
+  "The operator secret is not valid.").
+
+### Known gaps
+
+- That a toolbar click alone (`activeTab`) is enough to mount on a page is not proven automatically: the
+  browser smokes run a test build with a standing host grant. It stays a manual step of the release checklist
+  (RC-2).
+- **With `--root`, the hub serves every file below that directory without a credential.** A store kept there is
+  readable that way, and so are `devices.json` and, new, `apps.json` next to it. Not new, not fixed here: keep
+  the store outside `--root`.
+- In "ask me first" mode an address that the hub removes and lists again is asked about again only if the
+  options page was opened in between; otherwise it is used as before.
+- A token is not limited to an app: whoever holds it can read all notes and the app list of that hub.
+- A lost `apps.json` reads as an empty list, so the extension drops that hub's apps, with their local names
+  and declined addresses, at the next refresh.
+- An OIDC-only hub cannot be used by the extension.
+
 ## [0.19.3] - 2026-12-23
 
 ### Added

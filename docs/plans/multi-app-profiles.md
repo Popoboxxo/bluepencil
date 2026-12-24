@@ -66,6 +66,8 @@ Where the spec cannot be built as written, the chosen reading is named here.
 | S6 | A shared-secret hub's connection block holds `<SHARED_SECRET>`; a paste would store that literally. | A `<…>` value counts as empty and the preview asks for it (Task 10). |
 | S7 | Phase 2 changes the options fields, but its file list omits `server/connect-blocks.ts`. | Task 9 updates the Extension block. |
 | S8 | After an endpoint change, hub origins are `pending` "until a refresh", while the merge table keeps the state of known origins. | In `apply` mode the merge turns `pending` entries listed by the new endpoint `on`. Before Phase 5 the user confirms them by hand. |
+| S9 | "A connection that a profile references cannot be deleted" would keep a hub whose list ever delivered an app forever. | Only local profiles block it. Deleting asks first and removes hub, hub profiles, cache key and grant (Task 17). |
+| S10 | A stored `on` origin that the hub removes and re-adds would return as `on` in confirm mode. | The options page stores the merged config when a list dropped something (`hasDroppedHubEntries`), on opening and after each refresh. If the page is not opened in between, the state is kept (known gap, Task 17). |
 
 ## File structure
 
