@@ -11,6 +11,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 import { renderAdminHtml } from "../../server/admin-html";
+import { CONNECT_SCRIPT } from "../../server/connect-blocks";
 import { ADMIN_STRINGS, adminLanguage } from "../../server/admin-i18n";
 
 /**
@@ -121,6 +122,12 @@ interface MountOptions {
   notesFailStatus?: number;
   /** A draft left in sessionStorage by an earlier page load (#133). */
   draft?: { body: string; route: string };
+  /** `app` the hub reports over `/config`. */
+  app?: string;
+  /** Make `/config` fail. */
+  configFails?: boolean;
+  /** Leave `navigator.clipboard` undefined, as on a plain-http non-loopback address. */
+  noClipboard?: boolean;
 }
 
 function mount(options: MountOptions = {}): Harness {
@@ -131,6 +138,10 @@ function mount(options: MountOptions = {}): Harness {
     const method = (init?.method ?? "GET").toUpperCase();
     requests.push({ url, method });
 
+    if (url.endsWith("/config")) {
+      if (options.configFails === true) return reply(500, { error: { message: "config unavailable" } });
+      return reply(200, { app: options.app ?? "shop" });
+    }
     if (url.includes("/admin/status")) return reply(200, status);
     if (url.includes("/admin/devices/revoke")) {
       return reply(200, {
@@ -186,7 +197,7 @@ function mount(options: MountOptions = {}): Harness {
       }
       Object.defineProperty(window.navigator, "clipboard", {
         configurable: true,
-        value: { writeText: clipboard },
+        value: options.noClipboard === true ? undefined : { writeText: clipboard },
       });
       window.document.execCommand = vi.fn(() => true) as unknown as typeof window.document.execCommand;
       window.confirm = vi.fn(() => true) as unknown as typeof window.confirm;
@@ -564,6 +575,231 @@ describe("the launcher strings in the shared admin table", () => {
     for (const lang of ["en", "de"] as const) {
       const markup = visibleMarkup(ADMIN_STRINGS[lang]);
       for (const key of LAUNCHER_KEYS) expect(markup, `${lang}: ${key}`).not.toContain(key);
+    }
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * FR-6.36 — the Connect tab (AC 12, AC 13)
+ * ---------------------------------------------------------------------------------------------- */
+const HUB_BASE = "http://127.0.0.1/api/v1/bluepencil";
+
+/** Every value and text of the Connect panel, as one haystack. */
+function panelContent(h: Harness): string {
+  const fields = Array.from(
+    node(h, "panel-connect").querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"),
+  );
+  return fields.map((element) => element.value).join("\n") + (node(h, "panel-connect").textContent ?? "");
+}
+
+async function openConnectTab(h: Harness): Promise<void> {
+  await connect(h);
+  click(h, "tab-connect");
+  await vi.waitFor(() => {
+    expect(input(h, "connect-app").value).not.toBe("");
+  });
+}
+
+function typeInto(h: Harness, id: string, value: string): void {
+  input(h, id).value = value;
+  h.dom.window.eval(`document.getElementById('${id}').dispatchEvent(new Event('input', { bubbles: true }))`);
+}
+
+function copyButton(h: Harness, id: string): HTMLButtonElement | null {
+  return h.dom.window.document.querySelector<HTMLButtonElement>(`button[data-copy="${id}"]`);
+}
+
+describe("the admin page's connect tab (FR-6.36)", () => {
+  it("prefills an editable address, app name and script source", async () => {
+    const h = mount();
+    await openConnectTab(h);
+
+    expect(node(h, "panel-connect").hidden).toBe(false);
+    expect(input(h, "connect-base").value).toBe(HUB_BASE);
+    expect(input(h, "connect-app").value).toBe("shop");
+    expect(input(h, "connect-script-src").value).toContain("attach.js");
+    for (const id of ["connect-base", "connect-app", "connect-script-src"]) {
+      expect(input(h, id).readOnly).toBe(false);
+    }
+
+    typeInto(h, "connect-base", "https://hub.example.test/bp");
+    expect(input(h, "connect-ext-endpoint").value).toBe("https://hub.example.test/bp");
+    expect(input(h, "connect-mcp-cli").value).toContain("https://hub.example.test/bp/mcp");
+
+    // A half-typed address must not throw or leave a stale block behind.
+    typeInto(h, "connect-base", "htt");
+    expect(input(h, "connect-mcp-cli").value).toBe("");
+  });
+
+  it("offers every block as readonly field with its own copy button", async () => {
+    const h = mount();
+    await openConnectTab(h);
+
+    const ids = [
+      "connect-ext-environment",
+      "connect-ext-appName",
+      "connect-ext-store",
+      "connect-ext-endpoint",
+      "connect-ext-auth",
+      "connect-ext-token",
+      "connect-mcp-cli",
+      "connect-mcp-json",
+      "connect-script-tag",
+      "connect-init-js",
+      "connect-cli",
+      "connect-registry",
+      "connect-registry-export",
+    ];
+    for (const id of ids) {
+      expect(input(h, id).readOnly, id).toBe(true);
+      expect(input(h, id).value, id).not.toBe("");
+      expect(node(h, "panel-connect").querySelectorAll(`button[data-copy="${id}"]`), id).toHaveLength(1);
+    }
+    // A multi-line block needs a textarea; an input drops line breaks.
+    expect(node(h, "connect-script-tag").tagName).toBe("TEXTAREA");
+    expect(input(h, "connect-script-tag").value).toContain("\n");
+  });
+
+  it("names which value goes into which options field", async () => {
+    const h = mount();
+    await openConnectTab(h);
+
+    const label = (id: string): string =>
+      h.dom.window.document.querySelector(`label[for="${id}"]`)?.textContent ?? "";
+    expect(label("connect-ext-endpoint")).toBe("Hub URL");
+    expect(label("connect-ext-token")).toBe("Signed token");
+    expect(label("connect-ext-appName")).toBe("App name");
+    expect(input(h, "connect-ext-auth").value).toBe("Signed token (--token-key)");
+  });
+
+  it("puts a minted token into the blocks and removes it on Dismiss (AC13)", async () => {
+    const h = mount();
+    await connect(h);
+    input(h, "device-name").value = "caro-laptop";
+    click(h, "device-mint");
+    await vi.waitFor(() => {
+      expect(input(h, "token-value").value).toBe(ADMIN_TOKEN);
+    });
+
+    click(h, "mint-connect");
+    expect(node(h, "panel-connect").hidden).toBe(false);
+    await vi.waitFor(() => {
+      expect(input(h, "connect-ext-token").value).toBe(ADMIN_TOKEN);
+    });
+    expect(input(h, "connect-mcp-cli").value).toContain(ADMIN_TOKEN);
+
+    click(h, "dismiss-token");
+
+    expect(panelContent(h)).not.toContain(ADMIN_TOKEN);
+    const all = Array.from(h.dom.window.document.querySelectorAll<HTMLInputElement>("input, textarea, select"));
+    expect(all.filter((element) => element.value.includes(ADMIN_TOKEN))).toEqual([]);
+  });
+
+  it("removes a minted token from the blocks on a device-list reload", async () => {
+    const h = mount();
+    await connect(h);
+    input(h, "device-name").value = "caro-laptop";
+    click(h, "device-mint");
+    await vi.waitFor(() => {
+      expect(input(h, "token-value").value).toBe(ADMIN_TOKEN);
+    });
+    click(h, "mint-connect");
+    await vi.waitFor(() => {
+      expect(input(h, "connect-ext-token").value).toBe(ADMIN_TOKEN);
+    });
+
+    click(h, "devices-reload");
+
+    await vi.waitFor(() => {
+      expect(node(h, "mint-result").hidden).toBe(true);
+    });
+    expect(panelContent(h)).not.toContain(ADMIN_TOKEN);
+  });
+
+  it("warns about a credential over cleartext http outside loopback", async () => {
+    const h = mount();
+    await openConnectTab(h);
+    const notes = (): string => node(h, "connect-notes-extension").textContent ?? "";
+    const warning = ADMIN_STRINGS.en.connectWarnCleartext;
+
+    for (const base of ["http://127.0.0.1/bp", "http://localhost/bp", "http://[::1]/bp", "https://hub.example.test/bp"]) {
+      typeInto(h, "connect-base", base);
+      expect(notes(), base).not.toContain(warning);
+    }
+    typeInto(h, "connect-base", "http://192.168.1.20:8787/bp");
+    expect(notes()).toContain(warning);
+    expect(warning).toContain("Allow cleartext HTTP to this hub (insecure)");
+    expect(warning).toContain("HTTPS");
+    expect(ADMIN_STRINGS.de.connectWarnCleartext).toContain("Allow cleartext HTTP to this hub (insecure)");
+  });
+
+  it("does not warn about cleartext http when the hub has no credential", async () => {
+    const h = mount({ status: { ...STATUS, auth: "none", credentials: [] } });
+    await openConnectTab(h);
+    typeInto(h, "connect-base", "http://192.168.1.20/bp");
+    expect(node(h, "connect-notes-extension").textContent).not.toContain(ADMIN_STRINGS.en.connectWarnCleartext);
+  });
+
+  it("keeps a /config failure visible across later renders", async () => {
+    const h = mount({ configFails: true });
+    await connect(h);
+    await vi.waitFor(() => {
+      expect(node(h, "connect-status").textContent).toBe("config unavailable");
+    });
+    typeInto(h, "connect-base", "https://hub.example.test/bp");
+    expect(node(h, "connect-status").textContent).toBe("config unavailable");
+    expect(input(h, "connect-ext-endpoint").value).toBe("https://hub.example.test/bp");
+  });
+
+  it("rejects an address with a query or a fragment", async () => {
+    const h = mount();
+    await openConnectTab(h);
+    for (const base of ["https://hub.example.test/bp?x=1", "https://hub.example.test/bp#top", "https://hub.example.test/bp?"]) {
+      typeInto(h, "connect-base", base);
+      expect(node(h, "connect-status").textContent, base).toBe(ADMIN_STRINGS.en.connectBadAddress);
+      expect(input(h, "connect-mcp-cli").value, base).toBe("");
+    }
+  });
+
+  it("copies a block without navigator.clipboard", async () => {
+    const h = mount({ noClipboard: true });
+    await openConnectTab(h);
+
+    const exec = h.dom.window.document.execCommand as unknown as ReturnType<typeof vi.fn>;
+    copyButton(h, "connect-mcp-json")?.click();
+
+    await vi.waitFor(() => {
+      expect((node(h, "connect-status").textContent ?? "").trim()).toBe("Copied");
+    });
+    expect(exec).toHaveBeenCalledWith("copy");
+  });
+
+  it("[FR-9.3] treats an app name as text, never as markup", async () => {
+    const h = mount({ app: "<img src=x>" });
+    await openConnectTab(h);
+
+    expect(h.dom.window.document.querySelector("img[src=x]")).toBeNull();
+    expect(input(h, "connect-ext-appName").value).toBe("<img src=x>");
+  });
+
+  it("renders every block note as translated text", async () => {
+    const status = { ...STATUS, auth: "none", credentials: [], oidc: true };
+    const h = mount({ status });
+    await openConnectTab(h);
+
+    const text = node(h, "panel-connect").textContent ?? "";
+    expect(text).toContain(ADMIN_STRINGS.en.connectNoteExtensionOidc);
+    expect(text).toContain(ADMIN_STRINGS.en.connectNoteRegistryMode);
+    expect(text).toContain(ADMIN_STRINGS.en.connectNoteRegistryApp);
+    expect(text).not.toMatch(/connectNote[A-Z]/);
+  });
+
+  it("has a translation for every note key the block builder emits", () => {
+    const keys = Array.from(new Set(CONNECT_SCRIPT.match(/connectNote[A-Za-z]+/g) ?? []));
+    expect(keys.length).toBeGreaterThan(5);
+    for (const strings of [ADMIN_STRINGS.en, ADMIN_STRINGS.de]) {
+      const table = strings as unknown as Record<string, string | undefined>;
+      expect(keys.filter((key) => !table[key])).toEqual([]);
     }
   });
 });

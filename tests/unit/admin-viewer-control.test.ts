@@ -358,8 +358,9 @@ describe("the viewer control's place in the page (AC-L26)", () => {
     expect(row.compareDocumentPosition(card) & 4).toBeTruthy();
 
     const tabs = h.dom.window.document.querySelectorAll('[role="tab"]');
-    // Overview, Notes, Sessions (issue #135), Devices, Activity — the viewer itself is not a tab.
-    expect(tabs.length).toBe(5);
+    // Overview, Notes, Sessions (issue #135), Devices, Activity, Connect (FR-6.36) — the viewer
+    // itself is not a tab.
+    expect(tabs.length).toBe(6);
     expect(node(h, "viewer-row").getAttribute("role")).toBeNull();
 
     // The button is a native button and reachable by keyboard once enabled.

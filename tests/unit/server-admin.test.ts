@@ -7,6 +7,7 @@
  * it rides on, and token issuing/revocation being live *and* durable.
  */
 import { afterEach, describe, expect, it } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -187,6 +188,37 @@ describe("the admin status names every accepted client credential (#112)", () =>
       headers: { authorization: "Bearer " + String(minted.json.token) },
     });
     expect(viaToken.status).toBe(200);
+  });
+});
+
+describe("the admin status reports OIDC for the connect tab (FR-6.36)", () => {
+  async function statusOf(options: Partial<ServerOptions>): Promise<Record<string, unknown>> {
+    const { port } = await serve({ adminSecret: ADMIN, ...options });
+    const status = await call(port, `${API}/admin/status`, { headers: { "x-bluepencil-admin": ADMIN } });
+    return status.json;
+  }
+
+  it("is false without OIDC and true with it", async () => {
+    expect((await statusOf({})).oidc).toBe(false);
+    // The hub loads the keys at start, so the key set is inlined instead of served.
+    const { publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const keys = [{ ...publicKey.export({ format: "jwk" }), kid: "k1" }];
+    const oidc = {
+      issuer: "https://login.example.test",
+      audience: "bp",
+      jwksUrl: `data:application/json,${encodeURIComponent(JSON.stringify({ keys }))}`,
+    };
+    expect((await statusOf({ oidc })).oidc).toBe(true);
+  });
+
+  it("serves no shared secret and no token key in the page or the responses it fills blocks from", async () => {
+    const { port } = await serve({ adminSecret: ADMIN, authSecret: CLIENT_CREDENTIAL, tokenKey: KEY });
+    for (const path of [`${API}/admin`, `${API}/admin/status`, `${API}/config`]) {
+      const answer = await call(port, path, { headers: { "x-bluepencil-admin": ADMIN } });
+      expect(answer.status, path).toBe(200);
+      expect(answer.body, path).not.toContain(CLIENT_CREDENTIAL);
+      expect(answer.body, path).not.toContain(KEY);
+    }
   });
 });
 

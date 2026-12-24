@@ -412,6 +412,8 @@ function statusPayload(context: HandlerContext, registry: RegistryRead): Record<
     auth: credentialMode(context),
     credentials: acceptedCredentials(context),
     admin: true,
+    // The Connect tab says when the extension cannot log in (OIDC only). A flag, never a setting.
+    oidc: context.oidc !== undefined,
     tokenIssuing: context.tokenIssuer !== undefined,
     revocationDurable: context.revocationPath !== undefined,
     // The number of *issued credentials* in the registry — one record per token minted here, NOT a
