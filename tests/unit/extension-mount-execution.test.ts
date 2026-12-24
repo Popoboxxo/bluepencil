@@ -301,6 +301,40 @@ describe("readSettings — the one reader, moved here from sw.ts", () => {
     await readConfig();
     expect(asked).toEqual([["bluepencil:config:v2", "bluepencil:settings"]]);
   });
+
+  it("applies the cached app list of a stored hub, reading that key only", async () => {
+    const endpoint = "https://hub.example/api";
+    const key = "bluepencil:hub-apps:a";
+    const stored: Record<string, unknown> = {
+      "bluepencil:config:v2": { version: 2, connections: [{ id: "a", endpoint }] },
+      [key]: {
+        endpoint,
+        attemptedAt: 0,
+        list: {
+          revision: 1,
+          environment: "live",
+          apps: [{ id: "shop", name: "Shop", origins: ["https://a.example"] }],
+        },
+      },
+    };
+    const asked: string[][] = [];
+    globals.chrome = {
+      storage: {
+        local: {
+          get: async (keys: string[]) => {
+            asked.push(keys);
+            return Object.fromEntries(keys.filter((name) => name in stored).map((name) => [name, stored[name]]));
+          },
+        },
+      },
+    };
+    // Hub-supplied addresses count at once only where the connection says so.
+    expect((await readSettings("https://a.example")).endpoint).toBe("");
+    stored["bluepencil:config:v2"] = { version: 2, connections: [{ id: "a", endpoint, hubOrigins: "apply" }] };
+    asked.length = 0;
+    expect(await readSettings("https://a.example")).toMatchObject({ endpoint, appName: "Shop", environment: "live" });
+    expect(asked).toEqual([["bluepencil:config:v2", "bluepencil:settings"], [key]]);
+  });
 });
 
 describe("mountOnTab — the page gets the values of its own profile", () => {

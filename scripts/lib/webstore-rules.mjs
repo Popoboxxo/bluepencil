@@ -30,18 +30,49 @@ export function injectsCodeString(source) {
   let match;
   while ((match = call.exec(source)) !== null) {
     const start = match.index + match[0].length;
-    let depth = 1;
-    let index = start;
-    for (; index < source.length && depth > 0; index += 1) {
-      const char = source[index];
-      if (char === "(") depth += 1;
-      else if (char === ")") depth -= 1;
-    }
-    const args = source.slice(start, index - 1);
+    const args = source.slice(start, endOfArguments(source, start));
     // A `code` entry, long or short form: `{ code: "…" }` and `{ code }` are the same injection.
     if (/[{,]\s*code\s*[:,}]/.test(args)) return true;
   }
   return false;
+}
+
+/** Index of the parenthesis that closes the call whose arguments begin at `start`. */
+function endOfArguments(source, start) {
+  let depth = 1;
+  let index = start;
+  for (; index < source.length && depth > 0; index += 1) {
+    const char = source[index];
+    if (char === "(") depth += 1;
+    else if (char === ")") depth -= 1;
+  }
+  return index - 1;
+}
+
+/**
+ * Does a module that is handed a `fetch` send anything outside `runHubRequest(...)`?
+ *
+ * `hub-apps.ts` may contact the user's hub, but only through that function: it applies the host grant,
+ * the cleartext refusal and the limits. The injected `fetchImpl` may therefore be called only within
+ * its arguments. A module without a `runHubRequest` call is reported too: the rule would prove nothing.
+ *
+ * @param {string} source module source with comments stripped
+ * @returns {boolean} true when a request can leave the module another way
+ */
+export function bypassesHubRequest(source) {
+  const call = /\brunHubRequest\s*\(/g;
+  let outside = "";
+  let from = 0;
+  let match;
+  while ((match = call.exec(source)) !== null) {
+    const start = match.index + match[0].length;
+    outside += source.slice(from, start);
+    from = endOfArguments(source, start);
+    call.lastIndex = from;
+  }
+  if (from === 0) return true;
+  outside += source.slice(from);
+  return /\bfetch(?:Impl)?\s*\(/.test(outside);
 }
 
 /** The sizes the store and the toolbar expect; 128 is the one the listing requires. */

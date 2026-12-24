@@ -140,14 +140,17 @@
       <li>The notes you create — the text you type, the element each note is anchored to, and the page
         it was taken on.</li>
       <li>The settings on this page: app names, the site addresses you assign or switch off, and — only
-        if you add a connection — each hub URL you enter and the credential you paste for it.</li>
+        if you add a connection — each hub URL you enter or paste and the credential for it.</li>
       <li>Until the browser closes: the addresses of up to 20 sites where you clicked the toolbar
         button and which have no profile yet, so that you can assign them here.</li>
       <li>Nothing else: no account, no analytics, no ads, and no browsing history.</li>
     </ul>
-    <p>A note is sent only to a hub URL you enter yourself: the hub of the profile that lists the
+    <p>A note is sent only to a hub URL you enter or paste yourself: the hub of the profile that lists the
       page's site, or, if you choose a profile for pages without one, the hub of that profile for every
-      other page you activate. Without a connection nothing leaves your machine. <a href="https://popoboxxo.github.io/bluepencil/privacy/">Privacy policy</a></p>
+      other page you activate. A hub can list addresses for its apps; they are used without asking you unless
+      you choose “ask me first” for its connection. Opening this page, clicking the toolbar button or
+      pressing the shortcut asks your hubs for that list, without naming the page you are on. Without a
+      connection nothing leaves your machine. <a href="https://popoboxxo.github.io/bluepencil/privacy/">Privacy policy</a></p>
   </section>
 
   <p class="warn" id="sites-notice" hidden><a href="#sites" id="sites-notice-link"></a></p>
@@ -203,11 +206,58 @@
   <fieldset>
     <legend>Connections</legend>
     <p class="hint">
-      A connection is a hub and its credential. Several profiles can use the same one. The hub's admin
-      page lists these values on its Connect tab, under Browser extension, with a copy button for each.
+      A connection is a hub and its credential. Several profiles can use the same one.
     </p>
     <ul class="entries" id="connection-list"></ul>
     <p class="hint" id="connection-list-empty">No connection yet. Notes stay in this browser.</p>
+    <!-- FR-6.41 -->
+    <p class="hint" id="refresh-hint">
+      Each hub is asked which addresses its apps have: when this page opens, on Refresh, and when you
+      click the toolbar button or press the shortcut, then at most every five minutes.
+    </p>
+    <div class="actions">
+      <button type="button" class="quiet" id="refresh-apps" aria-describedby="refresh-hint">Refresh app lists</button>
+    </div>
+
+    <!-- FR-6.39. The text goes in by the user's own paste: the extension never reads the clipboard, and
+         autocomplete is off so that a reload does not bring a pasted token back. -->
+    <form id="paste-form" autocomplete="off">
+      <h3>Paste connection</h3>
+      <div class="field">
+        <label for="paste-block">
+          <span>Connection block</span>
+          <textarea id="paste-block" rows="3" spellcheck="false" autocomplete="off"
+                    aria-describedby="paste-hint"></textarea>
+        </label>
+        <span class="hint" id="paste-hint">
+          Copy the block on the Connect tab of the hub's admin page and paste it here. Nothing is saved
+          before you have seen what it contains.
+        </span>
+      </div>
+      <div id="paste-preview" hidden>
+        <ul class="entries" id="paste-facts" aria-label="Contents of the block"></ul>
+        <label class="row" id="paste-replace-field" hidden>
+          <input type="checkbox" id="paste-replace">
+          <span id="paste-replace-label">Replace the stored credential of this hub with the one from the block</span>
+        </label>
+        <label id="paste-credential-field" hidden>
+          <span>Credential</span>
+          <input type="password" id="paste-credential" autocomplete="off">
+          <span class="hint">The block has only a placeholder for it. Enter the hub's shared secret or token.</span>
+        </label>
+        <div id="paste-sites-field" role="group" aria-labelledby="paste-sites-title" hidden>
+          <h3 id="paste-sites-title">Use this hub on these sites</h3>
+          <ul class="entries" id="paste-sites"></ul>
+        </div>
+        <p class="hint" id="paste-no-apps" hidden>
+          The block lists no apps. After saving, add a profile with the address of your app below.
+        </p>
+      </div>
+      <div class="actions" id="paste-actions" hidden>
+        <button type="submit" id="paste-save">Save pasted connection</button>
+        <button type="button" class="quiet" id="paste-cancel">Cancel</button>
+      </div>
+    </form>
 
     <form id="connection-form">
       <h3 id="connection-form-title">Add a connection</h3>
@@ -281,7 +331,10 @@
           <option value="apply">use them immediately</option>
           <option value="confirm">ask me first</option>
         </select>
-        <span class="hint">Your own profiles and switched-off sites win in both cases.</span>
+        <span class="hint">
+          Used immediately, an address the hub adds later sends its notes to this hub without asking you.
+          Your own profiles and switched-off sites win in both cases.
+        </span>
       </label>
       <div class="actions">
         <button type="submit" id="save">Save connection</button>
@@ -386,7 +439,8 @@
     <h3>Waiting for a profile</h3>
     <ul class="entries" id="pending-list"></ul>
     <p class="hint" id="pending-list-empty">
-      None. A site appears here after you click the toolbar button on it, until the browser closes.
+      None. A site appears here after you click the toolbar button on it, until the browser closes, and
+      when a hub lists an address that needs your confirmation.
     </p>
     <h3>Claimed twice</h3>
     <ul class="entries" id="conflict-list"></ul>

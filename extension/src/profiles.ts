@@ -11,6 +11,7 @@
  * Pure: no `chrome.*`, no DOM, and no function changes its input.
  */
 import { normaliseOrigin, parseOriginInput } from "../../src/core/origin";
+import { HUB_APPS_PREFIX, parseHubAppList, type HubAppList } from "./hub-apps";
 import { DEFAULT_SETTINGS, normalizeSettings, type ExtensionSettings } from "./settings";
 
 /** Written by the options page only. */
@@ -18,6 +19,9 @@ export const CONFIG_KEY = "bluepencil:config:v2";
 
 /** The flat settings of 0.19 and older; read while no v2 config exists, never written here. */
 const V1_SETTINGS_KEY = "bluepencil:settings";
+
+/** The keys `configFrom` reads. */
+export const CONFIG_KEYS = [CONFIG_KEY, V1_SETTINGS_KEY] as const;
 
 export interface ExtensionConfig {
   version: 2;
@@ -129,6 +133,7 @@ export function endpointKey(endpoint: string): string | null {
     const url = new URL(endpoint.trim());
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
     if (url.username !== "" || url.password !== "") return null;
+    if (url.search !== "" || url.hash !== "") return null;
     return url.origin + url.pathname.replace(/\/+$/, "");
   } catch {
     return null;
@@ -328,6 +333,100 @@ export function settingsFor(config: ExtensionConfig, resolution: Resolution): Ex
   return { ...settings, store: "http", ...connectionFields(connection) };
 }
 
+// --- hub app lists -------------------------------------------------------------------------------
+
+/** The list cached for this connection, or `null` when it is invalid or came from another endpoint. */
+function cachedList(connection: HubConnection, caches: Readonly<Record<string, unknown>>): HubAppList | null {
+  const cache = Object.hasOwn(caches, connection.id) ? caches[connection.id] : undefined;
+  if (!isRecord(cache) || typeof cache.endpoint !== "string") return null;
+  const key = endpointKey(cache.endpoint);
+  if (key === null || key !== endpointKey(connection.endpoint)) return null;
+  return parseHubAppList(cache.list);
+}
+
+/** An id no profile has: a second one would make the first, maybe the catch-all, ambiguous. */
+function freeProfileId(profiles: readonly Profile[], base: string): string {
+  let id = base;
+  for (let n = 2; profiles.some((profile) => profile.id === id); n += 1) id = `${base}-${n}`;
+  return id;
+}
+
+/** Bring the hub profiles of one connection in line with its list. */
+function mergeList(profiles: readonly Profile[], connection: HubConnection, list: HubAppList): Profile[] {
+  const apply = connection.hubOrigins === "apply";
+  const fromHub = (app: HubAppList["apps"][number], known?: Profile) => ({
+    appName: app.name,
+    environment: list.environment,
+    // Only what the list names stays, so a removed or moved origin is gone from this profile.
+    origins: app.origins.map((origin): ProfileOrigin => {
+      const state = known?.origins.find((entry) => entry.origin === origin)?.state ?? "pending";
+      return { origin, state: apply && state === "pending" ? "on" : state };
+    }),
+  });
+
+  const isOwn = (profile: Profile) => profile.source === "hub" && profile.connectionId === connection.id;
+  const merged = profiles.flatMap((profile) => {
+    if (!isOwn(profile)) return [profile];
+    const app = list.apps.find((entry) => entry.id === profile.hubAppId);
+    return app === undefined ? [] : [{ ...profile, ...fromHub(app, profile) }];
+  });
+  for (const app of list.apps) {
+    if (merged.some((profile) => isOwn(profile) && profile.hubAppId === app.id)) continue;
+    merged.push({
+      id: freeProfileId(merged, `hub:${connection.id}:${app.id}`),
+      connectionId: connection.id,
+      sessionLabel: DEFAULT_SETTINGS.sessionLabel,
+      sessionStrategy: DEFAULT_SETTINGS.sessionStrategy,
+      source: "hub",
+      hubAppId: app.id,
+      ...fromHub(app),
+    });
+  }
+  return merged;
+}
+
+/**
+ * The config with the cached hub lists applied (spec, *Merge rules*); `caches` is keyed by connection
+ * id. A hub changes only the hub profiles of its own connection: not another hub's, not a local one,
+ * not `offOrigins` and no connection field. Who wins an origin stays the decision of `resolveOrigin`.
+ *
+ * A dormant hub no profile references is not asked, so a list cached for it does not count either: it
+ * would wake the hub.
+ */
+export function mergeHubApps(config: ExtensionConfig, caches: Readonly<Record<string, unknown>>): ExtensionConfig {
+  let { profiles } = config;
+  for (const connection of appListConnections(config)) {
+    const list = cachedList(connection, caches);
+    if (list !== null) profiles = mergeList(profiles, connection, list);
+  }
+  return { ...config, profiles };
+}
+
+/** What every reader uses: the config of a `chrome.storage.local` read with its cached hub lists. */
+export function effectiveConfig(entries: Record<string, unknown>): ExtensionConfig {
+  const caches = Object.entries(entries)
+    .filter(([key]) => key.startsWith(HUB_APPS_PREFIX))
+    .map(([key, value]) => [key.slice(HUB_APPS_PREFIX.length), value] as const);
+  return mergeHubApps(configFrom(entries), Object.fromEntries(caches));
+}
+
+/**
+ * Whether the stored config still has a hub app or site that the cached lists no longer name.
+ *
+ * Readers ignore such an entry, but its old state would count again if the hub listed the address a
+ * second time. The options page stores the merged config then, so that a new listing is a new address.
+ */
+export function hasDroppedHubEntries(entries: Record<string, unknown>): boolean {
+  const merged = effectiveConfig(entries);
+  return configFrom(entries).profiles.some((stored) => {
+    const current = merged.profiles.find((entry) => entry.id === stored.id);
+    return (
+      current === undefined ||
+      stored.origins.some(({ origin }) => !current.origins.some((entry) => entry.origin === origin))
+    );
+  });
+}
+
 // --- editing (options page) ----------------------------------------------------------------------
 
 /**
@@ -352,6 +451,24 @@ export function assignOrigin(config: ExtensionConfig, origin: string, profileId:
   return switchOn({ ...config, profiles }, site);
 }
 
+/** Refuse a site for one profile that lists it. Unlike `switchOff`, other profiles may still use it. */
+export function declineOrigin(config: ExtensionConfig, origin: string, profileId: string): ExtensionConfig {
+  const site = parseSiteOrigin(origin);
+  return {
+    ...config,
+    profiles: config.profiles.map((profile) =>
+      profile.id === profileId
+        ? {
+            ...profile,
+            origins: profile.origins.map((entry) =>
+              entry.origin === site ? { ...entry, state: "declined" as const } : entry,
+            ),
+          }
+        : profile,
+    ),
+  };
+}
+
 /** Keep a site local whatever claims it. Profile entries stay, so switching on restores them. */
 export function switchOff(config: ExtensionConfig, origin: string): ExtensionConfig {
   const site = parseSiteOrigin(origin);
@@ -373,15 +490,30 @@ function isReferenced(config: ExtensionConfig, connectionId: string): boolean {
  * An id that two connections share names nothing, as in `resolveOrigin`.
  */
 export function referencedConnections(config: ExtensionConfig): HubConnection[] {
-  return config.connections.filter(
-    ({ id }) => isReferenced(config, id) && config.connections.filter((entry) => entry.id === id).length === 1,
-  );
+  return config.connections.filter(({ id }) => isReferenced(config, id) && !isShared(config, id));
 }
 
-/** `null` when a profile still references the connection. */
+/** The connections a profile names by an id that several have. None is contacted; the user is told. */
+export function ambiguousConnections(config: ExtensionConfig): HubConnection[] {
+  return config.connections.filter(({ id }) => isReferenced(config, id) && isShared(config, id));
+}
+
+function isShared(config: ExtensionConfig, connectionId: string): boolean {
+  return config.connections.filter((entry) => entry.id === connectionId).length > 1;
+}
+
+/**
+ * Delete a hub and the profiles made from its app list. `null` while a local profile uses it: that one
+ * is the user's own, and without its hub its notes would silently stay in the browser.
+ */
 export function deleteConnection(config: ExtensionConfig, id: string): ExtensionConfig | null {
-  if (isReferenced(config, id)) return null;
-  return { ...config, connections: config.connections.filter((entry) => entry.id !== id) };
+  const users = config.profiles.filter((profile) => profile.connectionId === id);
+  if (users.some((profile) => profile.source === "local")) return null;
+  return {
+    ...config,
+    connections: config.connections.filter((entry) => entry.id !== id),
+    profiles: config.profiles.filter((profile) => !users.includes(profile)),
+  };
 }
 
 /**
@@ -421,9 +553,14 @@ export function changeEndpoint(config: ExtensionConfig, id: string, endpoint: st
   };
 }
 
-/** The connections asked for their app list: all but a dormant one that no profile references. */
+/**
+ * The connections asked for their app list: all but a dormant one that no profile references, and
+ * those that share an id, because the list is cached by id.
+ */
 export function appListConnections(config: ExtensionConfig): HubConnection[] {
-  return config.connections.filter((entry) => !entry.dormant || isReferenced(config, entry.id));
+  return config.connections.filter(
+    ({ id, dormant }) => (!dormant || isReferenced(config, id)) && !isShared(config, id),
+  );
 }
 
 function wake(config: ExtensionConfig, wakes: (id: string) => boolean): ExtensionConfig {

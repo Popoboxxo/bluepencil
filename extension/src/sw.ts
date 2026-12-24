@@ -36,12 +36,16 @@
  * 6. **Mark unassigned sites (FR-6.38).** A badge says that a page is not assigned to a profile; a toolbar
  *    click or shortcut also records its origin for the options page (`pending.ts`).
  *
+ * 7. **Refresh the hub app lists (FR-6.41).** After the mount of a toolbar click or shortcut, at most
+ *    every five minutes per hub (`hub-apps.ts`).
+ *
  * The worker holds no state between events. A MV3 service worker is terminated aggressively, so
  * anything that must survive a restart has to live in `chrome.storage`, not in a module variable.
  */
 
 import { ALL_NOTES_MESSAGE, isReviewPage, listAllNotes, refuseAllNotes } from "./all-notes";
 import type { WorkerOutcome } from "./bridge-messages";
+import { refreshHubApps, type StorageArea } from "./hub-apps";
 import { hubFetchPolicy, refuse, type HubFetchDeps } from "./hub-fetch";
 import { originOfUrl, relayForSite, siteOriginOf } from "./hub-site";
 import { mountOnTab, readConfig, readSettings } from "./mount";
@@ -147,6 +151,28 @@ function recordPending(site: string): Promise<void> {
 }
 
 /**
+ * Ask the hubs for their app lists; what comes back counts from the next start of a page (FR-6.41).
+ *
+ * Only the two gesture handlers call this, after the mount: a page can post `request-mount` at will and
+ * must not cause requests, and a hub that does not answer must not delay the layer. Never rejects.
+ */
+async function refreshAppLists(): Promise<void> {
+  try {
+    await refreshHubApps(
+      {
+        area: chrome.storage.local,
+        fetch,
+        contains: (pattern) => chrome.permissions.contains({ origins: [pattern] }),
+        now: () => Date.now(),
+      },
+      { force: false },
+    );
+  } catch {
+    // The cached lists stay in use; the options page reports what is wrong with a hub.
+  }
+}
+
+/**
  * Let the hub relay work again in a tab the user has just addressed.
  *
  * Only the two gesture handlers call this. A `request-mount` or `toggle` message must not: every script
@@ -231,13 +257,17 @@ const dispatchHooks: DispatchHooks = {
  * What a hub request needs from the extension, from the connection resolved for this message. The credential is
  * attached behind this; no page and no caller of the worker ever sees it. `contains` is Chrome's own check.
  */
-function hubDeps(settings: Pick<HubConnection, "endpoint" | "auth" | "token">): HubFetchDeps {
+function hubDeps(settings: Pick<HubConnection, "endpoint" | "auth" | "token" | "allowInsecureEndpoint">): HubFetchDeps {
   return {
     endpoint: () => settings.endpoint,
     permissions: {
       contains: (pattern) => chrome.permissions.contains({ origins: [pattern] }),
     },
-    credential: () => ({ auth: settings.auth, token: settings.token }),
+    credential: () => ({
+      auth: settings.auth,
+      token: settings.token,
+      allowInsecure: settings.allowInsecureEndpoint,
+    }),
   };
 }
 
@@ -361,6 +391,7 @@ chrome.action.onClicked.addListener(async (tab) => {
   // and badge (#70), not the gesture.
   await markUnassigned(tab.id, tab.url ?? "");
   await mountOnTab(tab.id, tab.url ?? "");
+  void refreshAppLists();
 });
 
 /**
@@ -402,6 +433,7 @@ chrome.commands.onCommand.addListener((command) => {
     // The call resolves even when the mount is refused; there is nothing to catch.
     await markUnassigned(tab.id, tab.url ?? "");
     await mountOnTab(tab.id, tab.url ?? "");
+    void refreshAppLists();
   });
 });
 
@@ -434,8 +466,9 @@ declare const chrome: {
     setTitle(details: { tabId?: number; title: string }): Promise<void>;
   };
   commands: { onCommand: { addListener(cb: (command: string) => void): void } };
-  // In memory until the browser closes; covered by the `storage` permission.
   storage: {
+    local: StorageArea;
+    // In memory until the browser closes; covered by the `storage` permission.
     session: {
       get(keys: string[]): Promise<Record<string, unknown>>;
       set(entries: Record<string, unknown>): Promise<void>;

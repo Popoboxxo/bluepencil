@@ -28,7 +28,7 @@ import { readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { iconProblems, injectsCodeString } from "./lib/webstore-rules.mjs";
+import { bypassesHubRequest, iconProblems, injectsCodeString } from "./lib/webstore-rules.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
@@ -358,7 +358,7 @@ async function checkShippedCode() {
   // bundle and would otherwise report the library's single call site twice, as if the extension had
   // one of its own.
   const ownSources = [];
-  for (const name of ["sw.ts", "bridge.ts", "bootstrap.ts", "page-relay.ts", "storage-relay.ts", "options.ts", "handoff.ts", "settings.ts", "all-notes.ts", "review.ts", "notes-list.ts", "profiles.ts", "pending.ts"]) {
+  for (const name of ["sw.ts", "bridge.ts", "bootstrap.ts", "page-relay.ts", "storage-relay.ts", "options.ts", "handoff.ts", "settings.ts", "all-notes.ts", "review.ts", "notes-list.ts", "profiles.ts", "pending.ts", "connection-block.ts", "hub-apps.ts"]) {
     const source = await readIfPresent(join(extDir, "src", name));
     if (source !== undefined) ownSources.push({ name, code: stripComments(source) });
   }
@@ -369,6 +369,14 @@ async function checkShippedCode() {
     "the extension's own code never makes a network request (all egress is the user's hub)",
     networkApi.length === 0,
     `network API in: ${networkApi.join(", ")}`,
+  );
+  // `hub-apps.ts` does contact the user's hub, with a `fetch` it is handed. The scan above cannot see
+  // that call by name, so the one allowed way is checked on its own.
+  const hubApps = ownSources.find(({ name }) => name === "hub-apps.ts");
+  check(
+    "the hub app list is requested only through the guarded hub request",
+    hubApps !== undefined && !bypassesHubRequest(hubApps.code),
+    hubApps === undefined ? "extension/src/hub-apps.ts is missing" : "a request outside runHubRequest()",
   );
 
   // The options page is the only HTML the extension ships. A remote <script>/<link> there would be

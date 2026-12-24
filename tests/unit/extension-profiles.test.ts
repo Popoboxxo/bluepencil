@@ -13,11 +13,16 @@ import {
   changeEndpoint,
   CONFIG_KEY,
   configFrom,
+  declineOrigin,
   deleteConnection,
+  effectiveConfig,
   endpointKey,
+  hasDroppedHubEntries,
+  mergeHubApps,
   migrateSettings,
   normalizeConfig,
   parseSiteOrigin,
+  ambiguousConnections,
   referencedConnections,
   resolveOrigin,
   settingsFor,
@@ -29,6 +34,7 @@ import {
   type HubConnection,
   type Profile,
 } from "../../extension/src/profiles.js";
+import { HUB_APPS_PREFIX } from "../../extension/src/hub-apps.js";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../../extension/src/settings.js";
 
 const SITE = "https://shop.test";
@@ -376,7 +382,7 @@ describe("endpointKey and parseSiteOrigin", () => {
     expect(endpointKey(" HTTPS://Hub.Test:443/api/ ")).toBe("https://hub.test/api");
     expect(endpointKey("https://hub.test/")).toBe("https://hub.test");
     expect(endpointKey("https://hub.test/API")).not.toBe(endpointKey("https://hub.test/api"));
-    for (const bad of ["", "hub.test", "file:///x", "https://u:p@hub.test"]) expect(endpointKey(bad)).toBeNull();
+    for (const bad of ["", "hub.test", "file:///x", "https://u:p@hub.test", "https://hub.test/a?x", "https://hub.test/a#x"]) expect(endpointKey(bad)).toBeNull();
   });
 
   it("refuses a missing or unassigned site origin", () => {
@@ -431,6 +437,27 @@ describe("editing", () => {
     const before = frozen(config({ profiles: [profile("p", { connectionId: "a" })] }));
     expect(deleteConnection(before, "a")).toBeNull();
     expect(deleteConnection(before, "b")?.connections.map((c) => c.id)).toEqual(["a"]);
+  });
+
+  it("deletes a hub together with its apps, unless a profile of the user needs it", () => {
+    const apps = [
+      profile("h", { source: "hub", connectionId: "a", origins: on() }),
+      profile("other", { source: "hub", connectionId: "b" }),
+    ];
+    const before = frozen(config({ profiles: apps, offOrigins: [SITE] }));
+    const after = deleteConnection(before, "a");
+    expect(after).toEqual({ ...before, connections: [connection("b")], profiles: [apps[1]] });
+    expect(deleteConnection(config({ profiles: [...apps, profile("l", { connectionId: "a" })] }), "a")).toBeNull();
+  });
+
+  it("declines a listed site for one profile and adds none", () => {
+    const waiting = [{ origin: SITE, state: "pending" as const }];
+    const before = frozen(config({
+      profiles: [profile("h", { source: "hub", origins: waiting }), profile("x", { origins: on() }), profile("y")],
+    }));
+    const after = declineOrigin(before, `${SITE}/`, "h");
+    expect(after.profiles.map((p) => p.origins)).toEqual([[{ origin: SITE, state: "declined" }], on(), []]);
+    expect(declineOrigin(before, SITE, "y")).toEqual(before);
   });
 
   it("sends the hub profiles of a moved connection back to pending", () => {
@@ -518,5 +545,222 @@ describe("referencedConnections", () => {
       profiles: [profile("1", "a")],
     });
     expect(referencedConnections(config)).toEqual([]);
+    expect(ambiguousConnections(config).map((entry) => entry.endpoint)).toEqual([
+      "https://a.example/api",
+      "https://other.example/api",
+    ]);
+  });
+});
+
+describe("mergeHubApps", () => {
+  const OTHER = "https://other.test";
+  type App = { id: string; name: string; origins: string[] };
+  const app = (origins: string[], over: Partial<App> = {}): App => ({ id: "shop", name: "Shop", origins, ...over });
+  const cache = (id: string, apps: App[], environment = "live") => ({
+    endpoint: `https://${id}.hub.test/api`,
+    attemptedAt: 1,
+    list: { revision: 1, environment, apps },
+  });
+  const hubProfile = (over: Partial<Profile> = {}) =>
+    profile("hub:a:shop", { source: "hub", connectionId: "a", hubAppId: "shop", ...over });
+  const withMode = (hubOrigins: "apply" | "confirm", over: Partial<ExtensionConfig> = {}) =>
+    config({ connections: [connection("a", { hubOrigins }), connection("b", { hubOrigins })], ...over });
+  const merge = (stored: ExtensionConfig, caches: Record<string, unknown>) =>
+    mergeHubApps(frozen(stored), frozen(caches));
+  const originsOf = (merged: ExtensionConfig, hubAppId = "shop") =>
+    merged.profiles.find((entry) => entry.hubAppId === hubAppId)?.origins;
+  const LOCAL = { kind: "local" };
+
+  describe.each([
+    ["apply", "on"],
+    ["confirm", "pending"],
+  ] as const)("with %s", (mode, added) => {
+    it("updates a known app and keeps what was decided locally", () => {
+      const known = hubProfile({
+        appName: "Old",
+        appNameOverride: "Mine",
+        sessionLabel: "sprint",
+        sessionStrategy: "route",
+        origins: [{ origin: SITE, state: "declined" }, ...on(OTHER)],
+      });
+      const merged = merge(withMode(mode, { profiles: [known] }), { a: cache("a", [app([SITE, OTHER])]) });
+      expect(merged.profiles).toEqual([{ ...known, appName: "Shop", environment: "live" }]);
+    });
+
+    it(`adds a new app and a new origin as ${added} (AC6)`, () => {
+      const stored = withMode(mode, { profiles: [hubProfile({ origins: on() })] });
+      const merged = merge(stored, { a: cache("a", [app([SITE, OTHER]), app(["https://blog.test"], { id: "blog", name: "Blog" })]) });
+      expect(originsOf(merged)).toEqual([...on(), { origin: OTHER, state: added }]);
+      expect(merged.profiles[1]).toEqual({
+        id: "hub:a:blog",
+        appName: "Blog",
+        connectionId: "a",
+        environment: "live",
+        sessionLabel: DEFAULT_SETTINGS.sessionLabel,
+        sessionStrategy: DEFAULT_SETTINGS.sessionStrategy,
+        source: "hub",
+        hubAppId: "blog",
+        origins: [{ origin: "https://blog.test", state: added }],
+      });
+      expect(resolveOrigin(merged, OTHER)).toMatchObject(
+        mode === "apply" ? { kind: "profile", via: "hub", connection: { id: "a" } } : { ...LOCAL, reason: "unknown" },
+      );
+    });
+
+    it("moves an origin to the app that lists it now", () => {
+      const stored = withMode(mode, { profiles: [hubProfile({ origins: on() })] });
+      const merged = merge(stored, { a: cache("a", [app([]), app([SITE], { id: "blog" })]) });
+      expect(originsOf(merged)).toEqual([]);
+      expect(originsOf(merged, "blog")).toEqual([{ origin: SITE, state: added }]);
+    });
+
+    it("removes an origin or app the hub no longer lists (AC7)", () => {
+      const stored = withMode(mode, { profiles: [hubProfile({ origins: [...on(), ...on(OTHER)] })] });
+      expect(originsOf(merge(stored, { a: cache("a", [app([OTHER])]) }))).toEqual(on(OTHER));
+      expect(merge(stored, { a: cache("a", []) }).profiles).toEqual([]);
+    });
+
+    it("changes nothing without a valid list (AC7)", () => {
+      const stored = withMode(mode, { profiles: [hubProfile({ origins: on() })] });
+      const good = cache("a", []);
+      for (const bad of [
+        undefined,
+        null,
+        "x",
+        { endpoint: good.endpoint, attemptedAt: 1 },
+        { ...good, list: { ...good.list, environment: "prod" } },
+        cache("a", [app([SITE]), app([SITE], { id: "blog" })]),
+      ]) {
+        expect(merge(stored, { a: bad })).toEqual(stored);
+      }
+    });
+
+    it("gives the same result when merged twice", () => {
+      const stored = withMode(mode, { profiles: [hubProfile({ origins: on() }), catchAll], catchAllProfileId: "rest" });
+      const caches = { a: cache("a", [app([OTHER, SITE])]), b: cache("b", [app([OTHER])]) };
+      const once = merge(stored, caches);
+      expect(merge(once, caches)).toEqual(once);
+    });
+
+    it("keeps a switched-off site local while the hub removes and lists it again (AC5)", () => {
+      const stored = withMode(mode, {
+        profiles: [hubProfile({ origins: on() }), catchAll],
+        catchAllProfileId: "rest",
+        offOrigins: [SITE],
+      });
+      const removed = merge(stored, { a: cache("a", []) });
+      const again = merge(removed, { a: cache("a", [app([SITE])]) });
+      for (const merged of [removed, again]) {
+        expect(merged.offOrigins).toEqual([SITE]);
+        expect(resolveOrigin(merged, SITE)).toEqual({ kind: "local", reason: "disabled" });
+      }
+    });
+
+    it("never changes a local profile, which wins over the hub (AC4)", () => {
+      // Its hub id and connection look like a hub profile of this list; only `source` counts.
+      const local = profile("p", { connectionId: "b", origins: on() });
+      const lookalike = profile("q", { connectionId: "a", hubAppId: "shop", origins: on(OTHER) });
+      const merged = merge(withMode(mode, { profiles: [local, lookalike] }), { a: cache("a", [app([SITE])]) });
+      expect(merged.profiles.slice(0, 2)).toEqual([local, lookalike]);
+      expect(resolveOrigin(merged, SITE)).toMatchObject({ via: "local", connection: { id: "b" } });
+    });
+  });
+
+  it("turns pending on after switching to apply and keeps declined (S8)", () => {
+    const known = hubProfile({ origins: [{ origin: SITE, state: "pending" }, { origin: OTHER, state: "declined" }] });
+    const caches = { a: cache("a", [app([SITE, OTHER])]) };
+    expect(originsOf(merge(withMode("confirm", { profiles: [known] }), caches))).toEqual(known.origins);
+    expect(originsOf(merge(withMode("apply", { profiles: [known] }), caches))).toEqual([
+      ...on(),
+      { origin: OTHER, state: "declined" },
+    ]);
+  });
+
+  it("leaves pending alone until the new endpoint has listed the origin", () => {
+    const known = hubProfile({ origins: [{ origin: SITE, state: "pending" }] });
+    expect(merge(config({ profiles: [known] }), {}).profiles).toEqual([known]);
+  });
+
+  it("makes an origin of two hubs a conflict, or leaves it pending for the one to confirm (AC3)", () => {
+    const caches = { a: cache("a", [app([SITE])]), b: cache("b", [app([SITE])]) };
+    const stored = config({ profiles: [catchAll], catchAllProfileId: "rest" });
+    const merged = merge(stored, caches);
+    expect(resolveOrigin(merged, SITE)).toEqual({ kind: "local", reason: "conflict" });
+
+    // The user's pick survives the next merge.
+    const picked = merge(assignOrigin(merged, SITE, "hub:b:shop"), caches);
+    expect(resolveOrigin(picked, SITE)).toMatchObject({ via: "hub", connection: { id: "b" } });
+
+    const oneConfirms = { ...stored, connections: [connection("a"), connection("b", { hubOrigins: "confirm" })] };
+    expect(resolveOrigin(merge(oneConfirms, caches), SITE)).toMatchObject({ via: "hub", connection: { id: "a" } });
+  });
+
+  it("ignores a cache of another endpoint or an unknown connection", () => {
+    const stored = config({ profiles: [hubProfile({ origins: on() })] });
+    const list = cache("a", [app([OTHER])]);
+    expect(merge(stored, { a: { ...list, endpoint: "https://a.hub.test/other" } })).toEqual(stored);
+    expect(merge(stored, { a: { ...list, endpoint: "" } })).toEqual(stored);
+    expect(merge(stored, { gone: list })).toEqual(stored);
+    expect(merge(stored, Object.create({ a: list }) as Record<string, unknown>)).toEqual(stored);
+    // The same endpoint in another spelling is the same hub.
+    expect(originsOf(merge(stored, { a: { ...list, endpoint: "https://A.hub.test/api/" } }))).toEqual(on(OTHER));
+  });
+
+  it("does not guess which of two connections with one id a cache belongs to", () => {
+    const stored = config({ connections: [connection("a"), connection("a", { endpoint: "https://b.hub.test/api" })] });
+    expect(merge(stored, { a: cache("a", [app([SITE])]) })).toEqual(stored);
+  });
+
+  it("gives a new profile an id no other profile has", () => {
+    // A second profile with the catch-all's id would switch the catch-all off.
+    const rest = profile("hub:a:shop", { connectionId: "b" });
+    const merged = merge(config({ profiles: [rest], catchAllProfileId: rest.id }), { a: cache("a", [app([SITE])]) });
+    expect(merged.profiles.map((entry) => entry.id)).toEqual(["hub:a:shop", "hub:a:shop-2"]);
+    expect(resolveOrigin(merged, OTHER)).toMatchObject({ via: "catch-all", connection: { id: "b" } });
+  });
+
+  it("makes the connection of a listed app referenced (AC21)", () => {
+    const stored = config();
+    expect(referencedConnections(stored)).toEqual([]);
+    expect(referencedConnections(merge(stored, { a: cache("a", [app([SITE])]) })).map((entry) => entry.id)).toEqual(["a"]);
+
+    const empty = merge(stored, { a: cache("a", []) });
+    expect(referencedConnections(empty)).toEqual([]);
+    expect(appListConnections(empty).map((entry) => entry.id)).toEqual(["a", "b"]);
+  });
+
+  it("does not let a cached list wake a dormant connection (AC22)", () => {
+    const stored = config({ connections: [connection("a", { dormant: true })] });
+    const caches = { a: cache("a", [app([SITE])]) };
+    expect(merge(stored, caches)).toEqual(stored);
+    expect(resolveOrigin(merge(wakeConnection(stored, "a"), caches), SITE)).toMatchObject({ connection: { id: "a" } });
+  });
+
+  it("knows when a list dropped something that is still stored", () => {
+    const stored = config({
+      profiles: [profile("h", { source: "hub", connectionId: "a", hubAppId: "shop", origins: [...on(), ...on("https://b.test")] })],
+    });
+    const read = (...origins: string[]) => ({
+      [CONFIG_KEY]: stored,
+      [`${HUB_APPS_PREFIX}a`]: {
+        endpoint: "https://a.hub.test/api",
+        attemptedAt: 0,
+        list: { revision: 1, environment: "dev", apps: [{ id: "shop", name: "Shop", origins }] },
+      },
+    });
+    expect(hasDroppedHubEntries({ [CONFIG_KEY]: stored })).toBe(false);
+    expect(hasDroppedHubEntries(read(SITE, "https://b.test", "https://new.test"))).toBe(false);
+    expect(hasDroppedHubEntries(read(SITE))).toBe(true);
+    const gone = read();
+    gone[`${HUB_APPS_PREFIX}a`] = { endpoint: "https://a.hub.test/api", list: { revision: 2, environment: "dev", apps: [] } } as never;
+    expect(hasDroppedHubEntries(gone)).toBe(true);
+  });
+
+  it("is applied to a storage read by effectiveConfig", () => {
+    const stored = config();
+    const entries = { [CONFIG_KEY]: stored, [`${HUB_APPS_PREFIX}a`]: cache("a", [app([SITE])]), a: cache("a", []) };
+    expect(effectiveConfig(frozen(entries))).toEqual(merge(stored, { a: cache("a", [app([SITE])]) }));
+    expect(effectiveConfig({ [CONFIG_KEY]: stored })).toEqual(stored);
+    expect(effectiveConfig({})).toEqual(configFrom({}));
   });
 });

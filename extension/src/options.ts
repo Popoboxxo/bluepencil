@@ -6,11 +6,14 @@
  * connections live in `profiles.ts` and `settings.ts`, the modules the service worker also uses, so
  * the page cannot save a value the worker would later reject.
  *
- * Two copies of this page can be open. Each save therefore starts from a fresh read and changes only
- * the edited object (`updateConfig`), so an older copy cannot undo what a newer one decided.
+ * Two copies of this page can be open. Each save therefore starts from a fresh read (`updateConfig`)
+ * and applies only the fields changed since the form was filled (`changedFields`), so an older copy
+ * cannot undo what a newer one decided.
  */
-import { insecureEndpointRefusal, probeConnection } from "./connection";
+import { applyConnectionBlock, parseConnectionBlock, previewOrigins, type ConnectionBlock } from "./connection-block";
+import { insecureEndpointRefusal, probeConnection, redactEndpoint } from "./connection";
 import { configuredCredential, type CredentialMode } from "./credential";
+import { HUB_APPS_PREFIX, readConfigEntries, refreshHubApps, type RefreshOutcome, type StorageArea } from "./hub-apps";
 import { badgeFor, PENDING_KEY } from "./pending";
 import {
   decideSave,
@@ -24,8 +27,11 @@ import {
   changeEndpoint,
   CONFIG_KEY,
   configFrom,
+  declineOrigin,
   deleteConnection,
+  effectiveConfig,
   endpointKey,
+  hasDroppedHubEntries,
   parseSiteOrigin,
   resolveOrigin,
   switchOff,
@@ -40,14 +46,8 @@ import { normaliseOrigin } from "../../src/core/origin";
 import { DEFAULT_SETTINGS, expiryOfToken, normalizeSettings, type ExtensionSettings } from "./settings";
 import { describeShortcut, type AssignedCommand } from "./shortcut";
 
-/** The part of a `chrome.storage` area this page uses. */
-export interface StorageArea {
-  get(keys: string[]): Promise<Record<string, unknown>>;
-  set(items: Record<string, unknown>): Promise<void>;
-}
-
 declare const chrome: {
-  storage: { local: StorageArea; session: StorageArea };
+  storage: { local: StorageArea & { remove(keys: string[]): Promise<void> }; session: StorageArea };
   permissions: {
     contains(permissions: { origins: string[] }): Promise<boolean>;
     request(permissions: { origins: string[] }): Promise<boolean>;
@@ -58,27 +58,38 @@ declare const chrome: {
   };
 };
 
-/** The settings of 0.19 and older: read until a v2 config is stored, never written. */
-const SETTINGS_KEY = "bluepencil:settings";
+/** The name of the browser-wide lock around one read and write of the config. */
+const CONFIG_LOCK = "bluepencil:config";
 
-/** The save in progress. Two quick clicks would otherwise both read before either has written. */
+/**
+ * The save in progress in this copy of the page. Two quick clicks would otherwise both read before
+ * either has written.
+ */
 let lastUpdate: Promise<unknown> = Promise.resolve();
 
 /**
  * Applies one change to what is stored now, not to what this page showed when it was opened.
  *
+ * The lock covers other open copies of the page; a browser without it still has the queue of this one.
  * A change that throws stores nothing. A connection some profile uses is never stored as dormant.
+ *
+ * The change sees the hub's apps as this page shows them, so it can refer to them. They are stored with
+ * it, and the cached list is applied to them again on every read.
  */
 export function updateConfig(
   area: StorageArea,
   change: (config: ExtensionConfig) => ExtensionConfig,
 ): Promise<ExtensionConfig> {
-  const update = lastUpdate.then(async () => {
-    const current = configFrom(await area.get([CONFIG_KEY, SETTINGS_KEY]));
-    const next = wakeReferenced(change(current));
+  const run = async (): Promise<ExtensionConfig> => {
+    const entries = await readConfigEntries(area);
+    const changed = change(effectiveConfig(entries));
+    // Merged again: switching a hub to "use them immediately" turns its waiting addresses on.
+    const next = wakeReferenced(effectiveConfig({ ...entries, [CONFIG_KEY]: changed }));
     await area.set({ [CONFIG_KEY]: next });
     return next;
-  });
+  };
+  const locks = navigator.locks as LockManager | undefined;
+  const update = lastUpdate.then(() => (locks === undefined ? run() : locks.request(CONFIG_LOCK, run)));
   lastUpdate = update.catch(() => undefined);
   return update;
 }
@@ -236,24 +247,85 @@ async function releaseGrant(after: ExtensionConfig, removedEndpoint: string): Pr
   }
 }
 
+/**
+ * Runs a write that Chrome has just granted a hub origin for. If it fails, the grant goes back, unless a
+ * connection that is stored now uses it.
+ */
+async function writeOrRelease(write: () => Promise<void>, endpoint: () => string): Promise<void> {
+  try {
+    await write();
+  } catch (error) {
+    await refresh();
+    await releaseGrant(config, endpoint());
+    throw error;
+  }
+}
+
 // --- config edits --------------------------------------------------------------------------------
 //
 // Pure. An error thrown here is the sentence the user reads, and nothing is stored.
 
 type ConnectionDraft = Omit<HubConnection, "id" | "dormant">;
 
-/** Adds (`existing: false`) or replaces one connection, and wakes it: the user saved it. */
-function putConnection(
-  config: ExtensionConfig,
-  id: string,
-  existing: boolean,
-  draft: ConnectionDraft,
-): ExtensionConfig {
+interface ConnectionEdit {
+  id: string;
+  existing: boolean;
+  /** The form when it was filled, and when it was submitted. */
+  shown: ConnectionDraft;
+  form: ConnectionDraft;
+}
+
+/** The fields the user changed. Everything else keeps the value that is stored by now. */
+function changedFields<T extends object>(shown: T, form: T): Partial<T> {
+  const changed = Object.entries(form).filter(([name, value]) => value !== shown[name as keyof T]);
+  return Object.fromEntries(changed) as Partial<T>;
+}
+
+/** The scheme, host and port a credential would be sent to; `null` for something that is no address. */
+function hostOf(endpoint: string): string | null {
+  return hubOriginPattern(endpoint) === null ? null : new URL(endpoint.trim()).origin;
+}
+
+/** One edit on top of the connection as stored now. A credential stays with the host it was given for. */
+function mergeConnection(stored: HubConnection, { shown, form }: ConnectionEdit): HubConnection {
+  const changes = changedFields(shown, form);
+  // The mode describes the token, so a new token brings its own.
+  if (changes.token !== undefined) changes.auth = form.auth;
+  if (hostOf(form.endpoint) !== hostOf(shown.endpoint)) {
+    // Entered again for the new host, even where the value happens to be the old one.
+    const { auth, token, allowInsecureEndpoint } = form;
+    Object.assign(changes, { auth, token, allowInsecureEndpoint });
+  } else if (
+    hostOf(stored.endpoint) !== hostOf(shown.endpoint) &&
+    (["endpoint", "auth", "token", "allowInsecureEndpoint"] as const).some((field) => field in changes)
+  ) {
+    throw new Error("this connection was moved to another host in another tab. Open it again to change it.");
+  }
+  const merged = { ...stored, ...changes };
+  // Derived from the token rather than typed, so the user cannot state a wrong one.
+  return { ...merged, tokenExpiresAt: expiryOfToken(merged.token) };
+}
+
+/** Adds (`existing: false`) or changes one connection, and wakes it: the user saved it. */
+function putConnection(config: ExtensionConfig, edit: ConnectionEdit): ExtensionConfig {
+  const { id, existing } = edit;
+  const stored = config.connections.find((entry) => entry.id === id);
+  const draft = stored === undefined ? edit.form : mergeConnection(stored, edit);
   const key = endpointKey(draft.endpoint);
-  if (key === null) throw new Error("the hub URL must not contain a user name or password.");
+  if (key === null) {
+    throw new Error("the hub URL must not contain a user name, a password, a query (?) or a fragment (#).");
+  }
+  // ADR-0.12-S2 (AC-B60), judged on what would be stored: another tab may have revoked the opt-in.
+  const refusal = insecureSaveRefusal({
+    endpoint: draft.endpoint,
+    auth: draft.auth,
+    allowInsecure: draft.allowInsecureEndpoint,
+  });
+  if (refusal !== null) throw new Error(refusal.message);
   const twin = config.connections.find((entry) => entry.id !== id && endpointKey(entry.endpoint) === key);
   if (twin !== undefined) {
-    throw new Error(`there is already a connection to ${twin.endpoint}. Edit that one, or use it in a profile.`);
+    const address = redactEndpoint(twin.endpoint);
+    throw new Error(`there is already a connection to ${address}. Edit that one, or use it in a profile.`);
   }
   if (!existing) {
     return { ...config, connections: [...config.connections, { ...draft, id, dormant: false }] };
@@ -270,50 +342,73 @@ function putConnection(
   );
 }
 
+type ProfileFields = Pick<
+  Profile,
+  "appName" | "environment" | "sessionLabel" | "sessionStrategy" | "connectionId"
+>;
+
 interface ProfileDraft {
   id: string;
   existing: boolean;
-  fields: Pick<Profile, "appName" | "environment" | "sessionLabel" | "sessionStrategy" | "connectionId">;
+  fields: ProfileFields;
+  /** The part of `fields` the user changed. */
+  changes: Partial<ProfileFields>;
   /** Only what the user changed in this form, so a decision made in another tab survives. */
   added: string[];
   removed: string[];
 }
 
 function putProfile(config: ExtensionConfig, draft: ProfileDraft): ExtensionConfig {
-  const { id, existing, fields, added, removed } = draft;
+  const { id, existing, fields, changes, added, removed } = draft;
   const current = config.profiles.find((entry) => entry.id === id);
   if (existing && current === undefined) throw new Error("this profile was deleted in another tab.");
-  const { appName, sessionLabel, sessionStrategy } = fields;
 
   let next: Profile;
   if (current?.source === "hub") {
     // The hub owns name, environment and connection; a different name is kept as a local override.
-    const { appNameOverride: _previous, ...rest } = current;
+    const { appNameOverride: previous, ...rest } = current;
+    const name = changes.appName ?? previous ?? "";
     next = {
       ...rest,
-      sessionLabel,
-      sessionStrategy,
-      ...(appName === "" || appName === current.appName ? {} : { appNameOverride: appName }),
+      sessionLabel: changes.sessionLabel ?? current.sessionLabel,
+      sessionStrategy: changes.sessionStrategy ?? current.sessionStrategy,
+      ...(name === "" || name === current.appName ? {} : { appNameOverride: name }),
       origins: current.origins.map((entry) =>
         removed.includes(entry.origin) ? { ...entry, state: "declined" as const } : entry,
       ),
     };
   } else {
-    if (fields.connectionId !== null && !config.connections.some((entry) => entry.id === fields.connectionId)) {
+    const { appName, environment, sessionLabel, sessionStrategy, connectionId } = { ...fields, ...current, ...changes };
+    if (connectionId !== null && !config.connections.some((entry) => entry.id === connectionId)) {
       throw new Error("the chosen connection no longer exists. Choose another one.");
     }
     next = {
       id,
-      ...fields,
+      appName,
+      environment,
+      sessionLabel,
+      sessionStrategy,
+      connectionId,
       source: "local",
       origins: (current?.origins ?? []).filter((entry) => !removed.includes(entry.origin)),
     };
   }
+  const foreign = added.find((site) => !canHoldSite(next, site));
+  if (foreign !== undefined) throw notListed(foreign);
   const profiles =
     current === undefined
       ? [...config.profiles, next]
       : config.profiles.map((entry) => (entry.id === id ? next : entry));
   return added.reduce((result, site) => assignOrigin(result, site, id), { ...config, profiles });
+}
+
+/** A site the hub does not list would be gone from its profile with the next read (`mergeHubApps`). */
+function canHoldSite(profile: Profile, site: string): boolean {
+  return profile.source === "local" || profile.origins.some((entry) => entry.origin === site);
+}
+
+function notListed(site: string): Error {
+  return new Error(`the hub decides which sites its app has, and ${site} is not one. Use a profile of your own.`);
 }
 
 function removeProfile(config: ExtensionConfig, id: string): ExtensionConfig {
@@ -407,13 +502,22 @@ let config: ExtensionConfig = configFrom({});
 let clickedSites: string[] = [];
 /** Whether the config still comes from the settings of 0.19, so the catch-all needs an explanation. */
 let migrated = false;
+/** What the general form showed after it was filled; a save applies the difference. */
+let shownGeneral: GeneralFields;
 /** The connection in the form, as it was when it was opened; `null` for a new one. */
 let editedConnection: HubConnection | null = null;
+/** What the connection form showed after it was filled. */
+let shownConnection: ConnectionDraft;
+/** Counts how often the connection form was filled, so a slow save knows whether it is still its own. */
+let connectionFormGeneration = 0;
 /** The hub host the credential in the form was entered for. */
 let credentialHost: string | null = null;
 /** The profile in the form, as it was when it was opened; `null` for a new one. */
 let editedProfile: Profile | null = null;
+/** What the fields of the profile form showed after it was filled. */
+let shownProfile: ProfileFields;
 
+type GeneralFields = ExtensionConfig["global"];
 type StatusKind = "ok" | "error" | "warn" | "";
 
 /**
@@ -509,8 +613,8 @@ function readForm(): Record<string, unknown> {
 }
 
 async function readStored(): Promise<void> {
-  const entries = await chrome.storage.local.get([CONFIG_KEY, SETTINGS_KEY]);
-  config = configFrom(entries);
+  const entries = await readConfigEntries(chrome.storage.local);
+  config = effectiveConfig(entries);
   migrated = entries[CONFIG_KEY] === undefined && config.catchAllProfileId !== null;
   clickedSites = await readClickedSites();
 }
@@ -522,8 +626,7 @@ async function load(): Promise<void> {
   } catch (error) {
     problem = `Could not read the stored settings: ${String(error)}`;
   }
-  const { language, identity, localStore, mountAlongsideHost } = config.global;
-  fill({ language, identity, store: localStore, mountAlongsideHost });
+  showGeneral();
   render();
   editProfile(null);
   // Last: it fills the credential hint, which tells an observer that the page is ready.
@@ -531,6 +634,89 @@ async function load(): Promise<void> {
   // A hub granted in an earlier session must not trigger a prompt on the first Save.
   for (const entry of config.connections) void observePermission(entry.endpoint);
   if (problem !== null) say(problem, "error");
+  refreshAppLists().catch(() => {
+    // The last lists stay in use, and `problem` says that the storage cannot be read.
+  });
+}
+
+/** What the last request for the app list of a connection brought, by connection id. */
+const appListState = new Map<string, RefreshOutcome>();
+
+/**
+ * Asks the hubs for their app lists and shows each answer as it comes. The page does not wait for it.
+ * Rejects only when the storage cannot be read.
+ */
+async function refreshAppLists(): Promise<RefreshOutcome[]> {
+  // First with the lists a toolbar click fetched: the hub may list a removed address again by now.
+  await forgetDropped();
+  const shown: Promise<void>[] = [];
+  const outcomes = await refreshHubApps(
+    {
+      area: chrome.storage.local,
+      fetch,
+      contains: containsPattern,
+      now: () => Date.now(),
+    },
+    {
+      force: true,
+      onOutcome: ({ id }, outcome) => {
+        appListState.set(id, outcome);
+        shown.push(outcome.kind === "updated" ? forgetDropped().then(refresh) : Promise.resolve(render()));
+      },
+    },
+  );
+  await Promise.all(shown);
+  return outcomes;
+}
+
+/**
+ * Removes what the hubs no longer list from the stored config, so that an address which comes back is a
+ * new one and waits for confirmation again. Writes only if there is something to remove.
+ */
+async function forgetDropped(): Promise<void> {
+  try {
+    if (!hasDroppedHubEntries(await readConfigEntries(chrome.storage.local))) return;
+    config = await updateConfig(chrome.storage.local, (current) => current);
+  } catch {
+    // Every reader applies the lists again; the next refresh tries to store it again.
+  }
+}
+
+/** The *Refresh* button. */
+async function refreshOnRequest(): Promise<void> {
+  const generation = beginStatus();
+  const button = byId<HTMLButtonElement>("refresh-apps");
+  button.disabled = true;
+  say("Asking the hubs for their app lists…");
+  try {
+    const outcomes = await refreshAppLists();
+    if (outcomes.length === 0) {
+      sayIfCurrent(generation, "There is no connection to ask.");
+    } else if (outcomes.some(({ kind }) => kind === "failed")) {
+      sayIfCurrent(generation, "Not every hub gave its app list. The list of connections says why.", "warn");
+    } else {
+      sayIfCurrent(generation, "The app lists are up to date.", "ok");
+    }
+  } catch (error) {
+    sayIfCurrent(generation, `Could not refresh: ${error instanceof Error ? error.message : String(error)}`, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/** What the page knows about a hub's app list, or `null` before the first answer. */
+function describeAppList(connection: HubConnection, apps: number): string | null {
+  const outcome = appListState.get(connection.id);
+  switch (outcome?.kind) {
+    case "updated":
+      return `App list: ${apps} ${apps === 1 ? "app" : "apps"}.`;
+    case "no_list":
+      return "This hub has no app list.";
+    case "failed":
+      return `The app list could not be fetched: ${outcome.reason}. The last one stays in use.`;
+    default:
+      return null;
+  }
 }
 
 /** Shows what another tab or a toolbar click changed. The forms keep what is being typed. */
@@ -545,29 +731,55 @@ async function refresh(): Promise<void> {
 
 // --- general -------------------------------------------------------------------------------------
 
-function saveGeneral(): void {
+function showGeneral(): void {
+  const { language, identity, localStore, mountAlongsideHost } = config.global;
+  fill({ language, identity, store: localStore, mountAlongsideHost });
+  shownGeneral = readGeneral();
+}
+
+function readGeneral(): GeneralFields {
   const { language, identity, store: chosen, mountAlongsideHost } = normalizeSettings(readForm());
   // The select does not offer the hub: a hub is chosen per profile.
   const localStore = chosen === "http" ? "chromeStorage" : chosen;
-  void commit((current) => ({ ...current, global: { language, identity, localStore, mountAlongsideHost } }));
+  return { language, identity, localStore, mountAlongsideHost };
+}
+
+function saveGeneral(): void {
+  const changes = changedFields(shownGeneral, readGeneral());
+  void commit((current) => ({ ...current, global: { ...current.global, ...changes } }), showGeneral);
 }
 
 // --- connections ---------------------------------------------------------------------------------
 
-function hostOf(endpoint: string): string | null {
-  const key = endpointKey(endpoint);
-  return key === null ? null : new URL(key).origin;
+/** The connection form as it would be stored. */
+function readConnection(): ConnectionDraft {
+  const settings = normalizeSettings(readForm());
+  // The token is stored the way the layer and the probe use it — `configuredCredential` trims it
+  // and maps a whitespace-only paste to "none" (#110).
+  const token = configuredCredential(settings.token) ?? "";
+  return {
+    // Stored exactly as typed, trailing slash included (#110). Only the blanks around a paste go.
+    endpoint: settings.endpoint.trim(),
+    auth: settings.auth,
+    token,
+    tokenExpiresAt: expiryOfToken(token),
+    deviceName: settings.deviceName,
+    allowInsecureEndpoint: settings.allowInsecureEndpoint,
+    hubOrigins: select("hubOrigins").value === "apply" ? "apply" : "confirm",
+  };
 }
 
 /** Opens a connection in the form, or an empty form for a new one. */
 function editConnection(connection: HubConnection | null): void {
+  connectionFormGeneration += 1;
   editedConnection = connection;
   credentialHost = connection === null ? null : hostOf(connection.endpoint);
   const { endpoint, auth, token, deviceName, allowInsecureEndpoint } = connection ?? DEFAULT_SETTINGS;
   fill({ endpoint, auth, token, deviceName, allowInsecureEndpoint });
   select("hubOrigins").value = connection?.hubOrigins ?? "apply";
+  shownConnection = readConnection();
   byId("connection-form-title").textContent =
-    connection === null ? "Add a connection" : `Edit ${connection.endpoint}`;
+    connection === null ? "Add a connection" : `Edit ${redactEndpoint(connection.endpoint)}`;
   byId("connection-cancel").hidden = connection === null;
   describeCredential();
   if (connection !== null) void observePermission(connection.endpoint);
@@ -577,17 +789,19 @@ function editConnection(connection: HubConnection | null): void {
  * Empties the credential fields when the address now names another host, and says whether it did.
  *
  * Token and cleartext opt-in were given for the old host, so they are asked for again. A token typed
- * since the connection was opened is not the stored one and stays.
+ * since the form was filled or saved stays. `shownConnection` counts as well as `editedConnection`:
+ * after a save that left the form open, another tab may have stored a different token or host.
  */
 function dropOldCredential(): boolean {
   const host = hostOf(input("endpoint").value);
   if (editedConnection === null || host === null || host === credentialHost) return false;
   credentialHost = host;
-  if (host === hostOf(editedConnection.endpoint)) return false;
+  if (host === hostOf(shownConnection.endpoint)) return false;
 
   const token = input("token");
   const optIn = input("allowInsecureEndpoint");
-  const stale = token.value !== "" && token.value === editedConnection.token;
+  const given = configuredCredential(token.value) ?? "";
+  const stale = given !== "" && (given === shownConnection.token || given === editedConnection.token);
   if (stale) token.value = "";
   const dropped = stale || optIn.checked;
   optIn.checked = false;
@@ -607,6 +821,11 @@ const ASK_CREDENTIAL = "This address is another host. Enter its credential again
  */
 async function testConnection_(): Promise<void> {
   const generation = beginStatus();
+  // A click can come without the `change` event that normally does this.
+  if (dropOldCredential()) {
+    say(ASK_CREDENTIAL, "warn");
+    return;
+  }
   testConnection.disabled = true;
   say("Testing…");
   try {
@@ -655,44 +874,21 @@ function save_(): void {
     say(ASK_CREDENTIAL, "warn");
     return;
   }
-  const settings = normalizeSettings(readForm());
-  // Stored exactly as typed, trailing slash included (#110). Only the blanks around a paste go.
-  const endpoint = settings.endpoint.trim();
-  // The token is stored the way the layer and the probe use it — `configuredCredential` trims it
-  // and maps a whitespace-only paste to "none" (#110).
-  const token = configuredCredential(settings.token) ?? "";
-  const draft: ConnectionDraft = {
-    endpoint,
-    auth: settings.auth,
-    token,
-    // Derived from the token rather than typed, so the user cannot state a wrong one.
-    tokenExpiresAt: expiryOfToken(token),
-    deviceName: settings.deviceName,
-    allowInsecureEndpoint: settings.allowInsecureEndpoint,
-    hubOrigins: select("hubOrigins").value === "apply" ? "apply" : "confirm",
-  };
+  const formGeneration = connectionFormGeneration;
   const existing = editedConnection !== null;
   const id = editedConnection?.id ?? crypto.randomUUID();
+  const form = readConnection();
+  const edit: ConnectionEdit = { id, existing, shown: shownConnection, form };
 
-  // ADR-0.12-S2 (AC-B60): a credential must not go over plain HTTP to anything but this machine.
-  // Refused here — before `saveInGesture` asks Chrome for the origin and before `persist` — so a
-  // refused endpoint is neither granted a permission nor written. No silent downgrade to https;
-  // the cleartext-to-LAN case is allowed only through the explicit `allowInsecureEndpoint` opt-in
-  // from the connection form, which is labelled as insecure and off by default.
-  const refusal = insecureSaveRefusal({
-    endpoint,
-    auth: settings.auth,
-    allowInsecure: settings.allowInsecureEndpoint,
-  });
-  if (refusal !== null) {
-    say(refusal.message, "error");
-    return;
-  }
-  // The same check runs again on the fresh config. Here it saves a permission prompt for nothing. An
-  // address without a usable host is left to `decideSave`, which has the message for it.
+  // ADR-0.12-S2 (AC-B60): `putConnection` refuses a credential over plain HTTP to anything but this
+  // machine, unless the labelled opt-in is ticked. It runs here — before `saveInGesture` asks Chrome
+  // for the origin — so a refused endpoint is neither granted a permission nor written, and again on
+  // the fresh config. An address without a usable host is left to `decideSave`, which has the message.
+  let { endpoint } = form;
   if (hubOriginPattern(endpoint) !== null) {
     try {
-      putConnection(config, id, existing, draft);
+      const planned = putConnection(config, edit).connections.find((entry) => entry.id === id);
+      endpoint = planned?.endpoint ?? endpoint;
     } catch (error) {
       say(failure(error), "error");
       return;
@@ -700,18 +896,61 @@ function save_(): void {
   }
 
   save.disabled = true;
-  const persist = async (): Promise<void> => {
+  const write = async (): Promise<void> => {
+    // It was about the address or credential before this save.
+    appListState.delete(id);
     let previous: string | null = null;
     await store((current) => {
       previous = current.connections.find((entry) => entry.id === id)?.endpoint ?? null;
-      return putConnection(current, id, existing, draft);
+      return putConnection(current, edit);
     });
     if (previous !== null) await releaseGrant(config, previous);
+    // Another tab may have moved the connection away from the address this one asked for.
+    await releaseGrant(config, endpoint);
   };
 
-  /** Runs the save for an already-resolved permission state. Synchronous through the request seam. */
-  const finish = (permission: PermissionState): void => {
-    void saveInGesture(
+  void saveWithGrant(endpoint, () => writeOrRelease(write, () => endpoint))
+    .then((result) => {
+      if (!result.ok) {
+        // `permission_denied` lands here for both a session refusal and a refusal in this click;
+        // neither may write settings (no `set` in the rejected branch at all).
+        sayIfCurrent(generation, result.message, "error");
+        return;
+      }
+      // While Chrome asked, the user may have opened another connection in the form.
+      const sameForm = formGeneration === connectionFormGeneration;
+      if (generation !== statusGeneration) {
+        // A probe started meanwhile and reports on what is on screen, so the fields stay. The form
+        // still belongs to the stored connection now, or the next Save would add it twice.
+        if (sameForm) {
+          editedConnection = config.connections.find((entry) => entry.id === id) ?? null;
+          shownConnection = form;
+          credentialHost = hostOf(form.endpoint);
+        }
+        return;
+      }
+      // Back to an empty form: values pasted next are for the next hub, not over this one.
+      if (sameForm) editConnection(null);
+      if (!existing) offerToNewProfile(id);
+      say("Saved.", "ok");
+    })
+    .catch((error: unknown) => {
+      sayIfCurrent(generation, failure(error), "error");
+    })
+    .finally(() => {
+      save.disabled = false;
+    });
+}
+
+/**
+ * Persists something that names a hub, once Chrome has granted that hub's origin.
+ *
+ * Synchronous through the request seam: called from a submit handler, the request still runs inside
+ * the user gesture.
+ */
+function saveWithGrant(endpoint: string, persist: () => Promise<void>): Promise<SaveDecision> {
+  const finish = (permission: PermissionState): Promise<SaveDecision> =>
+    saveInGesture(
       { store: "http", endpoint, permission },
       {
         request: async (pattern) => {
@@ -729,65 +968,330 @@ function save_(): void {
         },
         persist,
       },
-    )
-      .then((result) => {
-        if (!result.ok) {
-          // `permission_denied` lands here for both a session refusal and a refusal in this click;
-          // neither may write settings (no `set` in the rejected branch at all).
-          sayIfCurrent(generation, result.message, "error");
-          return;
-        }
-        const saved = config.connections.find((entry) => entry.id === id) ?? null;
-        if (generation !== statusGeneration) {
-          // A probe started meanwhile and reports on what is on screen, so the fields stay. The form
-          // still belongs to the stored connection now, or the next Save would add it twice.
-          editedConnection = saved;
-          credentialHost = hostOf(endpoint);
-          return;
-        }
-        // Back to an empty form: values pasted next are for the next hub, not over this one.
-        editConnection(null);
-        if (!existing) offerToNewProfile(id);
-        say("Saved.", "ok");
-      })
-      .catch((error: unknown) => {
-        sayIfCurrent(generation, failure(error), "error");
-      })
-      .finally(() => {
-        save.disabled = false;
-      });
-  };
+    );
 
   const permission = permissionFor(endpoint);
-  if (permission === "denied") {
-    // A grant made in `chrome://extensions` while this page is open must be usable without a
-    // reload. This branch never asks for a permission, so the extra `contains` round cannot lose a
-    // gesture; a still-refused origin reaches `finish("denied")` and writes nothing.
-    void observePermission(endpoint).then(() => finish(permissionFor(endpoint)));
-    return;
-  }
-  finish(permission);
+  // A grant made in `chrome://extensions` while this page is open must be usable without a
+  // reload. This branch never asks for a permission, so the extra `contains` round cannot lose a
+  // gesture; a still-refused origin reaches `finish("denied")` and writes nothing.
+  return permission === "denied"
+    ? observePermission(endpoint).then(() => finish(permissionFor(endpoint)))
+    : finish(permission);
 }
 
-function deleteConnection_(connection: HubConnection): void {
-  const users = config.profiles.filter((profile) => profile.connectionId === connection.id);
-  if (users.length > 0) {
-    refuse(`This connection is used by ${users.map(profileLabel).join(" and ")}. Change those profiles first.`);
+// --- paste connection ----------------------------------------------------------------------------
+
+/** What a pasted block meets in the config: its connection, and each site it lists. */
+interface PasteTarget {
+  /** The connection with the block's endpoint, `null` when Save adds a new one. */
+  connectionId: string | null;
+  sites: PasteSite[];
+  /** The profile that serves the sites no profile lists, `null` without one. */
+  catchAll: string | null;
+}
+
+interface PasteSite {
+  appId: string;
+  origin: string;
+  takenBy: string | null;
+  /** The user declined this site for this app before. */
+  declined: boolean;
+  off: boolean;
+}
+
+/** The block in the preview. `null` while the field is empty or holds no valid block. */
+let pasted: { text: string; block: ConnectionBlock; needsCredential: boolean; target: PasteTarget } | null = null;
+
+function pasteTarget(current: ExtensionConfig, block: ConnectionBlock): PasteTarget {
+  const connectionId =
+    current.connections.find((entry) => endpointKey(entry.endpoint) === block.endpoint)?.id ?? null;
+  const catchAll = current.profiles.find((profile) => profile.id === current.catchAllProfileId);
+  return {
+    connectionId,
+    catchAll: catchAll === undefined ? null : profileLabel(catchAll),
+    sites: previewOrigins(current, block).map((entry) => ({
+      ...entry,
+      declined: current.profiles.some(
+        (profile) =>
+          connectionId !== null &&
+          profile.source === "hub" &&
+          profile.connectionId === connectionId &&
+          profile.hubAppId === entry.appId &&
+          profile.origins.some((known) => known.origin === entry.origin && known.state === "declined"),
+      ),
+      off: current.offOrigins.includes(entry.origin),
+    })),
+  };
+}
+
+const pasteText = (): HTMLTextAreaElement => byId<HTMLTextAreaElement>("paste-block");
+const siteBoxes = (): HTMLInputElement[] => [
+  ...byId("paste-sites").querySelectorAll<HTMLInputElement>("input[type=checkbox]"),
+];
+
+/** Shows what is in the field and returns why it cannot be used. Stores nothing. */
+function readPaste(): string | null {
+  const text = pasteText().value;
+  input("paste-credential").value = "";
+  input("paste-replace").checked = false;
+  pasted = null;
+  const result = text.trim() === "" ? null : parseConnectionBlock(text);
+  if (result?.ok === true) {
+    const { block, ignored, needsCredential } = result;
+    pasted = { text, block, needsCredential, target: pasteTarget(config, block) };
+    showPaste(ignored);
+  }
+  byId("paste-preview").hidden = pasted === null;
+  byId("paste-save").hidden = pasted === null;
+  byId("paste-actions").hidden = text === "";
+  return result?.ok === false ? `This block cannot be used: ${result.error}.` : null;
+}
+
+function previewPaste(): void {
+  beginStatus();
+  const problem = readPaste();
+  say(problem ?? "", problem === null ? "" : "error");
+}
+
+function cancelPaste(): void {
+  pasteText().value = "";
+  previewPaste();
+}
+
+function showPaste(ignored: readonly string[]): void {
+  if (pasted === null) return;
+  const { block, needsCredential } = pasted;
+  const facts = [
+    `Hub: ${block.endpoint}`,
+    `Environment: ${block.environment}`,
+    `Authentication: ${describePastedCredential(block, needsCredential)}`,
+  ];
+  if (block.deviceName !== "") facts.push(`Device name: ${block.deviceName}`);
+  if (ignored.length > 0) {
+    // The names are pasted text of any length.
+    const names = ignored.slice(0, 10).map((name) => (name.length > 60 ? `${name.slice(0, 60)}…` : name));
+    const more = ignored.length > names.length ? ` and ${ignored.length - names.length} more` : "";
+    facts.push(`Ignored fields: ${names.join(", ")}${more}`);
+  }
+  byId("paste-facts").replaceChildren(
+    ...facts.map((fact) => {
+      const item = document.createElement("li");
+      item.textContent = fact;
+      return item;
+    }),
+  );
+  showPasteTarget([]);
+}
+
+/** Never shows the credential, not even its length. */
+function describePastedCredential(block: ConnectionBlock, needsCredential: boolean): string {
+  if (block.auth === "none") return "none";
+  const kind = block.auth === "secret" ? "shared secret" : "signed token";
+  if (needsCredential) return `${kind}, not in the block`;
+  const expiry = expiryOfToken(block.token);
+  return `${kind} ••••••••${expiry === "" ? "" : `. ${describeExpiry(expiry)}`}`;
+}
+
+/** The part of the preview that depends on the stored config. Sites in `unticked` start without a tick. */
+function showPasteTarget(unticked: readonly string[]): void {
+  if (pasted === null) return;
+  const { block, target } = pasted;
+  byId("paste-replace-field").hidden = target.connectionId === null;
+  byId("paste-replace-label").textContent =
+    block.auth === "none"
+      ? "Remove the stored credential of this hub (the block uses no authentication)"
+      : "Replace the stored credential of this hub with the one from the block";
+  byId("paste-no-apps").hidden = block.apps.length > 0;
+  byId("paste-sites-field").hidden = target.sites.length === 0;
+  byId("paste-sites").replaceChildren(
+    ...target.sites.map((entry) => {
+      const item = document.createElement("li");
+      const label = document.createElement("label");
+      label.className = "row";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = entry.origin;
+      box.disabled = entry.takenBy !== null;
+      // Ticked like an address the hub's own app list would switch on, unless the user decided otherwise.
+      box.checked = entry.takenBy === null && !entry.declined && !entry.off && !unticked.includes(entry.origin);
+      const name = document.createElement("span");
+      const app = block.apps.find((listed) => listed.id === entry.appId)?.name ?? entry.appId;
+      const note =
+        entry.takenBy !== null
+          ? `, used by ${entry.takenBy}`
+          : entry.off
+            ? ", switched off: it stays local until you switch it on"
+            : box.checked && target.catchAll !== null
+              ? `, if ticked, its notes move from ${target.catchAll} to this hub`
+              : "";
+      name.textContent = `${entry.origin} (${app})${note}`;
+      label.append(box, name);
+      item.append(label);
+      return item;
+    }),
+  );
+  showPasteCredential();
+}
+
+/** A placeholder has to be filled in only where the credential would be stored. */
+function pasteStoresCredential(): boolean {
+  return pasted !== null && (pasted.target.connectionId === null || input("paste-replace").checked);
+}
+
+function showPasteCredential(): void {
+  byId("paste-credential-field").hidden = !(pasted?.needsCredential === true && pasteStoresCredential());
+}
+
+/** What the preview was based on has changed: show it again, keeping the user's choices. */
+async function renewPaste(text: string): Promise<void> {
+  await refresh();
+  if (pasted === null || pasted.text !== text) return;
+  const unticked = siteBoxes().filter((box) => !box.disabled && !box.checked).map((box) => box.value);
+  pasted.target = pasteTarget(config, pasted.block);
+  showPasteTarget(unticked);
+}
+
+/**
+ * Saves the pasted block. Synchronous through the permission request, like `save_`.
+ *
+ * What is stored is what the preview shows: a changed text or a changed config leads to a new preview.
+ */
+function savePaste(): void {
+  if (pasted === null || pasted.text !== pasteText().value) {
+    previewPaste();
     return;
   }
-  ask(`Delete the connection to ${connection.endpoint}?`, "Delete", () => {
+  const generation = beginStatus();
+  const { text, block, needsCredential, target } = pasted;
+  const storesCredential = pasteStoresCredential();
+  const typed = needsCredential && storesCredential ? input("paste-credential").value.trim() : "";
+  // The block's own rule: `<…>` is a placeholder, not a credential.
+  if (needsCredential && storesCredential && (typed === "" || /^<[^<>]*>$/.test(typed))) {
+    say("Enter the credential of this hub, then save.", "error");
+    input("paste-credential").focus();
+    return;
+  }
+  const choice = {
+    ticked: siteBoxes().filter((box) => box.checked).map((box) => box.value),
+    token: typed,
+    replaceCredential: input("paste-replace").checked,
+  };
+
+  /** SEC-18 is judged on the connection as it would be stored: only its own opt-in counts. */
+  const apply = (current: ExtensionConfig): { next: ExtensionConfig; connection: HubConnection } => {
+    const next = applyConnectionBlock(current, block, choice);
+    const connection = next.connections.find((entry) => endpointKey(entry.endpoint) === block.endpoint);
+    if (connection === undefined) throw new Error("the block has no usable hub.");
+    const refusal = insecureSaveRefusal({
+      endpoint: connection.endpoint,
+      auth: connection.auth,
+      allowInsecure: connection.allowInsecureEndpoint,
+    });
+    if (refusal !== null) {
+      throw new Error(
+        `${refusal.message} A pasted block cannot allow it: to accept the risk, save this connection by hand below.`,
+      );
+    }
+    return { next, connection };
+  };
+
+  let connection: HubConnection;
+  try {
+    ({ connection } = apply(config));
+  } catch (error) {
+    say(failure(error), "error");
+    return;
+  }
+
+  let changed = false;
+  const write = async (): Promise<void> => {
+    appListState.delete(connection.id);
+    await store((current) => {
+      if (JSON.stringify(pasteTarget(current, block)) !== JSON.stringify(target)) {
+        changed = true;
+        throw new Error("the connections or sites have changed in the meantime. Check the preview and save again.");
+      }
+      const applied = apply(current);
+      connection = applied.connection;
+      return applied.next;
+    });
+    await forgetClickedSites(choice.ticked);
+  };
+  const buttons = [byId<HTMLButtonElement>("paste-save"), byId<HTMLButtonElement>("paste-cancel")];
+  for (const button of buttons) button.disabled = true;
+  void saveWithGrant(connection.endpoint, () => writeOrRelease(write, () => connection.endpoint))
+    .then((result) => {
+      if (!result.ok) {
+        sayIfCurrent(generation, result.message, "error");
+        return;
+      }
+      // While Chrome asked, the user may have pasted another block. That one stays.
+      if (pasteText().value === text) {
+        pasteText().value = "";
+        readPaste();
+      }
+      if (generation !== statusGeneration) return;
+      const { id } = connection;
+      const unused = !config.profiles.some((profile) => profile.connectionId === id);
+      if (unused) offerToNewProfile(id, block.environment);
+      say(
+        target.connectionId !== null && !choice.replaceCredential
+          ? "Saved. The stored credential was kept."
+          : unused
+            ? "Saved. Now add a profile with the address of your app."
+            : "Saved.",
+        "ok",
+      );
+    })
+    .catch(async (error: unknown) => {
+      sayIfCurrent(generation, failure(error), "error");
+      if (changed) await renewPaste(text);
+    })
+    .finally(() => {
+      for (const button of buttons) button.disabled = false;
+    });
+}
+
+/** Deletes a hub with the profiles its app list made. The user's own profiles have to let go of it first. */
+function deleteConnection_(connection: HubConnection): void {
+  const users = config.profiles.filter((profile) => profile.connectionId === connection.id);
+  const own = users.filter((profile) => profile.source === "local");
+  if (own.length > 0) {
+    refuse(`This connection is used by ${own.map(profileLabel).join(" and ")}. Change those profiles first.`);
+    return;
+  }
+  const apps =
+    users.length === 0
+      ? ""
+      : ` The apps it lists go with it: ${users.map(profileLabel).join(", ")}. Notes on the hub stay there.`;
+  ask(`Delete the connection to ${redactEndpoint(connection.endpoint)}?${apps}`, "Delete", () => {
     void commit(
       (current) => {
+        const stored = current.connections.filter((entry) => entry.id === connection.id);
+        if (stored.length > 0 && !stored.some((entry) => entry.endpoint === connection.endpoint)) {
+          throw new Error("this connection has another address now. Check it and delete it again.");
+        }
         const next = deleteConnection(current, connection.id);
         if (next === null) throw new Error("a profile uses this connection now.");
         return next;
       },
       async () => {
+        appListState.delete(connection.id);
         if (editedConnection?.id === connection.id) editConnection(null);
+        if (editedProfile?.source === "hub" && editedProfile.connectionId === connection.id) editProfile(null);
+        await forgetAppList(connection.id);
         await releaseGrant(config, connection.endpoint);
       },
     );
   });
+}
+
+async function forgetAppList(connectionId: string): Promise<void> {
+  try {
+    await chrome.storage.local.remove([HUB_APPS_PREFIX + connectionId]);
+  } catch {
+    // Nothing reads the list of a connection that does not exist.
+  }
 }
 
 /**
@@ -865,6 +1369,7 @@ function editProfile(profile: Profile | null, site?: string): void {
   const appName = profile === null ? "" : (profile.appNameOverride ?? profile.appName);
   fill({ appName, environment, sessionLabel, sessionStrategy });
   fillSelect(select("connectionId"), connectionChoices(), profile?.connectionId ?? "");
+  shownProfile = readProfile();
   byId<HTMLTextAreaElement>("origins").value = (site === undefined ? sitesOf(profile) : [site]).join("\n");
   // The hub decides these two for its own apps.
   const fromHub = profile?.source === "hub";
@@ -874,14 +1379,32 @@ function editProfile(profile: Profile | null, site?: string): void {
   byId("profile-cancel").hidden = profile === null;
 }
 
-/** An untouched new profile uses the hub that was just added; the choice stays visible in the form. */
-function offerToNewProfile(connectionId: string): void {
+function readProfile(): ProfileFields {
+  const { appName, environment, sessionLabel, sessionStrategy } = normalizeSettings(readForm());
+  return {
+    appName: appName.trim(),
+    environment,
+    sessionLabel,
+    sessionStrategy,
+    connectionId: select("connectionId").value || null,
+  };
+}
+
+/**
+ * An untouched new profile uses the hub that was just added; the choice stays visible in the form. A
+ * pasted hub also brings its environment.
+ */
+function offerToNewProfile(connectionId: string, environment?: string): void {
   const untouched =
     editedProfile === null &&
     input("appName").value === "" &&
     byId<HTMLTextAreaElement>("origins").value.trim() === "" &&
     select("connectionId").value === "";
-  if (untouched) select("connectionId").value = connectionId;
+  if (!untouched) return;
+  select("connectionId").value = connectionId;
+  if (environment === undefined) return;
+  select("environment").value = environment;
+  input("appName").focus();
 }
 
 function saveProfile(): void {
@@ -902,17 +1425,12 @@ function saveProfile(): void {
     if (!typed.includes(site)) typed.push(site);
   }
   const before = sitesOf(editedProfile);
-  const { appName, environment, sessionLabel, sessionStrategy } = normalizeSettings(readForm());
+  const fields = readProfile();
   const draft: ProfileDraft = {
     id: editedProfile?.id ?? crypto.randomUUID(),
     existing: editedProfile !== null,
-    fields: {
-      appName: appName.trim(),
-      environment,
-      sessionLabel,
-      sessionStrategy,
-      connectionId: select("connectionId").value || null,
-    },
+    fields,
+    changes: changedFields(shownProfile, fields),
     added: typed.filter((site) => !before.includes(site)),
     removed: before.filter((site) => !typed.includes(site)),
   };
@@ -956,8 +1474,11 @@ function deleteProfile(profile: Profile): void {
 }
 
 function saveCatchAll(): void {
-  const id = select("catchAllProfileId").value || null;
+  const choice = select("catchAllProfileId");
+  const id = choice.value || null;
+  const untouched = choice.value === choice.dataset.stored;
   void commit((current) => {
+    if (untouched) return current;
     if (id !== null && !current.profiles.some((entry) => entry.id === id && entry.source === "local")) {
       throw new Error("the chosen profile no longer exists.");
     }
@@ -994,10 +1515,16 @@ function assignSite(site: string, profileId: string): void {
 }
 
 function giveSite(current: ExtensionConfig, site: string, profileId: string): ExtensionConfig {
-  if (!current.profiles.some((entry) => entry.id === profileId)) {
-    throw new Error("the chosen profile no longer exists.");
-  }
+  const target = current.profiles.find((entry) => entry.id === profileId);
+  if (target === undefined) throw new Error("the chosen profile no longer exists.");
+  // The hub may have dropped the site since the list was drawn. Its present owner must not lose it then.
+  if (!canHoldSite(target, site)) throw notListed(site);
   return assignOrigin(current, site, profileId);
+}
+
+/** The address stays unused for these apps, also after a refresh. Other profiles can still have it. */
+function declineSite(site: string, waiting: readonly Profile[]): void {
+  void commit((current) => waiting.reduce((next, { id }) => declineOrigin(next, site, id), current));
 }
 
 function switchSiteOff(site: string, done?: () => void): void {
@@ -1037,7 +1564,7 @@ function fillSelect(node: HTMLSelectElement, choices: readonly Choice[], value: 
 function connectionChoices(): Choice[] {
   return [
     { value: "", label: "none — notes stay in this browser" },
-    ...config.connections.map((entry) => ({ value: entry.id, label: entry.endpoint })),
+    ...config.connections.map((entry) => ({ value: entry.id, label: redactEndpoint(entry.endpoint) })),
   ];
 }
 
@@ -1089,12 +1616,15 @@ function connectionRow(connection: HubConnection): HTMLLIElement {
     details.push(describeExpiry(connection.tokenExpiresAt));
   }
   if (connection.auth !== "none" && connection.token === "") details.push("The credential is missing.");
-  return row(connection.endpoint, details, [
-    rowButton("Edit", connection.endpoint, () => {
+  const appList = describeAppList(connection, users.filter((profile) => profile.source === "hub").length);
+  if (appList !== null) details.push(appList);
+  const address = redactEndpoint(connection.endpoint);
+  return row(address, details, [
+    rowButton("Edit", address, () => {
       editConnection(connection);
       input("endpoint").focus();
     }),
-    rowButton("Delete", connection.endpoint, () => deleteConnection_(connection)),
+    rowButton("Delete", address, () => deleteConnection_(connection)),
   ]);
 }
 
@@ -1104,12 +1634,19 @@ function profileRow(profile: Profile): HTMLLIElement {
   const sites = sitesOf(profile);
   const details = [
     connection !== undefined
-      ? `Notes go to ${connection.endpoint}.`
+      ? `Notes go to ${redactEndpoint(connection.endpoint)}.`
       : profile.connectionId === null
         ? "Notes stay in this browser."
         : "The connection no longer exists, so notes stay in this browser.",
     sites.length > 0 ? `Sites: ${sites.join(", ")}` : "No sites.",
   ];
+  const inState = (state: "pending" | "declined"): string =>
+    profile.origins.filter((entry) => entry.state === state).map((entry) => entry.origin).join(", ");
+  if (inState("pending") !== "") details.push(`Waiting for confirmation: ${inState("pending")}`);
+  if (inState("declined") !== "") details.push(`Declined: ${inState("declined")}`);
+  if (profile.source === "hub" && profile.appNameOverride !== undefined) {
+    details.push(`The hub calls it ${profile.appName}.`);
+  }
   if (profile.id === config.catchAllProfileId) details.push("Also used for every page without its own profile.");
   const controls = [
     rowButton("Edit", label, () => {
@@ -1130,11 +1667,13 @@ function siteRow(
   chosen: string,
   action: string,
   apply: (profileId: string) => void,
+  first: readonly HTMLElement[] = [],
 ): HTMLLIElement {
   const choice = document.createElement("select");
   choice.setAttribute("aria-label", `Profile for ${site}`);
   fillSelect(choice, choices, chosen);
   return row(site, [detail], [
+    ...first,
     choice,
     rowButton(action, site, () => apply(choice.value)),
     rowButton("Switch off", site, () => switchSiteOff(site)),
@@ -1142,6 +1681,14 @@ function siteRow(
 }
 
 const choiceOf = (profile: Profile): Choice => ({ value: profile.id, label: profileLabel(profile) });
+
+const hubChoiceOf = (profile: Profile): Choice => ({ value: profile.id, label: labelWithHub(profile) });
+
+/** With the hub: two hubs can list an app of the same name. */
+function labelWithHub(profile: Profile): string {
+  const connection = config.connections.find((entry) => entry.id === profile.connectionId);
+  return connection === undefined ? profileLabel(profile) : `${profileLabel(profile)}, ${redactEndpoint(connection.endpoint)}`;
+}
 
 function renderSites(): void {
   const listed = (state: "on" | "pending"): string[] =>
@@ -1160,14 +1707,22 @@ function renderSites(): void {
   fillList(
     "pending-list",
     undecided.map((site) => {
-      const waiting = config.profiles.find((profile) =>
+      const waiting = config.profiles.filter((profile) =>
         profile.origins.some((entry) => entry.origin === site && entry.state === "pending"),
       );
+      const only = waiting.length === 1 ? waiting[0] : undefined;
       return siteRow(
         site,
-        waiting === undefined ? "No profile has this site." : `Waits for confirmation in ${profileLabel(waiting)}.`,
-        [{ value: "", label: "New profile…" }, ...config.profiles.map(choiceOf)],
-        waiting?.id ?? "",
+        waiting.length === 0
+          ? "No profile has this site."
+          : `Not used until you confirm it. Listed by ${waiting.map(labelWithHub).join(" and ")}.`,
+        [
+          { value: "", label: "New profile…" },
+          ...config.profiles
+            .filter((profile) => canHoldSite(profile, site))
+            .map((profile) => (waiting.includes(profile) && only === undefined ? hubChoiceOf(profile) : choiceOf(profile))),
+        ],
+        waiting[0]?.id ?? "",
         "Assign to profile",
         (profileId) => {
           if (profileId !== "") {
@@ -1177,6 +1732,10 @@ function renderSites(): void {
           editProfile(null, site);
           input("appName").focus();
         },
+        [
+          ...(only === undefined ? [] : [rowButton("Confirm", site, () => assignSite(site, only.id))]),
+          ...(waiting.length === 0 ? [] : [rowButton("Decline", site, () => declineSite(site, waiting))]),
+        ],
       );
     }),
   );
@@ -1187,7 +1746,7 @@ function renderSites(): void {
       return siteRow(
         site,
         "Two profiles claim this site, so its notes stay in this browser.",
-        claimants.map(choiceOf),
+        claimants.map(hubChoiceOf),
         claimants[0]?.id ?? "",
         "Use this profile",
         // Picking one side is the decision, so there is no second question.
@@ -1322,6 +1881,7 @@ function wirePage(): void {
   // `save_` is synchronous through the permission request, so the browser still counts the submit as
   // the gesture that authorises asking Chrome for the origin.
   onSubmit("connection-form", save_);
+  onSubmit("paste-form", savePaste);
   onSubmit("profile-form", saveProfile);
   onSubmit("catch-all-form", saveCatchAll);
   onSubmit("off-form", () => {
@@ -1340,9 +1900,11 @@ function wirePage(): void {
     beginStatus();
     say("Nothing was changed.");
   });
+  onClick("paste-cancel", cancelPaste);
   onClick("connection-cancel", () => editConnection(null));
   onClick("profile-cancel", () => editProfile(null));
   onClick("test-connection", () => void testConnection_());
+  onClick("refresh-apps", () => void refreshOnRequest());
   onClick("session-label-today", () => {
     input("sessionLabel").value = todayLabel();
   });
@@ -1356,6 +1918,8 @@ function wirePage(): void {
     // probe; `saveInGesture` then asks (and a granted origin is answered without prompting).
     void observePermission(input("endpoint").value);
   });
+  pasteText().addEventListener("input", previewPaste);
+  input("paste-replace").addEventListener("change", showPasteCredential);
   input("token").addEventListener("change", describeCredential);
   select("auth").addEventListener("change", describeCredential);
 

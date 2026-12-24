@@ -17,7 +17,8 @@ import {
   type NotesListText,
 } from "./notes-list-i18n";
 import type { OriginGroup } from "./review";
-import { configFrom, endpointKey, referencedConnections, type ExtensionConfig } from "./profiles";
+import { redactEndpoint } from "./connection";
+import { ambiguousConnections, effectiveConfig, endpointKey, referencedConnections, type ExtensionConfig } from "./profiles";
 
 export interface NotesListDeps {
   /** Reads the note stores of this browser: `aggregateOriginStores`, as the page's store section uses it. */
@@ -43,6 +44,8 @@ interface Loaded {
   notes: ListedNote[];
   unreadable: number;
   problems: { hub: string; reason: string }[];
+  /** Hubs that were not asked, because several stored connections have the same id. */
+  ambiguous: string[];
   notReachable: boolean;
 }
 
@@ -108,13 +111,15 @@ async function askHub(deps: NotesListDeps, connectionId: string): Promise<AllNot
   }
 }
 
+const hubName = (endpoint: string): string => endpointKey(endpoint) ?? redactEndpoint(endpoint);
+
 /** One question per used hub. Notes are not merged: the same id on two hubs is listed twice. */
 async function load(entries: Record<string, unknown>, config: ExtensionConfig, deps: NotesListDeps): Promise<Loaded> {
   const local = localNotes(deps.readStores(entries));
   const { localStore } = config.global;
   const answers = await Promise.all(
     referencedConnections(config).map(async ({ id, endpoint }) => ({
-      hub: endpointKey(endpoint) ?? endpoint,
+      hub: hubName(endpoint),
       reply: await askHub(deps, id),
     })),
   );
@@ -134,6 +139,7 @@ async function load(entries: Record<string, unknown>, config: ExtensionConfig, d
     notes: [...notes, ...local.notes],
     unreadable,
     problems,
+    ambiguous: ambiguousConnections(config).map(({ endpoint }) => hubName(endpoint)),
     notReachable: localStore === "localStorage" || localStore === "memory",
   };
 }
@@ -178,6 +184,7 @@ class NotesListView {
     const show = (): void => this.#renderResults(results, data.notes);
     const problems = [
       ...data.problems.map(({ hub, reason }) => t("hubFailed", { hub, reason })),
+      ...data.ambiguous.map((hub) => t("hubFailed", { hub, reason: t("sameId") })),
       data.unreadable === 0 ? null : t("unreadable", { count: data.unreadable }),
     ].filter((text) => text !== null);
     this.root.replaceChildren(
@@ -335,7 +342,7 @@ export async function runNotesList(
   root: Element,
   deps: NotesListDeps,
 ): Promise<void> {
-  const language = notesListLanguage(configFrom(await area.get(null)).global.language, deps.languages);
+  const language = notesListLanguage(effectiveConfig(await area.get(null)).global.language, deps.languages);
   const t = translator(language);
   doc.documentElement.lang = language;
   for (const element of doc.querySelectorAll<HTMLElement>("[data-i18n]")) {
@@ -347,7 +354,7 @@ export async function runNotesList(
     view.message(t("loading"), "status");
     try {
       const entries = await area.get(null);
-      view.render(await load(entries, configFrom(entries), deps));
+      view.render(await load(entries, effectiveConfig(entries), deps));
     } catch (error) {
       view.message(t("failed", { reason: messageOf(error) }), "alert");
     }

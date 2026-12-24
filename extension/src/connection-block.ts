@@ -6,7 +6,7 @@
  * existing connection, and a credential only ever reaches the connection whose endpoint the block
  * names. Nothing here stores anything.
  *
- * Pure: no `chrome.*`, no DOM, and no function changes its input.
+ * No `chrome.*`, no DOM, and no function changes its input. Pure except for the random id of a new hub.
  */
 import {
   endpointKey,
@@ -177,21 +177,11 @@ export function previewOrigins(
   });
 }
 
-/** An id nothing uses or refers to: a dangling reference must not come to life with a new hub. */
-function freeId(base: string, used: Set<string | null>): string {
+/** A profile id nothing uses. */
+function freeId(base: string, used: Set<string>): string {
   let id = base;
   for (let n = 2; used.has(id); n += 1) id = `${base}-${n}`;
   return id;
-}
-
-function newConnectionId(config: ExtensionConfig): string {
-  const used = new Set([
-    ...config.connections.map((entry) => entry.id),
-    ...config.profiles.map((entry) => entry.connectionId),
-  ]);
-  let n = 1;
-  while (used.has(`conn-${n}`)) n += 1;
-  return `conn-${n}`;
 }
 
 /**
@@ -211,7 +201,8 @@ export function applyConnectionBlock(
   const token = block.auth === "none" ? "" : tokenOf(choice.token?.trim()) || block.token;
   const credential = { auth: block.auth, token, tokenExpiresAt: expiryOfToken(token) };
   const existing = connectionFor(config, block);
-  const connectionId = existing?.id ?? newConnectionId(config);
+  // Never an id that was used before: an open page, a profile or a cached list may still refer to it.
+  const connectionId = existing?.id ?? crypto.randomUUID();
 
   let connections: HubConnection[];
   if (existing === undefined) {

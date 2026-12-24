@@ -28,6 +28,7 @@ const en = {
   noMatch: "No note matches the filters.",
   unreadable: "{count} entries could not be read.",
   hubFailed: "The notes of the hub {hub} are missing from this list: {reason}",
+  sameId: "several stored connections have the same id, so none of them is contacted. Delete them in the options and add them again.",
   notReachable:
     "The selected storage mode keeps notes inside the page or the tab. They cannot be listed here; open the page itself to read them.",
   failed: "The notes could not be read: {reason}",
@@ -66,6 +67,7 @@ export const NOTES_LIST_STRINGS: Record<"en" | "de", Record<NotesListText, strin
     noMatch: "Keine Notiz passt zu den Filtern.",
     unreadable: "{count} Einträge konnten nicht gelesen werden.",
     hubFailed: "In dieser Liste fehlen die Notizen vom Hub {hub}: {reason}",
+    sameId: "mehrere gespeicherte Verbindungen haben dieselbe ID, deshalb wird keine davon verwendet. Lösche sie in den Optionen und lege sie neu an.",
     notReachable:
       "Die gewählte Speicherart hält Notizen in der Seite oder im Tab. Sie lassen sich hier nicht auflisten; öffne dafür die Seite selbst.",
     failed: "Die Notizen konnten nicht gelesen werden: {reason}",

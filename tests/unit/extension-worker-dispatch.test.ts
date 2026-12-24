@@ -318,6 +318,119 @@ describe("toolbar badge and pending origins (FR-6.38)", () => {
   });
 });
 
+describe("a gesture refreshes the hub app lists (FR-6.41)", () => {
+  type Listener = (message: unknown, sender: unknown, reply: (r: unknown) => void) => boolean;
+  const connection = (id: string, more = {}) => ({
+    id, endpoint: `https://${id}.example/api`, auth: "token", token: `tok-${id}`, ...more,
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function worker(connections: unknown[], answer: () => Promise<Response>) {
+    const tab = { id: 7, url: URL_A };
+    const events: string[] = [];
+    const calls: { url: string; init: string }[] = [];
+    const local: Record<string, unknown> = {
+      "bluepencil:config:v2": { version: 2, connections, profiles: [], offOrigins: [] },
+    };
+    let click: ((tab: { id: number; url: string }) => Promise<void>) | undefined;
+    let command: ((name: string) => void) | undefined;
+    let listener: Listener | undefined;
+    vi.resetModules();
+    vi.stubGlobal("self", {});
+    vi.stubGlobal("chrome", {
+      runtime: { id: OWN, onMessage: { addListener: (cb: Listener) => (listener = cb) } },
+      action: { onClicked: { addListener: (cb: typeof click) => (click = cb) } },
+      commands: { onCommand: { addListener: (cb: typeof command) => (command = cb) } },
+      tabs: { query: async () => [tab] },
+      permissions: { contains: async () => true },
+      storage: {
+        local: {
+          get: async (keys: string[]) =>
+            Object.fromEntries(keys.filter((key) => key in local).map((key) => [key, local[key]])),
+          set: async (items: Record<string, unknown>) => void Object.assign(local, items),
+        },
+      },
+      scripting: {
+        executeScript: async (injection: { files?: string[] }) => {
+          events.push(...(injection.files ?? []));
+          return [];
+        },
+      },
+    });
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      events.push("fetch");
+      calls.push({ url, init: JSON.stringify(init) });
+      return answer();
+    });
+    await import("../../extension/src/sw");
+    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
+    return {
+      events,
+      calls,
+      local,
+      async click(): Promise<void> {
+        await click?.(tab);
+        await settle();
+      },
+      async command(): Promise<void> {
+        command?.("toggle-bluepencil");
+        await settle();
+      },
+      async send(message: unknown): Promise<void> {
+        listener?.(message, { id: OWN, origin: "https://a.example", url: URL_A, tab }, () => undefined);
+        await settle();
+      },
+    };
+  }
+  const empty = async () => Response.json({ revision: 0, environment: "dev", apps: [] });
+
+  it.each(["click", "command"] as const)("asks every hub but the dormant one on a %s", async (gesture) => {
+    const w = await worker([connection("a"), connection("b"), connection("old", { dormant: true })], empty);
+    await w[gesture]();
+    expect(w.calls.map(({ url }) => url)).toEqual(["https://a.example/api/apps", "https://b.example/api/apps"]);
+    expect(w.calls[0]?.init).toContain("tok-a");
+    expect(w.calls[0]?.init).not.toContain("tok-b");
+    expect(JSON.stringify(w.calls)).not.toContain(URL_A);
+    expect(Object.keys(w.local).sort()).toEqual([
+      "bluepencil:config:v2",
+      "bluepencil:hub-apps:a",
+      "bluepencil:hub-apps:b",
+    ]);
+    // The mount goes first and does not wait for a hub.
+    expect(w.events.indexOf("bootstrap.js")).toBeLessThan(w.events.indexOf("fetch"));
+  });
+
+  it("asks once for several clicks, and still asks a hub whose list was empty later (AC20, AC21)", async () => {
+    const w = await worker([connection("a")], empty);
+    await Promise.all([w.click(), w.click()]);
+    await w.click();
+    expect(w.calls).toHaveLength(1);
+    const cache = w.local["bluepencil:hub-apps:a"] as { attemptedAt: number };
+    w.local["bluepencil:hub-apps:a"] = { ...cache, attemptedAt: cache.attemptedAt - 5 * 60_000 };
+    await w.click();
+    expect(w.calls.map(({ url }) => url)).toEqual(Array(2).fill("https://a.example/api/apps"));
+  });
+
+  it("finishes the mount although the hub never answers (AC19)", async () => {
+    const w = await worker([connection("a")], () => new Promise(() => undefined));
+    await w.click();
+    expect(w.events).toContain("fetch");
+    expect(w.events).toContain("bootstrap.js");
+  });
+
+  it.each(["bluepencil:mount", "bluepencil:toggle", "bluepencil:mounted"])(
+    "asks no hub on a page's %s (AC20)",
+    async (type) => {
+      const w = await worker([connection("a")], empty);
+      await w.send({ type, ok: true, enabled: true });
+      expect(w.calls).toEqual([]);
+    },
+  );
+});
+
 describe("dispatchTabMessage — one hook on the sender's tab (AC-B22)", () => {
   it("calls exactly one hook with the sender's tab id and URL", async () => {
     const { hooks, recorded } = recorder();

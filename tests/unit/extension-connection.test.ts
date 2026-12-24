@@ -886,7 +886,7 @@ describe("insecureEndpointRefusal (B.8, SEC-18)", () => {
     // pass the opt-in, or ticking the checkbox would fix one path and leave the other refusing.
     expect(OPTIONS_SOURCE.match(/insecureEndpointRefusal\(/g) ?? []).toHaveLength(2);
     expect(OPTIONS_SOURCE).toMatch(
-      /insecureSaveRefusal\(\{\s*endpoint,\s*auth: settings\.auth,\s*allowInsecure: settings\.allowInsecureEndpoint,\s*\}\)/u,
+      /insecureSaveRefusal\(\{\s*endpoint: draft\.endpoint,\s*auth: draft\.auth,\s*allowInsecure: draft\.allowInsecureEndpoint,\s*\}\)/u,
     );
     expect(OPTIONS_SOURCE).toMatch(
       /insecureEndpointRefusal\(\{\s*endpoint: settings\.endpoint,\s*auth: settings\.auth,\s*allowInsecure: settings\.allowInsecureEndpoint,\s*\}\)/u,

@@ -20,9 +20,10 @@
  * `chrome.scripting.executeScript`, tests pass a recorder. The production defaults are the browser
  * APIs; nothing else about the sequence changes between the two.
  */
+import { readConfigEntries } from "./hub-apps";
 import { originOfUrl } from "./hub-site";
 import { planMount, type MountStep, type PageConfig } from "./mount-plan";
-import { CONFIG_KEY, configFrom, resolveOrigin, settingsFor, type ExtensionConfig } from "./profiles";
+import { configFrom, effectiveConfig, resolveOrigin, settingsFor, type ExtensionConfig } from "./profiles";
 import type { ExtensionSettings } from "./settings";
 
 /** What a mount answers. `{ ok: false }` always carries a message a caller can show or log. */
@@ -57,9 +58,6 @@ export interface MountDeps {
   handoff(config: PageConfig): void;
 }
 
-/** The settings of 0.19 and older, read while no v2 config is stored. */
-const SETTINGS_KEY = "bluepencil:settings";
-
 // Declared instead of imported: the extension's sources declare the few members they use, so the
 // worker can be typechecked without `@types/chrome` (see extension/tsconfig.json).
 declare const chrome: {
@@ -68,14 +66,13 @@ declare const chrome: {
 };
 
 /**
- * Read the stored config; `configFrom` decides between v2, the migrated v1 settings and none.
+ * Read the stored config with the cached hub app lists applied (`effectiveConfig`).
  *
- * Only the two settings keys are requested, because the same area holds the notes of every site. A
- * throw (storage unavailable) ends in the empty config: every page is then local and no hub is asked.
+ * A throw (storage unavailable) ends in the empty config: every page is then local and no hub is asked.
  */
 export async function readConfig(): Promise<ExtensionConfig> {
   try {
-    return configFrom(await chrome.storage.local.get([CONFIG_KEY, SETTINGS_KEY]));
+    return effectiveConfig(await readConfigEntries(chrome.storage.local));
   } catch {
     return configFrom({});
   }

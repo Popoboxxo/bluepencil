@@ -96,7 +96,7 @@ describe("worker hub relay follows the profile of the sending site", () => {
   };
 
   /** One worker; every call is a request from the page `origin` to the hub at `endpoint`. */
-  async function worker(stored: () => unknown) {
+  async function worker(stored: () => unknown, caches: () => Record<string, unknown> = () => ({})) {
     let listener: Listener | undefined;
     const fetched: { url: string; headers: string }[] = [];
     vi.resetModules();
@@ -105,7 +105,7 @@ describe("worker hub relay follows the profile of the sending site", () => {
       runtime: { id: "own", onMessage: { addListener: (cb: Listener) => (listener = cb) } },
       action: { onClicked: { addListener: () => undefined } },
       commands: { onCommand: { addListener: () => undefined } },
-      storage: { local: { get: async () => ({ "bluepencil:config:v2": stored() }) } },
+      storage: { local: { get: async () => ({ ...caches(), "bluepencil:config:v2": stored() }) } },
       permissions: { contains: async () => true },
     });
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
@@ -177,6 +177,70 @@ describe("worker hub relay follows the profile of the sending site", () => {
       error: { code: "disallowed_target" },
     });
     expect(fetched).toEqual([]);
+  });
+
+  describe("with a cleartext hub", () => {
+    const LAN = "http://hub.lan/api";
+    // As an update from 0.19 leaves it: stored before the save-time check, asleep, later chosen for a profile.
+    const lanConfig = (more: Record<string, unknown> = {}, endpoint = LAN) => ({
+      version: 2,
+      connections: [{ ...connection("conn-v1", endpoint, "tok-lan"), dormant: true, ...more }],
+      profiles: [profile("a", "conn-v1", "https://a.example")],
+    });
+
+    it.each(["token", "secret"])("sends no %s to a migrated dormant hub without the opt-in", async (auth) => {
+      const { ask, fetched } = await worker(() => lanConfig({ auth }));
+      const reply = await ask("https://a.example", LAN);
+      expect(reply).toMatchObject({ ok: false, error: { code: "insecure_endpoint" } });
+      expect(JSON.stringify(reply)).not.toContain("tok-lan");
+      expect(fetched).toEqual([]);
+    });
+
+    it.each<[string, unknown]>([
+      ["the opt-in", lanConfig({ allowInsecureEndpoint: true })],
+      ["no credential", lanConfig({ auth: "none" })],
+    ])("asks it with %s", async (_name, config) => {
+      const { ask, fetched } = await worker(() => config);
+      expect(await ask("https://a.example", LAN)).toMatchObject({ ok: true });
+      expect(fetched).toHaveLength(1);
+    });
+
+    it("asks a hub on this machine", async () => {
+      const own = "http://127.0.0.1:8787/api";
+      const { ask, fetched } = await worker(() => lanConfig({}, own));
+      expect(await ask("https://a.example", own)).toMatchObject({ ok: true });
+      expect(fetched[0]?.headers).toContain("tok-lan");
+    });
+  });
+
+  it("refuses a running page whose site a refreshed list gave to another hub (AC20)", async () => {
+    const site = "https://moving.example";
+    const cache = (endpoint: string, origins: string[]) => ({
+      endpoint,
+      attemptedAt: 0,
+      list: { revision: 1, environment: "dev", apps: [{ id: "shop", name: "Shop", origins }] },
+    });
+    const at = (a: string[], b: string[]) => ({
+      "bluepencil:hub-apps:a": cache(HUB_A, a),
+      "bluepencil:hub-apps:b": cache(HUB_B, b),
+    });
+    let caches = at([site], []);
+    const connections = CONFIG.connections.map((entry) => ({ ...entry, hubOrigins: "apply" }));
+    const stored = { ...CONFIG, connections, catchAllProfileId: null };
+    const { ask, fetched } = await worker(() => stored, () => caches);
+    expect(await ask(site, HUB_A)).toMatchObject({ ok: true });
+    expect(fetched[0]?.headers).toContain("tok-a");
+
+    for (const next of [at([], [site]), at([site], [site]), at([], [])]) {
+      caches = next;
+      expect(await ask(site, HUB_A)).toMatchObject({ ok: false, error: { code: "disallowed_target" } });
+    }
+    expect(fetched).toHaveLength(1);
+
+    caches = at([], [site]);
+    expect(await ask(site, HUB_B)).toMatchObject({ ok: true });
+    expect(fetched[1]?.url.startsWith(`${HUB_B}/`)).toBe(true);
+    expect(fetched[1]?.headers).toContain("tok-b");
   });
 
   it("resolves again on every message, so a site switched off loses its hub at once", async () => {

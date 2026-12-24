@@ -183,6 +183,12 @@ describe("hub relay — target allowlist", () => {
       .toMatchObject({ code: "disallowed_target" });
   });
 
+  it.each(["?x=1", "#top"])("refuses a stored endpoint that ends in %s", (suffix) => {
+    // The save-time cleartext check cannot judge such an address, so it must not be usable either.
+    expect(refusal({ method: "GET", url: `${BASE}/notes`, headers: {} }, hubFetchPolicy(`${BASE}${suffix}`)))
+      .toMatchObject({ code: "disallowed_target" });
+  });
+
   it("reports an unusable configured endpoint instead of guessing", () => {
     const broken = hubFetchPolicy("not a url");
     expect(refusal({ method: "GET", url: `${BASE}/notes`, headers: {} }, broken))
@@ -317,6 +323,57 @@ describe("hub relay — budgets", () => {
     const { fetchImpl } = stubFetch(() => new Response("x".repeat(200)));
     const reply = await runHubRequest(request(), { ...POLICY, maxResponseBodyBytes: 64 }, { fetchImpl, permissions: GRANTED });
     expect(reply).toMatchObject({ ok: false, error: { code: "payload_too_large" } });
+  });
+
+  it("stops reading an undeclared oversized body at the limit", async () => {
+    let sent = 0;
+    let cancelled = false;
+    const endless = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            sent += 32;
+            controller.enqueue(new Uint8Array(32).fill(120));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+      );
+    const { fetchImpl } = stubFetch(endless);
+    const reply = await runHubRequest(request(), { ...POLICY, maxResponseBodyBytes: 64 }, { fetchImpl, permissions: GRANTED });
+    expect(reply).toMatchObject({ ok: false, error: { code: "payload_too_large" } });
+    expect(cancelled).toBe(true);
+    expect(sent).toBeLessThanOrEqual(64 + 3 * 32);
+  });
+
+  it("counts bytes, accepts a body of exactly the limit, and joins a character split over two chunks", async () => {
+    const bytes = new TextEncoder().encode('{"a":"€"}');
+    const split = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes.slice(0, 7));
+            controller.enqueue(bytes.slice(7));
+            controller.close();
+          },
+        }),
+      );
+    const { fetchImpl } = stubFetch(split);
+    const deps = { fetchImpl, permissions: GRANTED };
+    const exact = await runHubRequest(request(), { ...POLICY, maxResponseBodyBytes: bytes.length }, deps);
+    expect(exact).toMatchObject({ ok: true, body: '{"a":"€"}' });
+    const over = await runHubRequest(request(), { ...POLICY, maxResponseBodyBytes: bytes.length - 1 }, deps);
+    expect(over).toMatchObject({ ok: false, error: { code: "payload_too_large" } });
+  });
+
+  it("reads an answer without a body as empty text", async () => {
+    const { fetchImpl } = stubFetch(() => new Response(null, { status: 204 }));
+    expect(await runHubRequest(request(), POLICY, { fetchImpl, permissions: GRANTED })).toMatchObject({
+      ok: true,
+      status: 204,
+      body: "",
+    });
   });
 
   it("rejects a body on a GET request", () => {
@@ -480,6 +537,30 @@ describe("hub relay — the worker attaches the credential", () => {
       await runHubRequest(request(), POLICY, deps({ fetchImpl, credential: () => credential }));
       expect(calls[0]?.init.headers).toEqual({});
     }
+  });
+
+  it("judges cleartext by the address the request goes to, and needs the literal opt-in", async () => {
+    const lan = { ...POLICY, endpoint: "http://hub.lan/api" };
+    const { fetchImpl, calls } = stubFetch(() => new Response("{}"));
+    // A query must not hide the address from the check.
+    const checked = validateHubRequest({ method: "GET", url: "http://hub.lan/api/notes?origin=x", headers: {} }, lan);
+    if (!checked.ok) throw new Error(checked.error.message);
+    const send = (allowInsecure?: boolean) =>
+      runHubRequest(
+        checked.request,
+        lan,
+        deps({
+          fetchImpl,
+          endpoint: () => lan.endpoint,
+          credential: () => ({ auth: "secret", token: "s3cret", allowInsecure }),
+        }),
+      );
+    for (const optIn of [undefined, false]) {
+      expect(await send(optIn)).toMatchObject({ ok: false, error: { code: "insecure_endpoint" } });
+    }
+    expect(calls).toHaveLength(0);
+    expect(await send(true)).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(1);
   });
 });
 

@@ -6,7 +6,7 @@ import {
   previewOrigins,
   type ConnectionBlock,
 } from "../../extension/src/connection-block";
-import { appListConnections, normalizeConfig, resolveOrigin, type ExtensionConfig } from "../../extension/src/profiles";
+import { appListConnections, deleteConnection, normalizeConfig, resolveOrigin, type ExtensionConfig } from "../../extension/src/profiles";
 
 const ENDPOINT = "https://hub.test/api";
 const FAKE = "fake-value";
@@ -195,6 +195,14 @@ describe("applyConnectionBlock", () => {
     const next = apply(base, block());
     expect(next.connections[0]?.id).not.toBe("conn-1");
     expect(resolveOrigin(next, "https://old.test")).toEqual({ kind: "local", reason: "unknown" });
+  });
+
+  it("never uses the id of a deleted connection again", () => {
+    const first = apply(config(), block());
+    const id = first.connections[0]?.id ?? "";
+    const next = apply(deleteConnection(first, id) ?? first, block({ endpoint: "https://other.test/api" }));
+    expect(next.connections).toHaveLength(1);
+    expect(next.connections[0]?.id).not.toBe(id);
   });
 
   it("creates hub profiles with ticked origins on and the others declined", () => {

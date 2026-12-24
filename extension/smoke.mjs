@@ -23,7 +23,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -1822,6 +1822,65 @@ async function checkInBrowserOptionsStale(browser) {
     // rather than trusted: any field below 4.5:1 fails, in either scheme.
 }
 
+/** One block, pasted, previewed, saved (FR-6.39). Leaves the stored config as it found it. */
+async function checkInBrowserOptionsPaste(browser) {
+    const readConfig = `chrome.storage.local.get("bluepencil:config:v2").then((all) => JSON.stringify(all))`;
+    const before = await browser.evaluate(readConfig);
+    const pastedToken = "smoke-pasted-token";
+    const block = JSON.stringify({
+      bluepencilConnection: 1,
+      endpoint: "http://127.0.0.1:8787/pasted",
+      environment: "staging",
+      auth: "token",
+      token: pastedToken,
+      deviceName: "smoke-laptop",
+      allowInsecureEndpoint: true,
+      apps: [{ id: "shop", name: "Smoke shop", origins: ["http://shop.test:3000"] }],
+    }, null, 2);
+    // `insertText` is what a paste does: the page gets one real `input` event.
+    await browser.evaluate(`(() => {
+      const field = document.getElementById("paste-block");
+      field.focus();
+      return document.execCommand("insertText", false, ${JSON.stringify(block)});
+    })()`);
+    const preview = JSON.parse(await browser.evaluate(`(() => {
+      const node = document.getElementById("paste-preview");
+      return JSON.stringify({
+        visible: node.getClientRects().length > 0,
+        text: node.textContent,
+        status: document.getElementById("status").textContent,
+      });
+    })()`));
+    ok("a pasted block is previewed with address, environment, site and ignored field",
+      preview.visible && ["http://127.0.0.1:8787/pasted", "staging", "http://shop.test:3000", "allowInsecureEndpoint"]
+        .every((part) => preview.text.includes(part)),
+      JSON.stringify(preview));
+    ok("the preview masks the token", !preview.text.includes(pastedToken));
+    ok("a preview stores nothing", (await browser.evaluate(readConfig)) === before);
+
+    await browser.click("#paste-save");
+    const saved = await poll(browser, `document.getElementById("status").textContent === "Saved."`, 5000);
+    const stored = JSON.parse(await browser.evaluate(`(async () => {
+      const config = (await chrome.storage.local.get("bluepencil:config:v2"))["bluepencil:config:v2"];
+      const connection = config.connections.find((entry) => entry.endpoint.endsWith("/pasted")) ?? null;
+      return JSON.stringify({
+        connection,
+        profile: config.profiles.find((entry) => entry.connectionId === connection?.id) ?? null,
+        field: document.getElementById("paste-block").value,
+        status: document.getElementById("status").textContent,
+      });
+    })()`));
+    ok("saving stores the pasted hub with its credential, without the cleartext opt-in",
+      saved && stored.connection?.token === pastedToken && stored.connection?.allowInsecureEndpoint === false,
+      JSON.stringify(stored));
+    ok("the listed site uses the pasted hub",
+      JSON.stringify(stored.profile?.origins) === JSON.stringify([{ origin: "http://shop.test:3000", state: "on" }]),
+      JSON.stringify(stored.profile));
+    ok("the field is emptied after the save", stored.field === "");
+
+    await browser.evaluate(`chrome.storage.local.set(${before}).then(() => true)`);
+}
+
 async function checkInBrowserOptionsContrast(browser) {
     const contrastProbe = `(() => {
       const probe = document.createElement("span");
@@ -1896,6 +1955,7 @@ async function checkInBrowserOptionsContrast(browser) {
         sample("#sessionLabel", "the session label"),
         sample("#catchAllProfileId", "the catch-all select"),
         sample("#off-site", "the site to switch off"),
+        sample("#paste-block", "the field for a pasted block"),
         sample("#save", "a primary button"),
         sample("#connection-list strong", "a connection in the list"),
         sample("#connection-list .hint", "the details of a connection"),
@@ -2099,6 +2159,7 @@ async function checkInBrowser() {
     const smokeToken = await checkInBrowserOptionsCredential(browser);
     await checkInBrowserOptionsProbe(browser, smokeToken);
     await checkInBrowserOptionsStale(browser);
+    await checkInBrowserOptionsPaste(browser);
     await checkInBrowserOptionsContrast(browser);
     // The fixture site has a profile, so its icon carries no "not assigned" badge of its own.
     await writeExtensionConfig(browser, { profiles: [profileFor("fixture", `http://127.0.0.1:${HOST_PORT}`)] });
@@ -2982,6 +3043,50 @@ async function caseUnassignedBadge(browser) {
   ok("page messages record nothing", fromPage.length === 0, JSON.stringify(fromPage));
 }
 
+/**
+ * One refresh round on the options page (FR-6.41): the hub's operator adds an address, *Refresh* fetches
+ * it, and in confirm mode it is used only after the user has confirmed it.
+ */
+async function caseHubAppList(browser) {
+  const dir = await mkdtemp(join(tmpdir(), "bp-ext-hub-apps-"));
+  const [first, second] = ["http://shop.test:3000", "http://shop.test:4000"];
+  const publish = (revision, ...origins) =>
+    writeFile(join(dir, "apps.json"), JSON.stringify({ revision, apps: [{ id: "shop", name: "Smoke shop", origins }] }));
+  let hub = null;
+  let targetId = null;
+  try {
+    hub = await startHub(dir);
+    await publish(1, first);
+    await writeExtensionConfig(browser, {
+      connections: [{
+        id: "listed", endpoint: hub.base, auth: "none", token: "", tokenExpiresAt: "", deviceName: "",
+        allowInsecureEndpoint: false, hubOrigins: "confirm", dormant: false,
+      }],
+    });
+    const optionsUrl = await browser.evaluate("chrome.runtime.getURL('options.html')");
+    ({ targetId } = await browser.send("Target.createTarget", { url: optionsUrl }));
+    await browser.attachTo((target) => target.targetId === targetId);
+    const waits = (origin) => poll(browser,
+      `[...document.querySelectorAll("#pending-list strong")].some((node) => node.textContent === ${JSON.stringify(origin)})`);
+    ok("opening the options page fetches the hub's app list", await waits(first));
+
+    await publish(2, first, second);
+    await browser.click("#refresh-apps");
+    ok("Refresh brings an address the hub has added", await waits(second));
+
+    const stateOf = `chrome.storage.local.get("bluepencil:config:v2").then((all) =>
+      all["bluepencil:config:v2"].profiles.flatMap((profile) => profile.origins)
+        .find((entry) => entry.origin === ${JSON.stringify(first)})?.state ?? "not stored")`;
+    ok("a new address is not used before it is confirmed", (await browser.evaluate(stateOf)) !== "on");
+    await browser.click(`button[aria-label="Confirm: ${first}"]`);
+    ok("Confirm puts the address into use", await poll(browser, `${stateOf}.then((state) => state === "on")`));
+  } finally {
+    if (targetId !== null) await browser.send("Target.closeTarget", { targetId });
+    if (hub !== null) await hub.stop();
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 /** Runs every extended case; `runCase` keeps one failure from cancelling the rest. */
 async function checkExtended(browser) {
   // Each case starts with `writeExtensionSettings`, which writes a complete blob — so the
@@ -3000,6 +3105,7 @@ async function checkExtended(browser) {
   await runCase("composer type switch", () => caseComposerTypeSwitch(browser));
   await runCase("two tabs on two hubs (AC1)", () => caseTwoTabsTwoHubs(browser));
   await runCase("badge of an unassigned page (AC9)", () => caseUnassignedBadge(browser));
+  await runCase("app list of a hub (AC6)", () => caseHubAppList(browser));
 }
 
 try {
