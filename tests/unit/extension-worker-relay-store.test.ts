@@ -74,3 +74,117 @@ describe("worker hub relay follows the selected store", () => {
     },
   );
 });
+
+describe("worker hub relay follows the profile of the sending site", () => {
+  const HUB_A = "https://hub-a.example/api";
+  const HUB_B = "https://hub-b.example/api";
+  const connection = (id: string, endpoint: string, token: string) => ({ id, endpoint, auth: "token", token });
+  const profile = (id: string, connectionId: string | null, ...origins: string[]) => ({
+    id, connectionId, source: "local", origins: origins.map((origin) => ({ origin, state: "on" })),
+  });
+  const CONFIG = {
+    version: 2,
+    connections: [connection("a", HUB_A, "tok-a"), connection("b", HUB_B, "tok-b")],
+    profiles: [
+      profile("a", "a", "https://a.example", "https://both.example"),
+      profile("b", "b", "https://b.example", "https://both.example"),
+      profile("local", null, "https://local.example"),
+      profile("rest", "b"),
+    ],
+    catchAllProfileId: "rest" as string | null,
+    offOrigins: ["https://off.example"],
+  };
+
+  /** One worker; every call is a request from the page `origin` to the hub at `endpoint`. */
+  async function worker(stored: () => unknown) {
+    let listener: Listener | undefined;
+    const fetched: { url: string; headers: string }[] = [];
+    vi.resetModules();
+    vi.stubGlobal("self", {});
+    vi.stubGlobal("chrome", {
+      runtime: { id: "own", onMessage: { addListener: (cb: Listener) => (listener = cb) } },
+      action: { onClicked: { addListener: () => undefined } },
+      commands: { onCommand: { addListener: () => undefined } },
+      storage: { local: { get: async () => ({ "bluepencil:config:v2": stored() }) } },
+      permissions: { contains: async () => true },
+    });
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      fetched.push({ url, headers: JSON.stringify(init.headers) });
+      return new Response("[]", { status: 200 });
+    });
+    await import("../../extension/src/sw");
+    const ask = (origin: string, endpoint: string) =>
+      new Promise((resolve) => {
+        listener?.(
+          { type: "bluepencil:fetch", request: { method: "GET", url: `${endpoint}/notes`, headers: {} } },
+          { tab: { id: 7 }, origin },
+          resolve,
+        );
+      });
+    return { ask, fetched };
+  }
+
+  it("sends each app to its own hub with its own credential", async () => {
+    const { ask, fetched } = await worker(() => CONFIG);
+    const replies = await Promise.all([ask("https://a.example", HUB_A), ask("https://b.example", HUB_B)]);
+
+    expect(replies).toMatchObject([{ ok: true }, { ok: true }]);
+    const toA = fetched.filter((call) => call.url.startsWith(`${HUB_A}/`));
+    const toB = fetched.filter((call) => call.url.startsWith(`${HUB_B}/`));
+    expect([toA.length, toB.length, fetched.length]).toEqual([1, 1, 2]);
+    expect(toA[0]?.headers).toContain("tok-a");
+    expect(toA[0]?.headers).not.toContain("tok-b");
+    expect(toB[0]?.headers).toContain("tok-b");
+    expect(toB[0]?.headers).not.toContain("tok-a");
+  });
+
+  it("lets an unassigned site use the catch-all, for its own notes only", async () => {
+    const { ask, fetched } = await worker(() => CONFIG);
+    expect(await ask("https://new.example", HUB_B)).toMatchObject({ ok: true });
+    expect(fetched[0]?.url).toBe(`${HUB_B}/notes?origin=${encodeURIComponent("https://new.example")}`);
+    expect(fetched[0]?.headers).toContain("tok-b");
+  });
+
+  it.each([
+    ["an unassigned site without a catch-all", "https://new.example", { ...CONFIG, catchAllProfileId: null }],
+    ["a switched-off site", "https://off.example", CONFIG],
+    ["a site two profiles claim", "https://both.example", CONFIG],
+    ["a site of a local profile", "https://local.example", CONFIG],
+    ["any site when the config is unreadable", "https://a.example", "garbage"],
+  ])("refuses %s without any request", async (_name, origin, config) => {
+    const { ask, fetched } = await worker(() => config);
+    for (const endpoint of [HUB_A, HUB_B]) {
+      expect(await ask(origin, endpoint)).toMatchObject({ ok: false, error: { code: "disallowed_target" } });
+    }
+    expect(fetched).toEqual([]);
+  });
+
+  it("refuses a request aimed at the hub of another profile", async () => {
+    const { ask, fetched } = await worker(() => CONFIG);
+    expect(await ask("https://a.example", HUB_B)).toMatchObject({
+      ok: false,
+      error: { code: "disallowed_target" },
+    });
+    expect(fetched).toEqual([]);
+  });
+
+  it("refuses when storage cannot be read", async () => {
+    const { ask, fetched } = await worker(() => {
+      throw new Error("storage is unavailable");
+    });
+    expect(await ask("https://a.example", HUB_A)).toMatchObject({
+      ok: false,
+      error: { code: "disallowed_target" },
+    });
+    expect(fetched).toEqual([]);
+  });
+
+  it("resolves again on every message, so a site switched off loses its hub at once", async () => {
+    let config: unknown = CONFIG;
+    const { ask, fetched } = await worker(() => config);
+    expect(await ask("https://a.example", HUB_A)).toMatchObject({ ok: true });
+    config = { ...CONFIG, offOrigins: ["https://a.example"] };
+    expect(await ask("https://a.example", HUB_A)).toMatchObject({ ok: false });
+    expect(fetched).toHaveLength(1);
+  });
+});

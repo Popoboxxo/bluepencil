@@ -3,9 +3,9 @@
  *
  * Three things live here and nowhere else:
  *
- * 1. **`readSettings`** — the single settings reader (`SETTINGS_KEY`, `normalizeSettings`,
- *    default fallback). `sw.ts` imports it; it does not keep a second copy. The graph stays
- *    `sw → mount → settings`, acyclic: this module never imports from `./sw`.
+ * 1. **`readConfig` / `readSettings`** — the worker's single config reader, and the settings that
+ *    `profiles.ts` resolves from it for one site. `sw.ts` imports them; it does not keep a second
+ *    copy. The graph stays acyclic: this module never imports from `./sw`.
  *
  * 2. **`runMountStep`** — exactly one injection. It cannot decide the order and cannot loop; that
  *    keeps "which step failed" answerable instead of "the mount failed somewhere".
@@ -20,8 +20,10 @@
  * `chrome.scripting.executeScript`, tests pass a recorder. The production defaults are the browser
  * APIs; nothing else about the sequence changes between the two.
  */
+import { originOfUrl } from "./hub-site";
 import { planMount, type MountStep, type PageConfig } from "./mount-plan";
-import { DEFAULT_SETTINGS, normalizeSettings, type ExtensionSettings } from "./settings";
+import { CONFIG_KEY, configFrom, resolveOrigin, settingsFor, type ExtensionConfig } from "./profiles";
+import type { ExtensionSettings } from "./settings";
 
 /** What a mount answers. `{ ok: false }` always carries a message a caller can show or log. */
 export interface MountResult {
@@ -50,41 +52,43 @@ export type MountInjection =
 
 /** The seams `mountOnTab` needs. Each default is the real browser path (see `resolveDeps`). */
 export interface MountDeps {
-  readSettings(): Promise<ExtensionSettings>;
+  readSettings(origin: string | null): Promise<ExtensionSettings>;
   executeScript(injection: MountInjection): Promise<unknown[]>;
   handoff(config: PageConfig): void;
 }
 
+/** The settings of 0.19 and older, read while no v2 config is stored. */
 const SETTINGS_KEY = "bluepencil:settings";
 
 // Declared instead of imported: the extension's sources declare the few members they use, so the
 // worker can be typechecked without `@types/chrome` (see extension/tsconfig.json).
 declare const chrome: {
-  storage: { local: { get(key: string): Promise<Record<string, unknown>> } };
+  storage: { local: { get(keys: string[]): Promise<Record<string, unknown>> } };
   scripting: { executeScript(injection: MountInjection): Promise<unknown[]> };
 };
 
 /**
- * Read the settings, falling back to defaults when the user has never opened the options page.
+ * Read the stored config; `configFrom` decides between v2, the migrated v1 settings and none.
  *
- * The fallback is not an error path: `chrome.storage.local.get` answers `{}` for a key that was
- * never written, and a worker that treated that as a failure could not mount at all on a fresh
- * install. A throw (storage unavailable, a storage area that refuses) ends in the same defaults for
- * the same reason — the layer's own defaults are the documented local-first baseline.
+ * Only the two settings keys are requested, because the same area holds the notes of every site. A
+ * throw (storage unavailable) ends in the empty config: every page is then local and no hub is asked.
  */
-export async function readSettings(): Promise<ExtensionSettings> {
+export async function readConfig(): Promise<ExtensionConfig> {
   try {
-    const stored = await chrome.storage.local.get(SETTINGS_KEY);
-    const value = stored[SETTINGS_KEY];
-    if (value === undefined || value === null || typeof value !== "object") {
-      return { ...DEFAULT_SETTINGS };
-    }
-    // Merge rather than replace: a settings object written by an older version is missing keys,
-    // and a missing key must not reset the rest of the user's configuration.
-    return normalizeSettings(value);
+    return configFrom(await chrome.storage.local.get([CONFIG_KEY, SETTINGS_KEY]));
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return configFrom({});
   }
+}
+
+/**
+ * The settings that apply to one site. `origin` is what the browser says about the tab or the sending
+ * document, never a value from the page; `null` means it has no web origin. Without a hub for the
+ * site, `store` is a local one and `endpoint` and `token` are empty (the binding rule, `profiles.ts`).
+ */
+export async function readSettings(origin: string | null): Promise<ExtensionSettings> {
+  const config = await readConfig();
+  return settingsFor(config, resolveOrigin(config, origin));
 }
 
 /**
@@ -99,12 +103,30 @@ export async function readSettings(): Promise<ExtensionSettings> {
  * arguments to an injected function, and MV3's no-remote-code rule is untouched because no code
  * crosses this boundary at runtime.
  *
+ * The hub was chosen for the tab's address as it was before the injections. The page gets it only if
+ * `self.origin` still is that site; a CSP-sandboxed document answers `"null"` and a navigated tab
+ * answers another one. Both mount locally instead. `self.origin` is replaceable by the page, so this
+ * catches honest mismatches only — the relay checks every request again (`hub-site.ts`).
+ *
  * The body must stay self-contained: it is serialised and evaluated in the page, where module scope
  * does not exist.
  */
 export function mainWorldHandoff(config: PageConfig): void {
   const g = globalThis as Record<string, unknown>;
-  g.__bluepencilConfig__ = { settings: config.settings, tabUrl: config.tabUrl };
+  let { settings, tabUrl } = config;
+  if (settings.endpoint !== "") {
+    let expected: string | undefined;
+    try {
+      expected = new URL(tabUrl).origin;
+    } catch {
+      // No readable address: nothing to match.
+    }
+    if (expected !== g.origin) {
+      settings = { ...settings, store: "localStorage", endpoint: "", appName: "" };
+      tabUrl = "";
+    }
+  }
+  g.__bluepencilConfig__ = { settings, tabUrl };
   // The bootstrap has not necessarily seen this document (an already-open tab), so it is woken
   // through its own hook instead of being injected again. A *successful* mount is final and is
   // skipped; a stand-aside for a host embed (#70) leaves the guard unset, so a forced activation
@@ -206,8 +228,8 @@ function resolveDeps(deps: Partial<MountDeps>): MountDeps {
  * `tabUrl` is best-effort and may be empty, and that is not a problem: until the user has granted
  * `activeTab` by clicking, `chrome.tabs` reports every field of a tab except `url` and `title`
  * (measured: `id`, `index`, `status`, `width` … all present, `url` absent). The tab id is what this
- * function actually needs, and the click handler already has it — so the URL is used for the note's
- * provenance when it happens to be there and simply stays empty when it is not.
+ * function needs to inject, and the click handler already has it. The URL's origin selects the profile;
+ * an empty or unreadable URL has none, and the page is then mounted without a hub.
  *
  * **Never throws.** `readSettings`, `planMount` and every `executeScript` call are inside one
  * `try/catch`; a page that forbids injection (`chrome://settings`, the Chrome Web Store, a PDF
@@ -222,7 +244,7 @@ export async function mountOnTab(
 ): Promise<MountResult> {
   try {
     const resolved = resolveDeps(deps);
-    const settings = await resolved.readSettings();
+    const settings = await resolved.readSettings(originOfUrl(tabUrl));
     const { steps, config } = planMount({ settings, tabUrl, force: options.force === true });
     for (const step of steps) {
       const result = await runMountStep(step, tabId, config, resolved);

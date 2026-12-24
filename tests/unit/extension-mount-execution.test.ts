@@ -25,11 +25,12 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   mainWorldHandoff,
   mountOnTab,
+  readConfig,
   readSettings,
   runMountStep,
   type MountDeps,
@@ -259,20 +260,20 @@ describe("readSettings — the one reader, moved here from sw.ts", () => {
 
   it("falls back to the documented defaults when nothing is stored", async () => {
     globals.chrome = { storage: { local: { get: async () => ({}) } } };
-    expect(await readSettings()).toEqual(DEFAULT_SETTINGS);
+    expect(await readSettings("https://a.example")).toEqual(DEFAULT_SETTINGS);
   });
 
   it("normalizes a stored blob instead of replacing the defaults wholesale", async () => {
     globals.chrome = {
       storage: {
         local: {
-          get: async (key: string) => ({
-            [key]: { environment: "prod", endpoint: 42, mountAlongsideHost: "true" },
+          get: async () => ({
+            "bluepencil:settings": { environment: "prod", endpoint: 42, mountAlongsideHost: "true" },
           }),
         },
       },
     };
-    const settings = await readSettings();
+    const settings = await readSettings("https://a.example");
     expect(settings.environment).toBe("live");
     expect(settings.endpoint).toBe(DEFAULT_SETTINGS.endpoint);
     expect(settings.mountAlongsideHost).toBe(false);
@@ -288,7 +289,138 @@ describe("readSettings — the one reader, moved here from sw.ts", () => {
         },
       },
     };
-    expect(await readSettings()).toEqual(DEFAULT_SETTINGS);
+    expect(await readSettings("https://a.example")).toEqual(DEFAULT_SETTINGS);
+    expect(await readConfig()).toMatchObject({ connections: [], profiles: [], catchAllProfileId: null });
+  });
+
+  it("asks storage for the two settings keys only, not for the notes", async () => {
+    const asked: unknown[] = [];
+    globals.chrome = {
+      storage: { local: { get: async (keys: unknown) => (asked.push(keys), {}) } },
+    };
+    await readConfig();
+    expect(asked).toEqual([["bluepencil:config:v2", "bluepencil:settings"]]);
+  });
+});
+
+describe("mountOnTab — the page gets the values of its own profile", () => {
+  const globals = globalThis as { chrome?: unknown };
+  const HUB_A = "https://hub-a.example/api";
+  const HUB_B = "https://hub-b.example/api";
+  const connection = (id: string, endpoint: string, token: string) => ({
+    id, endpoint, auth: "token", token, deviceName: `device-${id}`, hubOrigins: "apply",
+  });
+  const profile = (id: string, connectionId: string | null, ...origins: string[]) => ({
+    id, connectionId, appName: `App ${id}`, environment: "staging", source: "local",
+    origins: origins.map((origin) => ({ origin, state: "on" })),
+  });
+  const CONFIG = {
+    version: 2,
+    global: { localStore: "localStorage" },
+    connections: [connection("a", HUB_A, "tok-a"), connection("b", HUB_B, "tok-b")],
+    profiles: [
+      profile("a", "a", "https://a.example", "https://both.example"),
+      profile("b", "b", "https://b.example", "https://both.example"),
+      profile("rest", "b"),
+    ],
+    catchAllProfileId: "rest" as string | null,
+    offOrigins: ["https://off.example"],
+  };
+
+  afterEach(() => {
+    delete globals.chrome;
+  });
+
+  async function pageConfigFor(tabUrl: string, config: unknown = CONFIG): Promise<PageConfig> {
+    globals.chrome = {
+      storage: { local: { get: async () => ({ "bluepencil:config:v2": config }) } },
+    };
+    const { deps, configs } = recorder();
+    const result = await mountOnTab(7, tabUrl, {}, { executeScript: deps.executeScript, handoff: deps.handoff });
+    expect(result.ok).toBe(true);
+    return configs[0] as PageConfig;
+  }
+
+  it.each([
+    ["the first app", "https://a.example/shop?x=1", HUB_A, "App a"],
+    ["the second app", "https://b.example/", HUB_B, "App b"],
+    ["an unassigned site through the catch-all", "https://new.example/", HUB_B, "App rest"],
+    ["an address longer than an origin may be", `https://a.example/?q=${"x".repeat(600)}`, HUB_A, "App a"],
+  ])("mounts %s with its hub", async (_name, tabUrl, endpoint, appName) => {
+    const { settings } = await pageConfigFor(tabUrl);
+    expect(settings).toMatchObject({ store: "http", endpoint, appName, environment: "staging" });
+  });
+
+  it.each([
+    ["an empty tab URL", ""],
+    ["a page without a web origin", "file:///home/x.html"],
+    ["a switched-off site", "https://off.example/"],
+    ["a site two profiles claim", "https://both.example/"],
+  ])("mounts %s locally, even with a hub catch-all", async (_name, tabUrl) => {
+    const { settings } = await pageConfigFor(tabUrl);
+    expect(settings).toMatchObject({ store: "localStorage", endpoint: "", appName: "" });
+  });
+
+  it("mounts an unassigned site locally without a catch-all", async () => {
+    const { settings } = await pageConfigFor("https://new.example/", { ...CONFIG, catchAllProfileId: null });
+    expect(settings).toMatchObject({ store: "localStorage", endpoint: "" });
+  });
+
+  it("tells the page no credential and nothing about other profiles", async () => {
+    const config = await pageConfigFor("https://a.example/");
+    const text = JSON.stringify(config);
+    for (const foreign of ["tok-a", "tok-b", "device-", HUB_B, "App b", "b.example", "off.example"]) {
+      expect(text).not.toContain(foreign);
+    }
+    for (const field of ["token", "profiles", "connections", "offOrigins"]) {
+      expect(config.settings).not.toHaveProperty(field);
+    }
+  });
+});
+
+describe("mainWorldHandoff — the hub only reaches the document it was resolved for", () => {
+  const g = globalThis as Record<string, unknown>;
+  const HUB_SETTINGS: ExtensionSettings = { ...SETTINGS, store: "http" };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete g.__bluepencilConfig__;
+  });
+
+  function handOver(tabUrl: string, pageOrigin: string, settings = HUB_SETTINGS, force = false) {
+    const wake = vi.fn();
+    vi.stubGlobal("origin", pageOrigin);
+    vi.stubGlobal("__bluepencilTryMount", wake);
+    const { config } = planMount({ settings, tabUrl, force });
+    mainWorldHandoff(config);
+    return { wake, config, seen: g.__bluepencilConfig__ as { settings: PageConfig["settings"]; tabUrl: string } };
+  }
+
+  it.each([
+    ["a normal page", "https://a.example/x?y=1", "https://a.example"],
+    ["a default port and upper-case host", "https://A.example:443/x", "https://a.example"],
+    ["a blob: document", "blob:https://a.example/1234", "https://a.example"],
+  ])("hands the settings over unchanged to %s", (_name, tabUrl, origin) => {
+    const { seen, config, wake } = handOver(tabUrl, origin);
+    expect(seen).toEqual({ settings: config.settings, tabUrl });
+    expect(wake).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["another site's document", "https://other.example"],
+    ["a CSP-sandboxed document", "null"],
+  ])("withholds the hub from %s, but still wakes the layer", (_name, origin) => {
+    const { seen, wake } = handOver("https://a.example/x", origin, HUB_SETTINGS, true);
+    expect(seen.settings).toMatchObject({ store: "localStorage", endpoint: "", appName: "" });
+    expect(seen.tabUrl).toBe("");
+    expect(JSON.stringify(seen)).not.toContain("hub.example");
+    expect(wake).toHaveBeenCalledWith({ force: true });
+  });
+
+  it("leaves a local mount alone whatever the page's origin says", () => {
+    const local: ExtensionSettings = { ...SETTINGS, store: "chromeStorage", endpoint: "" };
+    const { seen, config } = handOver("", "null", local);
+    expect(seen.settings).toEqual(config.settings);
   });
 });
 

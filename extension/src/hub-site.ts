@@ -51,8 +51,11 @@ export function siteOriginOf(sender: SiteSender | undefined): string | null {
 /**
  * The origin of a whole document URL. `normaliseOrigin` refuses input over 512 characters, which is a
  * limit for origins; a page address with a long query is ordinary. `URL.origin` reads through `blob:`.
+ * The mount reads the tab URL with it too, but that alone does not make mount and relay agree: the
+ * relay goes by the sender's origin, which is opaque for a sandboxed document whose URL is not, and
+ * the tab may have navigated meanwhile. `mainWorldHandoff` therefore checks the page's own origin.
  */
-function originOfUrl(url: string): string | null {
+export function originOfUrl(url: string): string | null {
   try {
     return normaliseOrigin(new URL(url).origin);
   } catch {

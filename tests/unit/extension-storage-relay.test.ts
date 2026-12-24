@@ -26,6 +26,8 @@ const SETTINGS_KEY = "bluepencil:settings";
 const LEGACY_KEY = "bluepencil:default:v1";
 const UI_KEY = "bluepencil:ui:panel";
 const SIDECAR_KEY = "bluepencil:assign:https://a.example";
+/** Profiles with credentials, a hub's app list, and the sites waiting for assignment. */
+const PROFILE_KEYS = ["bluepencil:config:v2", "bluepencil:hub-apps:x", "bluepencil:pending-origins"];
 
 /** A fake area that records every call; a refused request must leave it untouched. */
 function fakeArea(initial: Record<string, unknown> = {}): {
@@ -195,6 +197,21 @@ describe("storage relay — only the derived key may be named (AC-B03, AC-B04, A
       code: "foreign_key",
     });
     expect(calls).toEqual([]);
+  });
+
+  it.each(PROFILE_KEYS)("refuses to read, write or remove %s", async (key) => {
+    const { area, data, calls } = fakeArea({ [key]: "extension state", [KEY]: "own" });
+    for (const envelope of [
+      { op: "get", keys: key },
+      { op: "get", keys: [KEY, key] },
+      { op: "set", items: { [key]: "x" } },
+      { op: "set", items: { [KEY]: "x", [key]: "x" } },
+      { op: "remove", keys: key },
+    ]) {
+      expect(await relayPageStorage(area, envelope, LOCATION)).toMatchObject({ ok: false, code: "foreign_key" });
+    }
+    expect(calls).toEqual([]);
+    expect(data).toEqual({ [key]: "extension state", [KEY]: "own" });
   });
 
   it("allows a string key and a one-element array, both yielding the same value", async () => {

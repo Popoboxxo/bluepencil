@@ -17,13 +17,14 @@
  *    world stays in the picture only as the bridge that carries the response back.
  *
  * 3. **Own the store configuration.** The layer runs in the page, so it cannot read
- *    `chrome.storage` itself. The worker resolves the configuration and hands it to the page
- *    through a `postMessage` handshake; `content-bridge.js` relays it.
+ *    `chrome.storage` itself. The worker resolves the profile of the page's address (`profiles.ts`)
+ *    and hands its non-secret values to the page through a `postMessage` handshake; `content-bridge.js` relays it.
  *
  * 4. **Relay hub requests (#116).** A page's `connect-src` governs the layer's `fetch`, so a strict
- *    policy silently blocks note sync. The page registers a transport that sends the request here;
- *    `hub-fetch.ts` validates it (configured origin and base path only, the layer's four routes, a
- *    header allowlist, no cookies, no redirects, a timeout), `hub-site.ts` binds it to the site of the
+ *    policy silently blocks note sync. The page registers a transport that sends the request here; the
+ *    sending site selects the hub and the credential, `hub-fetch.ts` validates it (that hub's origin
+ *    and base path only, the layer's four routes, a header allowlist, no cookies, no redirects, a
+ *    timeout), `hub-site.ts` binds it to the site of the
  *    sending document (never to what the page says), and the worker checks the optional host grant
  *    (`permission_missing` before any `fetch`) and attaches the credential header itself
  *    (`authHeadersFor`). The page never holds or sends a credential (SEC-14, AC-B13/14/20).
@@ -40,9 +41,9 @@ import { ALL_NOTES_MESSAGE, isReviewPage, listAllNotes, refuseAllNotes } from ".
 import type { WorkerOutcome } from "./bridge-messages";
 import { hubFetchPolicy, refuse, type HubFetchDeps } from "./hub-fetch";
 import { relayForSite, siteOriginOf } from "./hub-site";
-import { mountOnTab, readSettings } from "./mount";
+import { mountOnTab, readConfig, readSettings } from "./mount";
 import { RELAY_GATE_KEY } from "./relay-gate";
-import type { ExtensionSettings } from "./settings";
+import type { HubConnection } from "./profiles";
 import { dispatchTabMessage, type DispatchHooks } from "./tab-binding";
 
 /**
@@ -185,10 +186,10 @@ const dispatchHooks: DispatchHooks = {
 };
 
 /**
- * What a hub request needs from the extension, from the settings read for this message. The credential is
+ * What a hub request needs from the extension, from the connection resolved for this message. The credential is
  * attached behind this; no page and no caller of the worker ever sees it. `contains` is Chrome's own check.
  */
-function hubDeps(settings: ExtensionSettings): HubFetchDeps {
+function hubDeps(settings: Pick<HubConnection, "endpoint" | "auth" | "token">): HubFetchDeps {
   return {
     endpoint: () => settings.endpoint,
     permissions: {
@@ -246,11 +247,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const request = (message as { request?: unknown }).request;
     void (async () => {
       try {
-        const settings = await readSettings();
-        // Endpoint, credential and host grant survive a switch to a local store, and an open tab (or
-        // any script on an activated page) can still post relay requests: only the store says no.
+        // Resolved again here, whatever the mount decided: an open tab (or any script on an activated
+        // page) can still post requests after its site was switched off, reassigned or made local.
+        const settings = await readSettings(site);
         if (settings.store !== "http") {
-          sendResponse(refuse("disallowed_target", "the hub store is not selected in the options"));
+          sendResponse(refuse("disallowed_target", "this site is not connected to a hub in the options"));
           return;
         }
         const policy = hubFetchPolicy(settings.endpoint);
@@ -274,11 +275,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     void (async () => {
       try {
-        const settings = await readSettings();
+        // Only a hub some profile uses: a deselected one that is merely stored is never contacted.
+        const { connections, profiles } = await readConfig();
+        const hub = connections.find(({ id }) => profiles.some((profile) => profile.connectionId === id));
         sendResponse(
-          settings.store === "http"
-            ? await listAllNotes(hubFetchPolicy(settings.endpoint), hubDeps(settings))
-            : refuseAllNotes("disallowed_target", "the hub store is not selected in the options"),
+          hub === undefined
+            ? refuseAllNotes("disallowed_target", "no profile uses a hub in the options")
+            : await listAllNotes(hubFetchPolicy(hub.endpoint), hubDeps(hub)),
         );
       } catch (error) {
         sendResponse(refuseAllNotes("network", error instanceof Error ? error.message : "the request failed"));
@@ -309,7 +312,7 @@ chrome.action.onClicked.addListener(async (tab) => {
   if (tab.id === undefined) return;
   await armRelay(tab.id);
   // The click is what grants `activeTab`, so `tab.url` is readable here even though it is not
-  // before. Passing it through means the notes carry their source page.
+  // before. Its origin selects the profile for this mount.
   // The result is the answer: a refused injection resolves to `{ ok: false, error }` instead of
   // rejecting, so there is no promise to catch here. The visible failure path is the page's report
   // and badge (#70), not the gesture.
@@ -359,13 +362,11 @@ chrome.commands.onCommand.addListener((command) => {
 
 // Declared for the type checker; the object itself is provided by the extension host.
 //
-// `url` is declared because the calls below still read `tab.url` and pass it to
-// `mountOnTab`, where it feeds the `tabUrl` field of the mount configuration. Nothing
-// consumes that field: the page a note belongs to comes from the element's own `route="url"`, which
-// reads the page's `location.href`. So the `tabs` permission is deliberately NOT requested — the
-// active tab's URL is readable under the `activeTab` grant the click itself makes, and the query /
-// `tab.id` never needed a permission at all. Re-adding `tabs` would be an extra permission for data nothing
-// reads; `npm run smoke:webstore` fails if it comes back.
+// `url` is declared because the gesture handlers pass `tab.url` to `mountOnTab`, where its origin
+// selects the profile (and with it the hub) and the handoff checks it against the page. Without it
+// every mount is local. The `tabs` permission is deliberately NOT requested: the active tab's URL is
+// readable under the `activeTab` grant the gesture itself makes, and the query / `tab.id` never needed
+// a permission at all. `npm run smoke:webstore` fails if `tabs` comes back.
 declare const chrome: {
   runtime: {
     /** This extension's own id; an extension page is recognised by it, a foreign sender is not. */

@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { WorkerOutcome } from "../../extension/src/bridge-messages";
 import { dispatchTabMessage, type DispatchHooks } from "../../extension/src/tab-binding";
@@ -124,6 +124,56 @@ describe("the worker has exactly one dispatch hook (AC-B24)", () => {
     const code = TAB_BINDING_SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     expect(code).not.toContain("chrome.");
     expect(code).not.toContain("tabs.query");
+  });
+});
+
+describe("both gestures mount the profile of the tab's own address", () => {
+  const ENDPOINT = "https://hub-a.example/api";
+  const CONFIG = {
+    version: 2,
+    connections: [{ id: "a", endpoint: ENDPOINT, auth: "token", token: "tok-a" }],
+    profiles: [
+      { id: "a", connectionId: "a", source: "local", origins: [{ origin: "https://a.example", state: "on" }] },
+    ],
+    catchAllProfileId: null,
+    offOrigins: [],
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** The real worker against a stubbed `chrome`; answers the endpoint handed to the page. */
+  async function endpointAfter(gesture: "click" | "command"): Promise<unknown> {
+    const tab = { id: 7, url: URL_A };
+    let click: ((tab: { id: number; url: string }) => Promise<void>) | undefined;
+    let command: ((name: string) => void) | undefined;
+    const handedOver: { settings: { endpoint: string } }[] = [];
+    vi.resetModules();
+    vi.stubGlobal("self", {});
+    vi.stubGlobal("chrome", {
+      runtime: { id: OWN, onMessage: { addListener: () => undefined } },
+      action: { onClicked: { addListener: (cb: typeof click) => (click = cb) } },
+      commands: { onCommand: { addListener: (cb: typeof command) => (command = cb) } },
+      tabs: { query: async () => [tab] },
+      storage: { local: { get: async () => ({ "bluepencil:config:v2": CONFIG }) } },
+      scripting: {
+        executeScript: async (injection: { args?: unknown[] }) => {
+          const [first] = injection.args ?? [];
+          if (typeof first === "object" && first !== null) handedOver.push(first as (typeof handedOver)[number]);
+          return [];
+        },
+      },
+    });
+    await import("../../extension/src/sw");
+    if (gesture === "click") await click?.(tab);
+    else command?.("toggle-bluepencil");
+    await vi.waitFor(() => expect(handedOver).toHaveLength(1));
+    return handedOver[0]?.settings.endpoint;
+  }
+
+  it.each(["click", "command"] as const)("hands the page that hub on a %s", async (gesture) => {
+    expect(await endpointAfter(gesture)).toBe(ENDPOINT);
   });
 });
 
