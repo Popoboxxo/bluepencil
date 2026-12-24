@@ -3,6 +3,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import { parseConnectionBlock } from "../../extension/src/connection-block";
 import { CONNECT_SCRIPT } from "../../server/connect-blocks";
 import { collectDataAttributes, parseLoaderOptions } from "../../src/embed/attributes";
 import { validateRegistry } from "../../src/federation/registry";
@@ -14,12 +15,15 @@ interface Input {
   credential: "token" | "secret" | "none";
   oidc: boolean;
   token: string | null;
+  deviceName?: string;
+  apps?: { id: string; name: string; origins: string[] }[];
   viewer: { enabled: boolean; origin: string | null };
   scriptSrc: string;
 }
 
 interface Blocks {
   extension: { connection: { field: string; value: string }[]; profile: { field: string; value: string }[] };
+  connection: string;
   mcpCli: string;
   mcpJson: string;
   scriptTag: string;
@@ -201,6 +205,77 @@ describe("blocks", () => {
     expect(bp.attr(app)).toBe("a&#39;&quot;&lt;x&gt;$(id)");
     expect(blocks.initJs).not.toContain("<x>");
     expect((JSON.parse(blocks.registry) as { instances: { app: string }[] }).instances[0]?.app).toBe(app);
+  });
+});
+
+describe("connection block (FR-6.39)", () => {
+  it("is accepted by the extension with a minted token", () => {
+    const result = parseConnectionBlock(bp.blocks(input({ deviceName: "caro-laptop" })).connection);
+    expect(result).toEqual({
+      ok: true,
+      block: {
+        endpoint: BASE,
+        environment: "dev",
+        auth: "token",
+        token: "tok-1",
+        deviceName: "caro-laptop",
+        apps: [],
+      },
+      ignored: [],
+      needsCredential: false,
+    });
+  });
+
+  it.each([
+    ["token", "<TOKEN>", true],
+    ["secret", "<SHARED_SECRET>", true],
+    ["none", undefined, false],
+  ] as const)("carries no credential for %s without the one-time panel", (credential, token, needsCredential) => {
+    const { connection } = bp.blocks(input({ credential, token: null, deviceName: "left-over" }));
+    expect(connection).not.toContain("left-over");
+    expect((JSON.parse(connection) as { token?: string }).token).toBe(token);
+    expect(parseConnectionBlock(connection)).toMatchObject({ ok: true, ignored: [], needsCredential });
+  });
+
+  it("stays importable with an odd device name", () => {
+    const { connection } = bp.blocks(input({ deviceName: "caro\u0007 \"laptop\"" }));
+    expect(parseConnectionBlock(connection)).toMatchObject({ ok: true, block: { deviceName: 'caro "laptop"' } });
+  });
+});
+
+describe("hub apps in the connection block (FR-6.40)", () => {
+  const apps = [
+    { id: "a-1", name: "shop", origins: ["http://localhost:3000", "https://shop.example.test"] },
+    { id: "a-2", name: "admin", origins: [] },
+  ];
+
+  it("carries every app and still parses", () => {
+    const { connection, notes } = bp.blocks(input({ apps }));
+    expect(parseConnectionBlock(connection)).toMatchObject({ ok: true, ignored: [], block: { apps } });
+    expect(notes).not.toContain("connectNoteExtensionTooLarge");
+  });
+
+  it("stays importable with control characters in a hub app name", () => {
+    const { connection } = bp.blocks(input({ apps: [{ id: "a-1", name: "sh\u0007op", origins: [] }] }));
+    expect(parseConnectionBlock(connection)).toMatchObject({ ok: true, block: { apps: [{ name: "shop" }] } });
+  });
+
+  it("keeps the apps out of every other block", () => {
+    const blocks = bp.blocks(input({ apps }));
+    for (const block of [blocks.scriptTag, blocks.initJs, blocks.registry]) {
+      expect(block).not.toContain("shop.example.test");
+    }
+  });
+
+  it("warns when the block is larger than the extension accepts (S5)", () => {
+    const large = Array.from({ length: 50 }, (_, app) => ({
+      id: `a-${app}`,
+      name: `app ${app}`,
+      origins: Array.from({ length: 20 }, (_unused, n) => `https://${"a".repeat(100)}-${app}-${n}.example.test`),
+    }));
+    const { connection, notes } = bp.blocks(input({ apps: large }));
+    expect(parseConnectionBlock(connection)).toMatchObject({ ok: false });
+    expect(notes).toContain("connectNoteExtensionTooLarge");
   });
 });
 

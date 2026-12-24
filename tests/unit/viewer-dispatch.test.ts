@@ -33,6 +33,19 @@ import {
   type RunningServer,
 } from "../../server/hub";
 
+/** The contexts `startHub()` hands to the header gate, one per request (FR-6.40). */
+const gatedContexts = vi.hoisted((): object[] => []);
+vi.mock("../../server/handler", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../server/handler")>();
+  return {
+    ...actual,
+    gateRequest: (...args: Parameters<typeof actual.gateRequest>) => {
+      gatedContexts.push(args[1]);
+      return actual.gateRequest(...args);
+    },
+  };
+});
+
 const BASE = DEFAULT_BASE_PATH;
 const OPERATOR_SECRET = "viewer-dispatch-operator";
 
@@ -625,6 +638,25 @@ describe("dispatch gate — the viewer door does not swallow the shared routes (
 
     // The viewer surface refuses `/config` before the public config probe.
     expect((await request(port, `${BASE}/config`)).status).toBe(404);
+  });
+});
+
+describe("the viewer context has no appsPath (FR-6.40)", () => {
+  it("hands the app list file to the hub surface only", async () => {
+    const server = await serve({
+      storePath: storePath(),
+      port: 0,
+      viewer: viewerOptions({ origin: "https://view.example.com" }),
+    });
+    gatedContexts.length = 0;
+
+    await request(server.port, `${BASE}/notes`);
+    await request(server.viewer!.port, `${BASE}/notes`);
+
+    const [hub, viewer] = gatedContexts as HandlerContext[];
+    expect(hub?.appsPath).toMatch(/apps\.json$/);
+    expect(viewer?.surface).toBe("viewer");
+    expect(viewer).not.toHaveProperty("appsPath");
   });
 });
 

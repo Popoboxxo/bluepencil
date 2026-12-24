@@ -6,7 +6,7 @@
  * and the unit test evaluates it. Every value is escaped for the syntax of its target (shell, HTML
  * attribute, JSON, JavaScript). `notes` holds i18n keys, never text.
  *
- * A token appears only in the extension fields and the two MCP blocks. The shared secret is never
+ * A token appears only in the connection block, the extension fields and the two MCP blocks. The shared secret is never
  * known to the page; its blocks carry `<SHARED_SECRET>`.
  */
 export const CONNECT_SCRIPT = String.raw`
@@ -15,6 +15,13 @@ var bpConnect = (function () {
   var SECRET_ENV = 'BLUEPENCIL_AUTH_SECRET';
   var SECRET_HEADER = 'x-bluepencil-auth';
   var BUNDLE_FILE = 'bluepencil-bundle.json';
+  // The extension refuses a larger pasted block.
+  var BLOCK_LIMIT = 64 * 1024;
+
+  // The extension refuses control characters in names.
+  function oneLine(value) {
+    return String(value).replace(/[\x00-\x1f\x7f-\x9f]/g, '');
+  }
 
   function trimSlashes(value) {
     return value.replace(/\/+$/, '');
@@ -103,6 +110,17 @@ var bpConnect = (function () {
     };
     if (input.oidc && credential === 'none') notes.push('connectNoteExtensionOidc');
 
+    // What Paste connection on the options page reads. It treats a <...> placeholder as missing.
+    var connection = { bluepencilConnection: 1, endpoint: base, environment: input.environment, auth: credential };
+    if (extensionCredential !== null) connection.token = extensionCredential;
+    // The name belongs to the minted token.
+    if (token && input.deviceName) connection.deviceName = oneLine(input.deviceName);
+    connection.apps = (input.apps || []).map(function (entry) {
+      return { id: entry.id, name: oneLine(entry.name) || entry.id, origins: entry.origins };
+    });
+    var connectionText = json(connection);
+    if (new Blob([connectionText]).size > BLOCK_LIMIT) notes.push('connectNoteExtensionTooLarge');
+
     var mcpUrl = base + '/mcp';
     var mcpCli = 'claude mcp add --transport http bluepencil ' + sh(mcpUrl);
     var mcpServer = { type: 'http', url: mcpUrl };
@@ -162,6 +180,7 @@ var bpConnect = (function () {
 
     return {
       extension: extension,
+      connection: connectionText,
       mcpCli: mcpCli,
       mcpJson: json({ mcpServers: { bluepencil: mcpServer } }),
       scriptTag: scriptTag,

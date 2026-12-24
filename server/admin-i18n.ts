@@ -183,6 +183,21 @@ export interface AdminStrings {
 
   /* -- connect tab (FR-6.36) ---------------------------------------------- */
   tabConnect: string;
+  tabApps: string;
+  appsHeading: string;
+  appsHelp: string;
+  appsName: string;
+  appsOrigins: string;
+  appsAdd: string;
+  appsRemove: string;
+  appsSave: string;
+  appsSaved: string;
+  appsStale: string;
+  appsEmpty: string;
+  connectAppSelectLabel: string;
+  connectAppTyped: string;
+  connectAppsMissing: string;
+  connectNoteExtensionTooLarge: string;
   connectTabHeading: string;
   connectTabHelp: string;
   connectAddressLabel: string;
@@ -193,6 +208,8 @@ export interface AdminStrings {
   connectFromDevices: string;
   connectExtHeading: string;
   connectExtHelp: string;
+  connectExtBlock: string;
+  connectExtFieldsHelp: string;
   connectExtEnvironment: string;
   connectExtAppName: string;
   connectExtConnectionHeading: string;
@@ -405,6 +422,23 @@ const en: AdminStrings = {
   colWhat: "What",
 
   tabConnect: "Connect",
+  tabApps: "Apps",
+  appsHeading: "Apps and their addresses",
+  appsHelp:
+    "Which page addresses belong to which app. One origin per line (scheme, host and port, no path); an origin belongs to one app. Reload discards unsaved changes.",
+  appsName: "App name",
+  appsOrigins: "Origins (one per line)",
+  appsAdd: "Add app",
+  appsRemove: "Remove",
+  appsSave: "Save",
+  appsSaved: "Saved.",
+  appsStale: "The list changed on the hub since you loaded it. Copy your changes, then press Reload.",
+  appsEmpty: "No apps yet.",
+  connectAppSelectLabel: "App from the hub list",
+  connectAppTyped: "(typed below)",
+  connectAppsMissing: "The app list could not be loaded, so the connection block lists no apps. Press Reload on the Apps tab.",
+  connectNoteExtensionTooLarge:
+    "The connection block is larger than 64 KiB, so the extension refuses it. Shorten the app list or enter the values field by field.",
   connectTabHeading: "Connect clients",
   connectTabHelp:
     "Copy each value into the client. Replace anything written as <…>. A token appears here only while its panel in the Devices tab is open.",
@@ -417,7 +451,10 @@ const en: AdminStrings = {
   connectFromDevices: "Use in Connect tab",
   connectExtHeading: "Browser extension",
   connectExtHelp:
-    "Open the extension settings. Save the connection first, then a profile that uses it. The label above each value is the name of the field it goes into.",
+    "Copy this block, open the extension settings and paste it into the field “Paste connection”. Check the preview and save.",
+  connectExtBlock: "Connection block",
+  connectExtFieldsHelp:
+    "Or fill in the fields one by one: save the connection first, then a profile that uses it. The label above each value is the name of the field it goes into.",
   connectExtEnvironment: "Environment",
   connectExtAppName: "App name",
   connectExtConnectionHeading: "Connections",
@@ -632,6 +669,23 @@ const de: AdminStrings = {
   colWhat: "Was",
 
   tabConnect: "Anbinden",
+  tabApps: "Apps",
+  appsHeading: "Apps und ihre Adressen",
+  appsHelp:
+    "Welche Seitenadressen zu welcher App gehören. Ein Origin pro Zeile (Schema, Host und Port, ohne Pfad); ein Origin gehört zu genau einer App. „Neu laden“ verwirft ungespeicherte Änderungen.",
+  appsName: "App-Name",
+  appsOrigins: "Origins (einer pro Zeile)",
+  appsAdd: "App hinzufügen",
+  appsRemove: "Entfernen",
+  appsSave: "Speichern",
+  appsSaved: "Gespeichert.",
+  appsStale: "Die Liste wurde am Hub geändert, seit du sie geladen hast. Änderungen kopieren, dann „Neu laden“.",
+  appsEmpty: "Noch keine Apps.",
+  connectAppSelectLabel: "App aus der Hub-Liste",
+  connectAppTyped: "(unten eingetippt)",
+  connectAppsMissing: "Die App-Liste konnte nicht geladen werden, der Verbindungsblock enthält daher keine Apps. Im Tab „Apps“ auf „Neu laden“ drücken.",
+  connectNoteExtensionTooLarge:
+    "Der Verbindungsblock ist größer als 64 KiB und wird von der Erweiterung abgelehnt. App-Liste kürzen oder die Werte einzeln eintragen.",
   connectTabHeading: "Clients anbinden",
   connectTabHelp:
     "Jeden Wert in den Client kopieren. Alles in <…> ersetzen. Ein Token steht hier nur, solange sein Feld im Tab der Credentials offen ist.",
@@ -644,7 +698,10 @@ const de: AdminStrings = {
   connectFromDevices: "Im Tab „Anbinden“ verwenden",
   connectExtHeading: "Browser-Erweiterung",
   connectExtHelp:
-    "Die Einstellungen der Erweiterung öffnen. Erst die Verbindung speichern, dann ein Profil, das sie nutzt. Die Beschriftung über jedem Wert ist der (englische) Name des Zielfelds.",
+    "Diesen Block kopieren, die Einstellungen der Erweiterung öffnen und ihn dort in das Feld „Paste connection“ einfügen. Vorschau prüfen und speichern.",
+  connectExtBlock: "Verbindungsblock",
+  connectExtFieldsHelp:
+    "Oder die Felder einzeln ausfüllen: erst die Verbindung speichern, dann ein Profil, das sie nutzt. Die Beschriftung über jedem Wert ist der (englische) Name des Zielfelds.",
   connectExtEnvironment: "Environment",
   connectExtAppName: "App name",
   connectExtConnectionHeading: "Connections",
