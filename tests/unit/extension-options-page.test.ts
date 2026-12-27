@@ -1427,6 +1427,28 @@ describe("options page — paste connection (FR-6.39, AC15)", () => {
     expect(state.config().profiles[0]).toMatchObject({ connectionId: id, environment: "staging", source: "local" });
   });
 
+  it("loads a pasted hub into the connection form so Test connection can check it", async () => {
+    withConfig({});
+    await openPage();
+    paste(block());
+    await submit("paste-form");
+    expect(el("endpoint").value).toBe(HUB_A);
+    expect(text("connection-form-title")).toContain(HUB_A);
+
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      return url.endsWith("/config")
+        ? Response.json({ name: "hub", version: "1.0.0", auth: "token", readOnly: false, environment: "staging", federates: false })
+        : Response.json({ notes: [] });
+    });
+    el("test-connection").click();
+    await settle();
+    expect(asked[0]).toBe(`${HUB_A}/config`);
+    expect(statusText()).not.toContain("Enter the full hub URL");
+    expect(statusText()).toContain("Connected");
+  });
+
   it("leaves a profile that is being typed alone", async () => {
     withConfig({});
     await openPage();
