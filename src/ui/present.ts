@@ -129,339 +129,330 @@ export function currentCue(cues: Cue[], elapsed: number): Cue | undefined {
   return found;
 }
 
+
+interface PresentationState {
+  options: PresentationOptions;
+  doc: Document;
+  t: (key: MessageKey) => string;
+  mode: PresentMode;
+  role: PresentRole;
+  notes: Note[];
+  root: HTMLElement | null;
+  clockEl: HTMLElement | null;
+  modeEl: HTMLButtonElement | null;
+  listEl: HTMLElement | null;
+  cues: Cue[];
+  activeCueId: string | null;
+  ticker: number | null;
+  elapsed: number;
+  lastTick: number;
+  running: boolean;
+  channel: BroadcastChannel | null;
+}
+
+function presentSend(st: PresentationState, message: BusMessage): void {
+  st.channel?.postMessage({ ...message, role: st.role } as BusMessage);
+}
+
+function presentBusOpen(st: PresentationState): void {
+  if (typeof BroadcastChannel === "undefined" || st.channel) return;
+  try {
+    st.channel = new BroadcastChannel(CHANNEL);
+  } catch (error) {
+    st.options.onError?.(error);
+  }
+}
+
+function presentBusOn(st: PresentationState, handler: (message: BusMessage) => void): void {
+  if (!st.channel) return;
+  st.channel.addEventListener("message", (event: MessageEvent) => {
+    const data = event.data as { role?: PresentRole; message?: BusMessage } | null;
+    if (data?.role === st.role || data?.role === undefined) handler(data?.message as BusMessage);
+  });
+}
+
+function presentBusClose(st: PresentationState): void {
+  st.channel?.close();
+  st.channel = null;
+}
+
+function presentAudienceUrl(st: PresentationState): string {
+  if (st.options.audienceUrl) return st.options.audienceUrl();
+  const url = new URL(st.doc.defaultView?.location.href ?? "about:blank");
+  url.searchParams.set("bp-present", "1");
+  url.searchParams.set("bp-mode", "read");
+  return url.toString();
+}
+
+function presentOpenAudience(st: PresentationState): boolean {
+  const view = st.doc.defaultView;
+  if (!view) return false;
+  const opened = view.open(presentAudienceUrl(st), "bluepencil-audience", "width=1280,height=800,noopener");
+  if (!opened) st.options.onError?.(new Error("popup blocked"));
+  return opened !== null;
+}
+
+function presentRenderClock(st: PresentationState): void {
+  if (!st.clockEl) return;
+  const planned = totalDuration(st.cues);
+  st.clockEl.textContent = `${formatCue(st.elapsed)} / ${formatCue(planned)}`;
+  st.clockEl.classList.toggle("bp-is-over", planned > 0 && st.elapsed > planned);
+}
+
+function presentChapterLabel(st: PresentationState, cue: Cue): string {
+  return cue.route ?? cue.label ?? st.t("present.unplaced" as MessageKey);
+}
+
+function presentSyncCurrentCue(st: PresentationState): void {
+  if (!st.listEl) return;
+  const nextId = currentCue(st.cues, st.elapsed)?.note.id ?? null;
+  if (nextId === st.activeCueId) return;
+  for (const item of st.listEl.querySelectorAll<HTMLElement>(".bp-present-item")) {
+    const isCurrent = item.getAttribute("data-bp-note-id") === nextId;
+    item.classList.toggle("is-current", isCurrent);
+    if (isCurrent) item.setAttribute("aria-current", "true");
+    else item.removeAttribute("aria-current");
+  }
+  st.activeCueId = nextId;
+}
+
+function presentTick(st: PresentationState): void {
+  const now = Date.now();
+  st.elapsed += (now - st.lastTick) / 1000;
+  st.lastTick = now;
+  presentRenderClock(st);
+  presentSyncCurrentCue(st);
+  presentSend(st, { kind: "time", elapsed: st.elapsed, running: st.running });
+}
+
+function presentRenderNoteItem(st: PresentationState, cue: Cue, active: Cue | undefined): HTMLLIElement {
+  const item = st.doc.createElement("li");
+  item.className = "bp-present-item";
+  item.setAttribute("data-bp-note-id", cue.note.id);
+  if (active?.note.id === cue.note.id) {
+    item.classList.add("is-current");
+    item.setAttribute("aria-current", "true");
+  }
+  const meta = st.doc.createElement("p");
+  meta.className = "bp-present-meta";
+  meta.textContent = Number.isFinite(cue.at) ? formatCue(cue.at) : presentChapterLabel(st, cue);
+  const body = st.doc.createElement("p");
+  body.className = "bp-present-body";
+  const rendered = st.options.renderNote?.(cue.note) ?? cue.note.body;
+  body.textContent = rendered;
+  item.append(meta, body);
+  if (st.mode === "edit") {
+    const editor = st.doc.createElement("textarea");
+    editor.className = "bp-present-textarea";
+    editor.value = rendered;
+    editor.setAttribute("aria-label", st.t("present.editLabel" as MessageKey));
+    editor.addEventListener("change", () => st.options.onWrite?.(cue.note.id, editor.value));
+    item.append(editor);
+  }
+  return item;
+}
+
+function presentRenderPanel(st: PresentationState): void {
+  if (!st.root || !st.listEl) return;
+  st.cues = readCues(st.notes, st.options.routeOf);
+  const active = currentCue(st.cues, st.elapsed);
+  st.activeCueId = active?.note.id ?? null;
+  st.listEl.textContent = "";
+  let lastRoute: string | undefined;
+  for (const cue of st.cues) {
+    if (cue.route !== undefined && cue.route !== lastRoute) {
+      const heading = st.doc.createElement("li");
+      heading.className = "bp-present-chapter";
+      heading.textContent = cue.route;
+      st.listEl.append(heading);
+      lastRoute = cue.route;
+    }
+    st.listEl.append(presentRenderNoteItem(st, cue, active));
+  }
+  if (st.modeEl) {
+    st.modeEl.textContent = st.mode === "edit" ? st.t("present.edit" as MessageKey) : st.t("present.read" as MessageKey);
+    st.modeEl.setAttribute("aria-pressed", String(st.mode === "edit"));
+  }
+  presentRenderClock(st);
+}
+
+function presentEnsurePanel(st: PresentationState): void {
+  if (st.root || st.role === "audience") return;
+  st.root = st.doc.createElement("section");
+  st.root.className = "bp-present";
+  st.root.setAttribute("data-bp-part", "presentation");
+  st.root.setAttribute("data-bp-mode", st.mode);
+  st.root.setAttribute("data-bp-slot", "bottom-start");
+  st.root.setAttribute("role", "region");
+  st.root.setAttribute("aria-label", st.t("present.panelLabel" as MessageKey));
+
+  const bar = st.doc.createElement("header");
+  bar.className = "bp-present-bar";
+  st.clockEl = st.doc.createElement("span");
+  st.clockEl.className = "bp-present-clock";
+  st.clockEl.setAttribute("role", "timer");
+  st.clockEl.setAttribute("aria-live", "off");
+  st.modeEl = st.doc.createElement("button");
+  st.modeEl.type = "button";
+  st.modeEl.className = "bp-present-mode";
+  st.modeEl.addEventListener("click", () => presentSetMode(st, st.mode === "edit" ? "read" : "edit"));
+  const audience = st.doc.createElement("button");
+  audience.type = "button";
+  audience.className = "bp-present-audience";
+  audience.setAttribute("data-bp-action", "audience");
+  audience.textContent = st.t("present.audience" as MessageKey);
+  audience.addEventListener("click", () => presentOpenAudience(st));
+  bar.append(st.clockEl, st.modeEl, audience);
+
+  st.listEl = st.doc.createElement("ol");
+  st.listEl.className = "bp-present-list";
+  st.listEl.setAttribute("data-bp-part", "presentation-list");
+  st.root.append(bar, st.listEl);
+  st.doc.body.append(st.root);
+}
+
+function presentTeardownPanel(st: PresentationState): void {
+  st.root?.remove();
+  st.root = null;
+  st.clockEl = null;
+  st.modeEl = null;
+  st.listEl = null;
+}
+
+function presentStopTicker(st: PresentationState): void {
+  if (st.ticker !== null) {
+    st.doc.defaultView?.clearInterval(st.ticker);
+    st.ticker = null;
+  }
+  st.running = false;
+}
+
+function presentStartTicker(st: PresentationState): void {
+  if (st.mode === "off" || st.ticker !== null) return;
+  st.lastTick = Date.now();
+  st.ticker = st.doc.defaultView?.setInterval(() => presentTick(st), TICK_MS) ?? null;
+}
+
+function presentApplyMode(st: PresentationState): void {
+  if (st.root) st.root.setAttribute("data-bp-mode", st.mode);
+  if (st.mode === "off") {
+    if (st.role === "presenter") {
+      presentStopTicker(st);
+      presentTeardownPanel(st);
+    } else {
+      st.root?.setAttribute("hidden", "");
+    }
+  } else if (st.role === "presenter") {
+    presentEnsurePanel(st);
+    presentRenderPanel(st);
+  }
+  st.doc.dispatchEvent(new CustomEvent("bp:present", { detail: { mode: st.mode, role: st.role } }));
+}
+
+function presentSetMode(st: PresentationState, next: PresentMode): void {
+  if (st.mode === next) return;
+  st.mode = next;
+  presentApplyMode(st);
+  presentSend(st, { kind: "hello", role: st.role, mode: st.mode });
+}
+
+function presentStart(st: PresentationState): void {
+  if (st.running) return;
+  st.running = true;
+  st.lastTick = Date.now();
+  presentStartTicker(st);
+  presentSend(st, { kind: "time", elapsed: st.elapsed, running: true });
+}
+
+function presentPause(st: PresentationState): void {
+  if (!st.running) return;
+  presentTick(st);
+  st.running = false;
+  presentStopTicker(st);
+  presentSend(st, { kind: "time", elapsed: st.elapsed, running: false });
+}
+
+function presentReset(st: PresentationState): void {
+  st.elapsed = 0;
+  st.running = false;
+  presentStopTicker(st);
+  presentRenderClock(st);
+  presentSend(st, { kind: "time", elapsed: 0, running: false });
+}
+
+function presentRefresh(st: PresentationState, next: Note[]): void {
+  st.notes = next;
+  presentRenderPanel(st);
+  presentSend(st, { kind: "notes-updated" });
+}
+
+function presentDestroy(st: PresentationState): void {
+  presentStopTicker(st);
+  presentTeardownPanel(st);
+  presentBusClose(st);
+  st.root = null;
+}
+
+function presentUrlState(st: PresentationState): { role: PresentRole; mode: PresentMode } {
+  const search = st.doc.defaultView?.location.search;
+  if (!search) return { role: st.role, mode: st.mode };
+  const params = new URLSearchParams(search);
+  if (params.get("bp-present") !== "1") return { role: st.role, mode: st.mode };
+  return { role: "audience", mode: params.get("bp-mode") === "edit" ? "edit" : "read" };
+}
+
 export function createPresentation(options: PresentationOptions, doc: Document): PresentationHandle {
-  const t = options.t ?? ((key: string) => key);
-  let mode: PresentMode = "off";
-  let role: PresentRole = "presenter";
-  let notes: Note[] = options.notes();
-  let root: HTMLElement | null = null;
-  let clockEl: HTMLElement | null = null;
-  let modeEl: HTMLButtonElement | null = null;
-  let listEl: HTMLElement | null = null;
-  /** The talk plan as last rendered; the tick path reads it instead of rebuilding it. */
-  let cues: Cue[] = [];
-  /** Note id currently carrying `aria-current`, so a tick can tell whether the marker moved. */
-  let activeCueId: string | null = null;
-  let ticker: number | null = null;
-  let elapsed = 0;
-  let lastTick = 0;
-  let running = false;
-  let channel: BroadcastChannel | null = null;
-
-  /* Same-origin handshake. No BroadcastChannel (older browsers, some embedded webviews) simply
-   * means the audience tab shows the page and no live clock — the presenter tab still works. */
-  const bus = {
-    send(message: BusMessage): void {
-      channel?.postMessage(message);
-    },
-    on(handler: (message: BusMessage) => void): void {
-      if (!channel) return;
-      channel.addEventListener("message", (event: MessageEvent) => {
-        const data = event.data as { role?: PresentRole; message?: BusMessage } | null;
-        if (data?.role === role || data?.role === undefined) handler(data?.message as BusMessage);
-      });
-    },
-    open(): void {
-      if (typeof BroadcastChannel === "undefined" || channel) return;
-      try {
-        channel = new BroadcastChannel(CHANNEL);
-      } catch (error) {
-        options.onError?.(error);
-      }
-    },
-    close(): void {
-      channel?.close();
-      channel = null;
-    },
+  const st: PresentationState = {
+    options,
+    doc,
+    t: options.t ?? ((key: string) => key),
+    mode: "off",
+    role: "presenter",
+    notes: options.notes(),
+    root: null,
+    clockEl: null,
+    modeEl: null,
+    listEl: null,
+    cues: [],
+    activeCueId: null,
+    ticker: null,
+    elapsed: 0,
+    lastTick: 0,
+    running: false,
+    channel: null,
   };
-
-  function send(message: BusMessage): void {
-    bus.send({ ...message, role } as BusMessage);
-  }
-
-  /* -- the audience tab (FR-20.6) --------------------------------------- */
-
-  function audienceUrl(): string {
-    if (options.audienceUrl) return options.audienceUrl();
-    const url = new URL(doc.defaultView?.location.href ?? "about:blank");
-    url.searchParams.set("bp-present", "1");
-    url.searchParams.set("bp-mode", "read");
-    return url.toString();
-  }
-
-  function openAudience(): boolean {
-    const view = doc.defaultView;
-    if (!view) return false;
-    // `noopener` keeps the audience tab from reaching back into the presenter tab's window object.
-    const opened = view.open(audienceUrl(), "bluepencil-audience", "width=1280,height=800,noopener");
-    if (!opened) options.onError?.(new Error("popup blocked"));
-    return opened !== null;
-  }
-
-  /* -- the clock -------------------------------------------------------- */
-
-  function tick(): void {
-    const now = Date.now();
-    elapsed += (now - lastTick) / 1000;
-    lastTick = now;
-    renderClock();
-    syncCurrentCue();
-    send({ kind: "time", elapsed, running });
-  }
-
-  function renderClock(): void {
-    if (!clockEl) return;
-    const planned = totalDuration(cues);
-    // Past the plan the clock goes red: overrunning is the one thing a speaker must notice.
-    clockEl.textContent = `${formatCue(elapsed)} / ${formatCue(planned)}`;
-    clockEl.classList.toggle("bp-is-over", planned > 0 && elapsed > planned);
-  }
-
-  /* -- the panel -------------------------------------------------------- */
-
-  function chapterLabel(cue: Cue): string {
-    return cue.route ?? cue.label ?? t("present.unplaced" as MessageKey);
-  }
-
-  function renderPanel(): void {
-    if (!root || !listEl) return;
-    cues = readCues(notes, options.routeOf);
-    const active = currentCue(cues, elapsed);
-    activeCueId = active?.note.id ?? null;
-    listEl.textContent = "";
-
-    let lastRoute: string | undefined;
-    for (const cue of cues) {
-      if (cue.route !== undefined && cue.route !== lastRoute) {
-        const heading = doc.createElement("li");
-        heading.className = "bp-present-chapter";
-        heading.textContent = cue.route;
-        listEl.append(heading);
-        lastRoute = cue.route;
-      }
-      const item = doc.createElement("li");
-      item.className = "bp-present-item";
-      item.setAttribute("data-bp-note-id", cue.note.id);
-      if (active?.note.id === cue.note.id) {
-        item.classList.add("is-current");
-        item.setAttribute("aria-current", "true");
-      }
-
-      const meta = doc.createElement("p");
-      meta.className = "bp-present-meta";
-      meta.textContent = Number.isFinite(cue.at) ? formatCue(cue.at) : chapterLabel(cue);
-
-      const body = doc.createElement("p");
-      body.className = "bp-present-body";
-      const rendered = options.renderNote?.(cue.note) ?? cue.note.body;
-      body.textContent = rendered;
-
-      item.append(meta, body);
-
-      // Edit mode adds the two write paths: the text of the note and its cue (FR-20.5).
-      if (mode === "edit") {
-        const editor = doc.createElement("textarea");
-        editor.className = "bp-present-textarea";
-        editor.value = rendered;
-        editor.setAttribute("aria-label", t("present.editLabel" as MessageKey));
-        editor.addEventListener("change", () => options.onWrite?.(cue.note.id, editor.value));
-        item.append(editor);
-      }
-      listEl.append(item);
-    }
-
-    if (modeEl) {
-      modeEl.textContent = mode === "edit" ? t("present.edit" as MessageKey) : t("present.read" as MessageKey);
-      modeEl.setAttribute("aria-pressed", String(mode === "edit"));
-    }
-    renderClock();
-  }
-
-  /**
-   * Moves the "due now" marker while the clock runs (FR-20.3). The list is not rebuilt — the tick
-   * path only re-evaluates the cached talk plan and touches the two items whose marker state
-   * actually changes, and does nothing at all while the same cue stays due.
-   */
-  function syncCurrentCue(): void {
-    if (!listEl) return;
-    const nextId = currentCue(cues, elapsed)?.note.id ?? null;
-    if (nextId === activeCueId) return;
-    for (const item of listEl.querySelectorAll<HTMLElement>(".bp-present-item")) {
-      const isCurrent = item.getAttribute("data-bp-note-id") === nextId;
-      item.classList.toggle("is-current", isCurrent);
-      if (isCurrent) item.setAttribute("aria-current", "true");
-      else item.removeAttribute("aria-current");
-    }
-    activeCueId = nextId;
-  }
-
-  function ensurePanel(): void {
-    if (root || role === "audience") return;
-    root = doc.createElement("section");
-    root.className = "bp-present";
-    root.setAttribute("data-bp-part", "presentation");
-    root.setAttribute("data-bp-mode", mode);
-    root.setAttribute("data-bp-slot", "bottom-start");
-    root.setAttribute("role", "region");
-    root.setAttribute("aria-label", t("present.panelLabel" as MessageKey));
-
-    const bar = doc.createElement("header");
-    bar.className = "bp-present-bar";
-
-    clockEl = doc.createElement("span");
-    clockEl.className = "bp-present-clock";
-    clockEl.setAttribute("role", "timer");
-    clockEl.setAttribute("aria-live", "off");
-
-    modeEl = doc.createElement("button");
-    modeEl.type = "button";
-    modeEl.className = "bp-present-mode";
-    modeEl.addEventListener("click", () => setMode(mode === "edit" ? "read" : "edit"));
-
-    const audience = doc.createElement("button");
-    audience.type = "button";
-    audience.className = "bp-present-audience";
-    audience.setAttribute("data-bp-action", "audience");
-    audience.textContent = t("present.audience" as MessageKey);
-    audience.addEventListener("click", () => openAudience());
-
-    bar.append(clockEl, modeEl, audience);
-
-    listEl = doc.createElement("ol");
-    listEl.className = "bp-present-list";
-    listEl.setAttribute("data-bp-part", "presentation-list");
-
-    root.append(bar, listEl);
-    doc.body.append(root);
-  }
-
-  function teardownPanel(): void {
-    root?.remove();
-    root = null;
-    clockEl = null;
-    modeEl = null;
-    listEl = null;
-  }
-
-  /* -- mode ------------------------------------------------------------- */
-
-  function applyMode(): void {
-    // An audience tab is a viewer: it reflects the mode it was opened with and has no panel of its
-    // own, so `off` there means "hide the markers", not "leave".
-    if (root) root.setAttribute("data-bp-mode", mode);
-    if (mode === "off") {
-      if (role === "presenter") {
-        stopTicker();
-        teardownPanel();
-      } else {
-        root?.setAttribute("hidden", "");
-      }
-    } else if (role === "presenter") {
-      ensurePanel();
-      renderPanel();
-    }
-    doc.dispatchEvent(new CustomEvent("bp:present", { detail: { mode, role } }));
-  }
-
-  function setMode(next: PresentMode): void {
-    if (mode === next) return;
-    mode = next;
-    applyMode();
-    send({ kind: "hello", role, mode });
-  }
-
-  function stopTicker(): void {
-    if (ticker !== null) {
-      doc.defaultView?.clearInterval(ticker);
-      ticker = null;
-    }
-    running = false;
-  }
-
-  function startTicker(): void {
-    if (mode === "off" || ticker !== null) return;
-    lastTick = Date.now();
-    ticker = doc.defaultView?.setInterval(tick, TICK_MS) ?? null;
-  }
 
   const handle: PresentationHandle = {
     get mode() {
-      return mode;
+      return st.mode;
     },
-    setMode,
+    setMode: (next) => presentSetMode(st, next),
     toggle() {
-      setMode(mode === "off" ? "read" : "off");
+      presentSetMode(st, st.mode === "off" ? "read" : "off");
     },
-    openAudience,
-    elapsed: () => elapsed,
-    elapsedRunning: () => running,
-    start() {
-      if (running) return;
-      running = true;
-      lastTick = Date.now();
-      startTicker();
-      send({ kind: "time", elapsed, running: true });
-    },
-    pause() {
-      if (!running) return;
-      tick();
-      running = false;
-      stopTicker();
-      send({ kind: "time", elapsed, running: false });
-    },
-    reset() {
-      elapsed = 0;
-      running = false;
-      stopTicker();
-      renderClock();
-      send({ kind: "time", elapsed: 0, running: false });
-    },
-    refresh(next: Note[]) {
-      notes = next;
-      renderPanel();
-      send({ kind: "notes-updated" });
-    },
-    destroy() {
-      stopTicker();
-      teardownPanel();
-      bus.close();
-      root = null;
-    },
+    openAudience: () => presentOpenAudience(st),
+    elapsed: () => st.elapsed,
+    elapsedRunning: () => st.running,
+    start: () => presentStart(st),
+    pause: () => presentPause(st),
+    reset: () => presentReset(st),
+    refresh: (next) => presentRefresh(st, next),
+    destroy: () => presentDestroy(st),
   };
 
-  /* -- wiring ----------------------------------------------------------- */
-
-  /**
-   * The tab's role and initial mode come from the URL, read-only for that load (the same rule as
-   * `?bp-chrome=`, FR-12.12): an audience tab is `read` whatever the presenter does, and a
-   * presenter tab never starts in presentation mode on its own.
-   *
-   * Returns the state instead of assigning it — a nested mutation would leave the declared type
-   * narrowed to `"presenter"` at the call site, which is exactly the kind of silent narrowing that
-   * makes a role check silently dead.
-   */
-  function urlState(): { role: PresentRole; mode: PresentMode } {
-    const search = doc.defaultView?.location.search;
-    if (!search) return { role, mode };
-    const params = new URLSearchParams(search);
-    if (params.get("bp-present") !== "1") return { role, mode };
-    return { role: "audience", mode: params.get("bp-mode") === "edit" ? "edit" : "read" };
-  }
-
-  const initial = urlState();
-  role = initial.role;
-  mode = initial.mode;
-  bus.open();
-  if (mode !== "off") applyMode();
-  if (role === "audience") {
-    send({ kind: "hello", role, mode });
-    bus.on((message) => {
+  const initial = presentUrlState(st);
+  st.role = initial.role;
+  st.mode = initial.mode;
+  presentBusOpen(st);
+  if (st.mode !== "off") presentApplyMode(st);
+  if (st.role === "audience") {
+    presentSend(st, { kind: "hello", role: st.role, mode: st.mode });
+    presentBusOn(st, (message) => {
       if (message.kind === "time") {
-        elapsed = message.elapsed;
-        renderClock();
+        st.elapsed = message.elapsed;
+        presentRenderClock(st);
       }
     });
   }
-
   return handle;
 }

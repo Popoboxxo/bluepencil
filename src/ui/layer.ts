@@ -559,13 +559,7 @@ export function createLayer(options: LayerOptions): LayerHandle {
 
   /** True while no mode is active and no own surface holds the keyboard (FR-12.6). */
   function isIdle(): boolean {
-    return (
-      mode === "off" &&
-      !(composer?.isOpen() ?? false) &&
-      !(panel?.isOpen() ?? false) &&
-      !(legend?.isOpen() ?? false) &&
-      !(settingsPopover?.isOpen() ?? false)
-    );
+    return mode === "off" && !(composer?.isOpen() ?? false) && !(panel?.isOpen() ?? false) && !(legend?.isOpen() ?? false) && !(settingsPopover?.isOpen() ?? false);
   }
 
   /* -- container (one per instance, FR-12.3) ------------------------------- */
@@ -801,9 +795,7 @@ export function createLayer(options: LayerOptions): LayerHandle {
       try {
         const resolution = resolveAnchorDetailed(note.anchor, anchorOptions());
         resolutions.set(note.id, resolution.element);
-        if (resolution.degraded !== undefined) {
-          degradations.add(note.id);
-        }
+        if (resolution.degraded !== undefined) degradations.add(note.id);
       } catch (error) {
         reportError(error);
         resolutions.set(note.id, null);
@@ -829,87 +821,50 @@ export function createLayer(options: LayerOptions): LayerHandle {
     const docElement = ownerDocument?.documentElement;
     if (docElement) next.add(docElement);
     if (resizeObserver) {
-      for (const element of observedTargets) {
-        if (!next.has(element)) resizeObserver.unobserve(element);
-      }
-      for (const element of next) {
-        if (!observedTargets.includes(element)) resizeObserver.observe(element);
-      }
+      for (const element of observedTargets) { if (!next.has(element)) resizeObserver.unobserve(element); }
+      for (const element of next) { if (!observedTargets.includes(element)) resizeObserver.observe(element); }
     }
     observedTargets = Array.from(next);
   }
 
-  /** One overlay marker per annotated element, with a count badge when notes share it (FR-4.1). */
+  function renderMarkerNode(doc: Document, element: Element, notes: Note[]): void {
+    let node = markerNodes.get(element);
+    if (!node) {
+      node = doc.createElement("button");
+      node.type = "button"; node.className = "bp-marker"; node.setAttribute("data-bp-part", "marker");
+      node.setAttribute("data-bp-action", "marker"); node.setAttribute("data-bp-i18n-title", "a11y.markerLabel");
+      const badge = doc.createElement("span");
+      badge.className = "bp-marker-count"; badge.setAttribute("data-bp-part", "marker-count");
+      node.append(badge); markersLayer?.append(node); markerNodes.set(element, node);
+    }
+    const first = notes[0]; if (!first) return;
+    node.setAttribute("data-bp-note-id", first.id); node.setAttribute("data-bp-status", first.status);
+    node.setAttribute("data-bp-intent", first.intent); node.setAttribute("data-bp-count", String(notes.length));
+    node.setAttribute("aria-label", notes.length > 1 ? t("a11y.markerCount", { count: notes.length }) : t("a11y.markerLabel"));
+    const badge = node.querySelector('[data-bp-part="marker-count"]');
+    if (badge instanceof HTMLElement) { badge.textContent = notes.length > 1 ? String(notes.length) : ""; badge.hidden = notes.length <= 1; }
+  }
+
   function renderMarkers(): void {
     const doc = ownerDocument;
     if (!markersLayer || !doc) return;
-
     const groups = new Map<Element, Note[]>();
     for (const note of visibleList()) {
       const element = resolutions.get(note.id) ?? null;
       if (!element) continue;
-      const list = groups.get(element) ?? [];
-      list.push(note);
-      groups.set(element, list);
+      const list = groups.get(element) ?? []; list.push(note); groups.set(element, list);
     }
-
-    for (const [element, node] of Array.from(markerNodes.entries())) {
-      if (!groups.has(element)) {
-        node.remove();
-        markerNodes.delete(element);
-      }
-    }
-
-    for (const [element, notes] of groups) {
-      let node = markerNodes.get(element);
-      if (!node) {
-        node = doc.createElement("button");
-        node.type = "button";
-        node.className = "bp-marker";
-        node.setAttribute("data-bp-part", "marker");
-        node.setAttribute("data-bp-action", "marker");
-        node.setAttribute("data-bp-i18n-title", "a11y.markerLabel");
-        const badge = doc.createElement("span");
-        badge.className = "bp-marker-count";
-        badge.setAttribute("data-bp-part", "marker-count");
-        node.append(badge);
-        markersLayer.append(node);
-        markerNodes.set(element, node);
-      }
-      const first = notes[0];
-      if (!first) continue;
-      node.setAttribute("data-bp-note-id", first.id);
-      node.setAttribute("data-bp-status", first.status);
-      node.setAttribute("data-bp-intent", first.intent);
-      node.setAttribute("data-bp-count", String(notes.length));
-      node.setAttribute(
-        "aria-label",
-        notes.length > 1 ? t("a11y.markerCount", { count: notes.length }) : t("a11y.markerLabel"),
-      );
-      const badge = node.querySelector('[data-bp-part="marker-count"]');
-      if (badge instanceof HTMLElement) {
-        badge.textContent = notes.length > 1 ? String(notes.length) : "";
-        badge.hidden = notes.length <= 1;
-      }
-    }
-
+    for (const [element, node] of Array.from(markerNodes.entries())) { if (!groups.has(element)) { node.remove(); markerNodes.delete(element); } }
+    for (const [element, notes] of groups) renderMarkerNode(doc, element, notes);
     syncObservedTargets(groups.keys());
     positionMarkers();
   }
 
-  /**
-   * Marker geometry is read, never written to the host: markers are `position: fixed` inside a
-   * fixed container, so the host's box model is untouched (FR-1.8).
-   */
   function positionMarkers(): void {
     if (!enabled) return;
     for (const [element, node] of markerNodes) {
-      const rect =
-        typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
-      if (!rect) {
-        node.hidden = true;
-        continue;
-      }
+      const rect = typeof element.getBoundingClientRect === "function" ? element.getBoundingClientRect() : null;
+      if (!rect) { node.hidden = true; continue; }
       node.hidden = false;
       node.style.left = `${Math.round(rect.left - 4)}px`;
       node.style.top = `${Math.round(rect.top - 4)}px`;
@@ -922,8 +877,6 @@ export function createLayer(options: LayerOptions): LayerHandle {
     panel?.render();
     renderMarkers();
     renderCounters();
-    // The presenter panel reads the same store snapshot, so it follows the same render pass —
-    // a note added or retimed in the review list is visible in the next cue immediately.
     presentation?.refresh();
     applyTranslations(root, t);
   }
@@ -937,16 +890,34 @@ export function createLayer(options: LayerOptions): LayerHandle {
     return settings.showDone;
   }
 
+  function syncModeButtons(): void {
+    for (const captureMode of CAPTURE_MODES) {
+      const button = pressedButtons[modeSlot(captureMode)];
+      if (!button) continue;
+      button.hidden = !settingsUnit.modeAvailable(captureMode);
+      const pressed = mode === captureMode;
+      button.setAttribute("aria-pressed", pressed ? "true" : "false");
+      button.classList.toggle("is-active", pressed);
+    }
+  }
+
+  function syncActionButtons(): void {
+    for (const slot of ["panel", "feedback-only", "show-done"] as const) {
+      const button = pressedButtons[slot];
+      if (!button) continue;
+      const pressed = pressedFor(slot);
+      button.setAttribute("aria-pressed", pressed ? "true" : "false");
+      button.classList.toggle("is-active", pressed);
+    }
+    const feedbackButton = pressedButtons["feedback-only"];
+    if (feedbackButton) feedbackButton.hidden = !settingsUnit.anyModeAvailable();
+  }
+
   function applyUiState(): void {
     if (!enabled || !root) return;
-    // FR-4.10: a mode that became unavailable (host ceiling or a settings change) cannot stay
-    // active — falling back to "off" is the only state the bar can still show honestly.
     if (mode !== "off" && !settingsUnit.modeAvailable(mode)) mode = "off";
     root.setAttribute("data-bp-mode", mode);
     root.setAttribute("data-bp-instance", instanceId);
-    // Chrome level (FR-12.9): full keeps the bar/handle pair as before, quiet leaves only the
-    // handle, off leaves the annotations without any chrome of their own. A narrow viewport behaves
-    // as `quiet` on its own (FR-12.13) without touching the stored preference.
     const level = settingsUnit.chromeLevel();
     root.setAttribute("data-bp-dock", options.dock === "bottom" ? "bottom" : "top");
     if (bar) bar.hidden = settings.barCollapsed || level !== "full";
@@ -954,30 +925,10 @@ export function createLayer(options: LayerOptions): LayerHandle {
     if (barCollapseButton) {
       barCollapseButton.setAttribute("data-bp-i18n", settings.barCollapsed ? "bar.expand" : "bar.collapse");
     }
-    for (const captureMode of CAPTURE_MODES) {
-      const button = pressedButtons[modeSlot(captureMode)];
-      if (!button) continue;
-      // Unavailable modes disappear instead of looking clickable but inert (FR-4.10).
-      button.hidden = !settingsUnit.modeAvailable(captureMode);
-      const pressed = mode === captureMode;
-      button.setAttribute("aria-pressed", pressed ? "true" : "false");
-      button.classList.toggle("is-active", pressed);
-    }
-    for (const slot of ["panel", "feedback-only", "show-done"] as const) {
-      const button = pressedButtons[slot];
-      if (button) {
-        const pressed = pressedFor(slot);
-        button.setAttribute("aria-pressed", pressed ? "true" : "false");
-        button.classList.toggle("is-active", pressed);
-      }
-    }
-    // A read-only host offers no capture at all; the feedback-only toggle would be meaningless.
-    const feedbackButton = pressedButtons["feedback-only"];
-    if (feedbackButton) feedbackButton.hidden = !settingsUnit.anyModeAvailable();
+    syncModeButtons();
+    syncActionButtons();
     if (modeHint) modeHint.hidden = mode === "off";
-    if (modeHintText && mode !== "off") {
-      modeHintText.setAttribute("data-bp-i18n", `mode.${mode}.hint` as MessageKey);
-    }
+    if (modeHintText && mode !== "off") modeHintText.setAttribute("data-bp-i18n", `mode.${mode}.hint` as MessageKey);
     settingsPopover?.render();
     renderAll();
   }
@@ -1199,9 +1150,6 @@ export function createLayer(options: LayerOptions): LayerHandle {
       if (node === deepest && hasDirectText(node)) return node;
     }
     if (strict) return null;
-    // Issue #3: a component whose text lives in children used to end here as `null` — the click did
-    // nothing and the component looked inert. The nearest element that *holds* text is still a
-    // sensible block; a host that wants a different unit registers `annotateSelectors`.
     for (const node of elements) {
       if (node.tagName === "BODY" || node.tagName === "HTML") break;
       if (hasText(node)) return node;
@@ -1262,45 +1210,27 @@ export function createLayer(options: LayerOptions): LayerHandle {
   function onDocumentClick(event: Event): void {
     if (!enabled || !root) return;
     const path = composedPath(event);
-    if (path.includes(root)) {
-      // Clicks on the layer's own UI are routed by action. Deliberately no `stopPropagation()`
-      // here: FR-12.6 restricts that call to the active-mode branch below.
-      handleLayerClick(event, path);
-      return;
-    }
-    // Another bluepencil instance's UI is never an annotation target (multi-instance, FR-12.3).
+    if (path.includes(root)) { handleLayerClick(event, path); return; }
     if (path.some((node) => isElement(node) && node.hasAttribute("data-bp-instance"))) return;
-    // Idle: the layer never interferes with host events (FR-12.6).
     if (mode === "off") return;
 
     const elements = path.filter(isElement);
     const target = elements[0];
     if (!target) return;
-
-    // FR-1.15 / FR-12.6: Alt+click is the documented exception that reaches an interactive host
-    // element. `[data-bp-ignore]` and `canAnnotate` stay vetoes — a host can still opt out.
     const altClick = (event as MouseEvent).altKey === true;
     const interactive = elements.find(isInteractiveElement);
     if (altClick && interactive !== undefined) {
       if (elements.some((element) => element.hasAttribute("data-bp-ignore"))) return;
       const picked = findRegisteredTarget(elements) ?? interactive;
       if (!canAnnotate(interactive) || !canAnnotate(picked)) return;
-      // The host click is explicitly replaced by the capture, including its default action.
-      event.preventDefault();
-      event.stopPropagation();
+      event.preventDefault(); event.stopPropagation();
       openComposerFor(picked, mode);
       return;
     }
-
-    // FR-1.9: links, form fields, [data-bp-ignore], editable regions stay operable in every mode.
     if (elements.some((element) => isPassThroughElement(element))) return;
     if (!canAnnotate(target)) return;
-
-    // A registered component wins over the built-in heuristic in every mode (FR-1.12).
     const resolved = resolveCapture(mode, elements, findRegisteredTarget(elements));
     if (resolved === null || !canAnnotate(resolved.picked)) return;
-
-    // Only while a mode is active do we swallow the click for the host.
     event.stopPropagation();
     openComposerFor(resolved.picked, mode, resolved.semantics);
   }
@@ -1319,167 +1249,92 @@ export function createLayer(options: LayerOptions): LayerHandle {
     }
   }
 
-  function dispatchLayerAction(event: Event, path: readonly unknown[]): void {
-    const actionNode = path.find((node) => isElement(node) && node.hasAttribute("data-bp-action"));
-    if (!isElement(actionNode)) return;
-    const action = actionNode.getAttribute("data-bp-action");
-    settingsPopover?.commitFields();
-    const note = notes.noteForNode(actionNode);
-
+  function handleShellAction(action: string): boolean {
+    const modeAction = { "mode-text": "text", "mode-design": "design", "mode-bug": "bug", "mode-feature": "feature" } as const;
+    if (action in modeAction) { toggleMode(modeAction[action as keyof typeof modeAction]); return true; }
     switch (action) {
-      case "mode-text":
-        toggleMode("text");
-        return;
-      case "mode-design":
-        toggleMode("design");
-        return;
-      case "mode-bug":
-        toggleMode("bug");
-        return;
-      case "mode-feature":
-        toggleMode("feature");
-        return;
-      case "panel":
-        panel?.toggle();
-        applyUiState();
-        return;
-      case "panel-close":
-        panel?.close();
-        applyUiState();
-        return;
-      case "feedback-only":
-        setFeedbackOnly(!settings.feedbackOnly);
-        return;
-      case "show-done":
-        applySettingsPatch({ showDone: !settings.showDone });
-        return;
-      case "legend":
-        if (legend?.isOpen()) {
-          legend.close();
-        } else {
-          legend?.open();
-        }
-        applyUiState();
-        return;
-      case "legend-close":
-      case "legend-backdrop":
-        legend?.close();
-        return;
-      case "settings":
-        settingsPopover?.toggle();
-        applyUiState();
-        return;
-      case "settings-close":
-        settingsPopover?.close();
-        return;
-      case "settings-reset":
-        resetSettings();
-        return;
-      case "collapse":
-        setBarCollapsed(true);
-        return;
-      case "expand":
-        setBarCollapsed(false);
-        return;
-      case "composer-cancel":
-        composer?.close();
-        applyUiState();
-        return;
-      case "composer-save":
-        composer?.save();
-        return;
-      case "marker":
-      case "jump":
-        if (note) jump.jumpTo(note, resolutions.get(note.id) ?? null);
-        return;
-      case "reply":
-        if (note) void notes.reply(note, panel?.replyValue(note) ?? "");
-        return;
-      case "toggle-intent":
-        if (note) {
-          void notes.mutate(
-            () => options.store.setIntent(note.id, note.intent === "implement" ? "feedback" : "implement"),
-            note,
-          );
-        }
-        return;
-      case "mark-done":
-        if (note) void notes.mutate(() => options.store.setStatus(note.id, "done"), note);
-        return;
-      case "reopen":
-        if (note) void notes.mutate(() => options.store.setStatus(note.id, "open"), note);
-        return;
-      case "delete":
-        notes.confirmDelete(actionNode, note);
-        return;
-      case "export-markdown":
-        exportNotes("markdown");
-        return;
-      case "export-json":
-        exportNotes("json");
-        return;
-      default:
-        composer?.handleClick(event);
+      case "panel": panel?.toggle(); applyUiState(); return true;
+      case "panel-close": panel?.close(); applyUiState(); return true;
+      case "feedback-only": setFeedbackOnly(!settings.feedbackOnly); return true;
+      case "show-done": applySettingsPatch({ showDone: !settings.showDone }); return true;
+      case "legend": if (legend?.isOpen()) legend.close(); else legend?.open(); applyUiState(); return true;
+      case "legend-close": case "legend-backdrop": legend?.close(); return true;
+      case "settings": settingsPopover?.toggle(); applyUiState(); return true;
+      case "settings-close": settingsPopover?.close(); return true;
+      case "settings-reset": resetSettings(); return true;
+      case "collapse": setBarCollapsed(true); return true;
+      case "expand": setBarCollapsed(false); return true;
+      case "composer-cancel": composer?.close(); applyUiState(); return true;
+      case "composer-save": composer?.save(); return true;
+      case "export-markdown": exportNotes("markdown"); return true;
+      case "export-json": exportNotes("json"); return true;
+      default: return false;
     }
   }
 
+  function handleNoteAction(action: string, actionNode: Element, note: Note | null): boolean {
+    switch (action) {
+      case "marker": case "jump": if (note) jump.jumpTo(note, resolutions.get(note.id) ?? null); return true;
+      case "reply": if (note) void notes.reply(note, panel?.replyValue(note) ?? ""); return true;
+      case "toggle-intent": if (note) void notes.mutate(() => options.store.setIntent(note.id, note.intent === "implement" ? "feedback" : "implement"), note); return true;
+      case "mark-done": if (note) void notes.mutate(() => options.store.setStatus(note.id, "done"), note); return true;
+      case "reopen": if (note) void notes.mutate(() => options.store.setStatus(note.id, "open"), note); return true;
+      case "delete": notes.confirmDelete(actionNode, note); return true;
+      default: return false;
+    }
+  }
+
+  function dispatchLayerAction(event: Event, path: readonly unknown[]): void {
+    const actionNode = path.find((node) => isElement(node) && node.hasAttribute("data-bp-action"));
+    if (!isElement(actionNode)) return;
+    const action = actionNode.getAttribute("data-bp-action") ?? "";
+    settingsPopover?.commitFields();
+    const note = notes.noteForNode(actionNode);
+    if (handleShellAction(action) || handleNoteAction(action, actionNode, note)) return;
+    composer?.handleClick(event);
+  }
+
   /** Filters (FR-4.2) and the settings surface (FR-4.5) — both delegated to one listener. */
+  function handleNoteFieldChange(target: Element, noteField: string): boolean {
+    if (noteField !== "severity" && noteField !== "priority") return false;
+    const holder = target.closest("[data-bp-note-id]");
+    const id = holder?.getAttribute("data-bp-note-id") ?? null;
+    const note = id === null ? null : (options.store.notes().find((entry) => entry.id === id) ?? null);
+    if (note === null) return true;
+    const raw = (target as HTMLSelectElement).value;
+    if (noteField === "severity") panelActions().setSeverity(note, isNoteSeverity(raw) ? raw : null);
+    else panelActions().setPriority(note, isNotePriority(raw) ? raw : null);
+    return true;
+  }
+
+  function handleFilterChange(target: Element, filterName: string | null): boolean {
+    if (filterName !== "type" && filterName !== "intent" && filterName !== "status" && filterName !== "severity" && filterName !== "priority") return false;
+    panel?.setFilter(filterName, (target as HTMLSelectElement).value);
+    renderMarkers();
+    renderCounters();
+    return true;
+  }
+
+  function handleSettingChange(target: Element, setting: string | null): boolean {
+    if (setting === null) return false;
+    if (setting === "show-done") { applySettingsPatch({ showDone: (target as HTMLInputElement).checked }); return true; }
+    if (setting === "feedback-only") { applySettingsPatch({ feedbackOnly: (target as HTMLInputElement).checked }); return true; }
+    if (setting === "author") { settingsPopover?.markDirty(); applySettingsPatch({ author: (target as HTMLInputElement).value }); return true; }
+    if (setting === "language") { applySettingsPatch({ language: (target as HTMLSelectElement).value }); return true; }
+    if (!setting.startsWith("mode-")) return false;
+    const captureMode = setting.slice("mode-".length);
+    if (isCaptureMode(captureMode)) applySettingsPatch({ modes: { ...settings.modes, [captureMode]: (target as HTMLInputElement).checked } });
+    return true;
+  }
+
   function onDocumentChange(event: Event): void {
     if (!enabled) return;
     const target = event.target;
     if (!isElement(target)) return;
-
-    // FR-4.10: in-place grading of an existing note (severity for a bug, priority for a feature).
     const noteField = target.getAttribute("data-bp-note-field");
-    if (noteField === "severity" || noteField === "priority") {
-      const holder = target.closest("[data-bp-note-id]");
-      const id = holder?.getAttribute("data-bp-note-id") ?? null;
-      const note = id === null ? null : (options.store.notes().find((entry) => entry.id === id) ?? null);
-      if (note === null) return;
-      const raw = (target as HTMLSelectElement).value;
-      if (noteField === "severity") {
-        const severity = isNoteSeverity(raw) ? raw : null;
-        panelActions().setSeverity(note, severity);
-      } else {
-        const priority = isNotePriority(raw) ? raw : null;
-        panelActions().setPriority(note, priority);
-      }
-      return;
-    }
-
-    const filterName = target.getAttribute("data-bp-filter");
-    if (
-      filterName === "type" ||
-      filterName === "intent" ||
-      filterName === "status" ||
-      filterName === "severity" ||
-      filterName === "priority"
-    ) {
-      panel?.setFilter(filterName, (target as HTMLSelectElement).value);
-      renderMarkers();
-      renderCounters();
-      return;
-    }
-
-    const setting = target.getAttribute("data-bp-setting");
-    if (setting === "show-done") {
-      applySettingsPatch({ showDone: (target as HTMLInputElement).checked });
-    } else if (setting === "feedback-only") {
-      applySettingsPatch({ feedbackOnly: (target as HTMLInputElement).checked });
-    } else if (setting === "author") {
-      settingsPopover?.markDirty();
-      applySettingsPatch({ author: (target as HTMLInputElement).value });
-    } else if (setting === "language") {
-      applySettingsPatch({ language: (target as HTMLSelectElement).value });
-    } else if (setting !== null && setting.startsWith("mode-")) {
-      const captureMode = setting.slice("mode-".length);
-      if (isCaptureMode(captureMode)) {
-        // The full record, so a stale partial patch can never half-change the ceiling checks.
-        applySettingsPatch({
-          modes: { ...settings.modes, [captureMode]: (target as HTMLInputElement).checked },
-        });
-      }
-    }
+    if (noteField && handleNoteFieldChange(target, noteField)) return;
+    if (handleFilterChange(target, target.getAttribute("data-bp-filter"))) return;
+    handleSettingChange(target, target.getAttribute("data-bp-setting"));
   }
 
   /**
@@ -1491,13 +1346,65 @@ export function createLayer(options: LayerOptions): LayerHandle {
    * swallowed (preventDefault/stopPropagation) in that state; while the layer is idle the same
    * shortcuts still act on the layer, but the host keeps its own key (FR-12.6).
    */
+  function handleModeShortcut(id: string): boolean | null {
+    const modeId = { "mode.text": "text", "mode.design": "design", "mode.bug": "bug", "mode.feature": "feature" } as const;
+    if (!(id in modeId)) return null;
+    const capture = modeId[id as keyof typeof modeId];
+    if (!settingsUnit.modeAvailable(capture)) return false;
+    toggleMode(capture);
+    return true;
+  }
+
+  function handleUiShortcut(id: string): boolean | null {
+    switch (id) {
+      case "panel":
+        panel?.toggle(); applyUiState(); return true;
+      case "feedback-only":
+        if (!settingsUnit.anyModeAvailable()) return false;
+        setFeedbackOnly(!settings.feedbackOnly); return true;
+      case "bar":
+        setBarCollapsed(!settings.barCollapsed); return true;
+      case "chrome":
+        setChromeLevel(settings.chromeLevel === "full" ? "quiet" : settings.chromeLevel === "quiet" ? "off" : "full"); return true;
+      case "legend":
+        if (legend?.isOpen()) legend.close(); else legend?.open();
+        applyUiState(); return true;
+      case "next":
+        jump.moveSelection(1); return true;
+      case "previous":
+        jump.moveSelection(-1); return true;
+      case "cancel":
+        return true;
+      default:
+        return null;
+    }
+  }
+
+  function handlePresentationShortcut(id: string): boolean | null {
+    switch (id) {
+      case "present.toggle": presentation?.toggle(); return true;
+      case "present.mode": presentation?.toggleMode(); return true;
+      case "present.audience": presentation?.openAudience(); return true;
+      case "present.timer": presentation?.toggleClock(); return true;
+      case "present.reset": presentation?.reset(); return true;
+      case "present.chapter.next": options.onChapter?.(1); return true;
+      case "present.chapter.previous": options.onChapter?.(-1); return true;
+      case "jump":
+      case "save":
+        return false;
+      default:
+        return null;
+    }
+  }
+
+  function handleShortcut(id: string): boolean {
+    return handleModeShortcut(id) ?? handleUiShortcut(id) ?? handlePresentationShortcut(id) ?? false;
+  }
+
   function onDocumentKeyDown(event: Event): void {
-    if (!enabled) return;
-    if (!(event instanceof KeyboardEvent)) return;
+    if (!enabled || !(event instanceof KeyboardEvent)) return;
     const rawKey = event.key;
     const key = rawKey.length === 1 ? rawKey.toLowerCase() : rawKey;
-    // Captured before the switch: `c`/`d` change the mode themselves, and the decision to swallow
-    // the key belongs to the state the layer was in when the key arrived.
     const idle = isIdle();
 
     if (composer?.isOpen()) {
@@ -1507,163 +1414,35 @@ export function createLayer(options: LayerOptions): LayerHandle {
       }
       return;
     }
-
     if (key === "Escape") {
       if (escape()) {
         event.preventDefault();
-        // Swallowing follows the state the key arrived in: leaving a mode is still our action.
         if (!idle) event.stopPropagation();
       }
       return;
     }
-
-    // Never hijack typing in a host field (FR-12.6).
     if (isEditableTarget(event.target)) return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-
-    // FR-20.8: the presentation keys are the only ones that need `Shift`, so a shifted key that is
-    // not in the registry belongs to the host and must fall through untouched (FR-12.6).
-    // The lookup uses `keyIdentifier`, not the raw name: an engine that reports `ARROWLEFT` would
-    // otherwise miss the `Shift+ArrowLeft` entry and hand a documented key to the host.
     const shift = event.shiftKey;
     if (shift && !keymap.binding.has(keyIdentifier(rawKey, true))) return;
 
-    // The registry decides which key means what (FR-1.11): handler and legend read the same table, so
-    // a key cannot work without being documented — or be documented without working.
     const shortcut = keymap.binding.get(keyIdentifier(rawKey, shift));
-    let handled = true;
-    if (shortcut === undefined) {
-      if (/^[1-9]$/.test(key)) {
-        jump.jumpToIndex(Number(key) - 1);
-      } else {
-        handled = false;
-      }
-    } else {
-      switch (shortcut.id) {
-        case "mode.text":
-          if (!settingsUnit.modeAvailable("text")) {
-            handled = false;
-            break;
-          }
-          toggleMode("text");
-          break;
-        case "mode.design":
-          if (!settingsUnit.modeAvailable("design")) {
-            handled = false;
-            break;
-          }
-          toggleMode("design");
-          break;
-        case "mode.bug":
-          if (!settingsUnit.modeAvailable("bug")) {
-            handled = false;
-            break;
-          }
-          toggleMode("bug");
-          break;
-        case "mode.feature":
-          if (!settingsUnit.modeAvailable("feature")) {
-            handled = false;
-            break;
-          }
-          toggleMode("feature");
-          break;
-        case "panel":
-          panel?.toggle();
-          applyUiState();
-          break;
-        case "feedback-only":
-          // The bar button is hidden when no mode is available; the shortcut must be just as inert
-          // and leave the key to the host (FR-4.10, FR-12.6).
-          if (!settingsUnit.anyModeAvailable()) {
-            handled = false;
-            break;
-          }
-          setFeedbackOnly(!settings.feedbackOnly);
-          break;
-        case "bar":
-          setBarCollapsed(!settings.barCollapsed);
-          break;
-        case "chrome":
-          setChromeLevel(
-            settings.chromeLevel === "full" ? "quiet" : settings.chromeLevel === "quiet" ? "off" : "full",
-          );
-          break;
-        case "legend":
-          if (legend?.isOpen()) {
-            legend.close();
-          } else {
-            legend?.open();
-          }
-          applyUiState();
-          break;
-        case "next":
-          jump.moveSelection(1);
-          break;
-        case "previous":
-          jump.moveSelection(-1);
-          break;
-        case "cancel":
-          // `Esc` is consumed by `escape()` above; this branch keeps the switch exhaustive.
-          break;
-        case "present.toggle":
-          presentation?.toggle();
-          break;
-        case "present.mode":
-          presentation?.toggleMode();
-          break;
-        case "present.audience":
-          presentation?.openAudience();
-          break;
-        case "present.timer":
-          // One key for both directions: the clock knows whether it is running.
-          presentation?.toggleClock();
-          break;
-        case "present.reset":
-          presentation?.reset();
-          break;
-        case "present.chapter.next":
-        case "present.chapter.previous":
-          // Stepping between chapters is the *host's* job — the layer only knows its own notes, so
-          // it asks the host through the same route provider that names a note's chapter.
-          options.onChapter?.(shortcut.id === "present.chapter.next" ? 1 : -1);
-          break;
-        case "jump":
-        case "save":
-          // Range and composer-scoped shortcuts never reach the document handler.
-          handled = false;
-          break;
-      }
+    let handled = shortcut === undefined ? /^[1-9]$/.test(key) : handleShortcut(shortcut.id);
+    if (shortcut === undefined && handled) jump.jumpToIndex(Number(key) - 1);
+    const consumed = handled && !idle;
+    if (consumed) {
+      event.preventDefault();
+      event.stopPropagation();
     }
-    if (!handled || idle) return;
-    event.preventDefault();
-    // FR-12.6: a key is swallowed for the host only while the layer owns the keyboard.
-    event.stopPropagation();
   }
 
   /** Esc: closes the topmost layer surface, then leaves the mode (FR-1.7/11.2). */
   function escape(): boolean {
-    if (composer?.isOpen()) {
-      composer.close();
-      return true;
-    }
-    if (legend?.isOpen()) {
-      legend.close();
-      return true;
-    }
-    if (settingsPopover?.isOpen()) {
-      settingsPopover.close();
-      return true;
-    }
-    if (mode !== "off") {
-      setMode("off");
-      return true;
-    }
-    if (panel?.isOpen()) {
-      panel.close();
-      applyUiState();
-      return true;
-    }
+    if (composer?.isOpen()) { composer.close(); return true; }
+    if (legend?.isOpen()) { legend.close(); return true; }
+    if (settingsPopover?.isOpen()) { settingsPopover.close(); return true; }
+    if (mode !== "off") { setMode("off"); return true; }
+    if (panel?.isOpen()) { panel.close(); applyUiState(); return true; }
     return false;
   }
 

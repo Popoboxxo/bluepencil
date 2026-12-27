@@ -300,17 +300,275 @@ function filterLabelKey(name: keyof PanelFilters): MessageKey {
 /* the panel                                                                   */
 /* -------------------------------------------------------------------------- */
 
+
+interface PanelState {
+  doc: Document;
+  options: PanelOptions;
+  element: HTMLElement;
+  selects: Record<keyof PanelFilters, HTMLSelectElement>;
+  body: HTMLElement;
+  statusLine: HTMLElement;
+  messageLine: HTMLElement;
+  doneToggle: HTMLButtonElement;
+  openState: boolean;
+  filters: PanelFilters;
+  messageKey?: MessageKey;
+}
+
+function panelVisibleNotes(state: PanelState): Note[] {
+  const showDoneValue = state.options.showDone();
+  const selected = state.options.notes().filter((note) => {
+    if (note.status === "done" && !showDoneValue && state.filters.status !== "done") return false;
+    if (state.filters.status !== "all" && note.status !== state.filters.status) return false;
+    if (state.filters.type !== "all" && note.type !== state.filters.type) return false;
+    if (state.filters.intent !== "all" && note.intent !== state.filters.intent) return false;
+    if (state.filters.severity !== "all") {
+      const severity = note.severity ?? "none";
+      if (severity !== state.filters.severity) return false;
+    }
+    if (state.filters.priority !== "all") {
+      const priority = note.priority ?? "none";
+      if (priority !== state.filters.priority) return false;
+    }
+    return true;
+  });
+  return sortForReview(selected);
+}
+
+function panelMetaLine(state: PanelState, note: Note): string {
+  const parts = [
+    `${state.options.t("panel.author")}: ${note.author}`,
+    `${state.options.t("panel.created")}: ${note.createdAt}`,
+    `${state.options.t("panel.source")}: ${note.source}`,
+  ];
+  if (note.anchor.route !== undefined && note.anchor.route !== "") {
+    parts.push(`${state.options.t("panel.route")}: ${note.anchor.route}`);
+  }
+  return parts.join(" · ");
+}
+
+function renderPanelThread(state: PanelState, note: Note, container: HTMLElement): void {
+  const doc = state.doc;
+  const thread = createEl(doc, "div", "bp-thread");
+  thread.setAttribute("data-bp-part", "thread");
+  thread.setAttribute("role", "group");
+  thread.setAttribute("data-bp-i18n-aria", "panel.thread");
+  if (note.messages.length === 0) {
+    const empty = textNode(doc, "p", "bp-hint", "panel.thread.empty");
+    empty.setAttribute("data-bp-part", "thread-empty");
+    thread.append(empty);
+  }
+  for (const message of note.messages) {
+    const entry = createEl(doc, "div", "bp-message");
+    entry.setAttribute("data-bp-part", "message");
+    entry.setAttribute("data-bp-kind", message.kind);
+    const head = createEl(doc, "div", "bp-message-head");
+    head.textContent = [
+      message.author,
+      state.options.t(AUTHOR_TYPE_KEYS[message.authorType]),
+      state.options.t(MESSAGE_KIND_KEYS[message.kind]),
+      message.ts,
+    ].join(" · ");
+    const text = createEl(doc, "div", "bp-message-text");
+    text.textContent = message.text;
+    entry.append(head, text);
+    thread.append(entry);
+  }
+  const decision = note.status === "needs_decision";
+  const replyRow = createEl(doc, "div", "bp-reply");
+  const replyInput = createEl(doc, "textarea", "bp-textarea");
+  replyInput.setAttribute("data-bp-part", "reply-input");
+  replyInput.setAttribute("data-bp-i18n-placeholder", "panel.reply.placeholder");
+  replyInput.setAttribute("data-bp-i18n-aria", "panel.reply.placeholder");
+  replyInput.rows = 2;
+  const replyButton = buttonNode(doc, "bp-btn", decision ? "panel.reply.answerDecision" : "panel.reply.send", "reply");
+  replyRow.append(replyInput, replyButton);
+  thread.append(replyRow);
+  if (decision) {
+    const hint = textNode(doc, "p", "bp-hint", "panel.reply.decisionHint");
+    hint.setAttribute("data-bp-part", "reply-hint");
+    thread.append(hint);
+  }
+  const error = createEl(doc, "p", "bp-error");
+  error.setAttribute("data-bp-part", "reply-error");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  thread.append(error);
+  container.append(thread);
+}
+
+function renderPanelNoteBadges(state: PanelState, note: Note, orphaned: boolean): HTMLElement {
+  const doc = state.doc;
+  const head = createEl(doc, "div", "bp-note-head");
+  const statusBadge = createEl(doc, "span", "bp-badge");
+  statusBadge.setAttribute("data-bp-part", "badge-status");
+  statusBadge.setAttribute("data-bp-i18n", STATUS_KEYS[note.status]);
+  if (note.status === "needs_decision") statusBadge.classList.add("bp-badge--decision");
+  if (note.status === "done") statusBadge.classList.add("bp-badge--done");
+  const typeBadge = createEl(doc, "span", "bp-badge");
+  typeBadge.setAttribute("data-bp-i18n", TYPE_KEYS[note.type]);
+  if (note.type === "feature") typeBadge.classList.add("bp-badge--feature");
+  head.append(statusBadge, typeBadge);
+  if (note.severity !== undefined) {
+    const severityBadge = createEl(doc, "span", `bp-badge bp-badge--${note.severity}`);
+    severityBadge.setAttribute("data-bp-part", "badge-severity");
+    severityBadge.setAttribute("data-bp-i18n", SEVERITY_KEYS[note.severity]);
+    head.append(severityBadge);
+  }
+  if (note.priority !== undefined) {
+    const priorityBadge = createEl(doc, "span", `bp-badge bp-badge--priority-${note.priority}`);
+    priorityBadge.setAttribute("data-bp-part", "badge-priority");
+    priorityBadge.setAttribute("data-bp-i18n", PRIORITY_KEYS[note.priority]);
+    head.append(priorityBadge);
+  }
+  if (note.intent === "feedback") {
+    const intentBadge = createEl(doc, "span", "bp-badge bp-badge--feedback");
+    intentBadge.setAttribute("data-bp-i18n", INTENT_KEYS[note.intent]);
+    head.append(intentBadge);
+  }
+  if (orphaned) {
+    const orphanBadge = createEl(doc, "span", "bp-badge bp-badge--orphaned");
+    orphanBadge.setAttribute("data-bp-part", "badge-orphaned");
+    orphanBadge.setAttribute("data-bp-i18n", "panel.orphaned");
+    head.append(orphanBadge);
+  }
+  const degraded = state.options.degraded ? state.options.degraded(note) : note.anchor.degraded !== undefined;
+  if (degraded) {
+    const degradedBadge = createEl(doc, "span", "bp-badge bp-badge--degraded");
+    degradedBadge.setAttribute("data-bp-i18n", "panel.degraded");
+    head.append(degradedBadge);
+  }
+  return head;
+}
+
+function renderPanelNoteActions(state: PanelState, note: Note): HTMLElement {
+  const doc = state.doc;
+  const actions = createEl(doc, "div", "bp-note-actions");
+  actions.append(buttonNode(doc, "bp-btn", "panel.action.switchIntent", "toggle-intent"));
+  if (note.type === "bug") {
+    actions.append(gradeSelect(doc, "severity", "panel.severity", Object.keys(SEVERITY_KEYS), SEVERITY_KEYS, note.severity ?? "none"));
+  } else if (note.type === "feature") {
+    actions.append(gradeSelect(doc, "priority", "panel.priority", Object.keys(PRIORITY_KEYS), PRIORITY_KEYS, note.priority ?? "none"));
+  }
+  if (note.status === "open" && note.intent === "implement") {
+    actions.append(buttonNode(doc, "bp-btn", "panel.action.markDone", "mark-done"));
+  } else if (note.status === "done") {
+    actions.append(buttonNode(doc, "bp-btn", "panel.action.reopen", "reopen"));
+  }
+  const remove = buttonNode(doc, "bp-btn bp-btn--danger", "panel.action.delete", "delete");
+  remove.setAttribute("data-bp-confirm", "false");
+  actions.append(remove);
+  return actions;
+}
+
+function renderPanelNote(state: PanelState, note: Note, index: number): HTMLElement {
+  const doc = state.doc;
+  const entry = createEl(doc, "article", "bp-note");
+  entry.setAttribute("data-bp-part", "note");
+  entry.setAttribute("data-bp-note-id", note.id);
+  entry.setAttribute("data-bp-status", note.status);
+  entry.setAttribute("data-bp-intent", note.intent);
+  entry.setAttribute("data-bp-type", note.type);
+  const elementForNote = state.options.resolve(note);
+  const orphaned = elementForNote === null;
+  if (orphaned) entry.classList.add("is-orphaned");
+  if (state.options.selectedId() === note.id) entry.classList.add("is-selected");
+
+  const jump = createEl(doc, "button", "bp-note-jump");
+  jump.setAttribute("type", "button");
+  jump.setAttribute("data-bp-action", "jump");
+  jump.setAttribute("data-bp-i18n-title", "panel.jump");
+  if (orphaned) jump.setAttribute("disabled", "disabled");
+  const head = renderPanelNoteBadges(state, note, orphaned);
+  const position = createEl(doc, "span", "bp-note-meta");
+  position.setAttribute("data-bp-part", "position");
+  position.textContent = `#${index + 1}` + (state.options.selectedId() === note.id ? ` · ${state.options.t("a11y.selected")}` : "");
+  head.append(position);
+  const noteBody = createEl(doc, "span", "bp-note-body");
+  noteBody.setAttribute("data-bp-part", "note-body");
+  noteBody.textContent = note.body;
+  const meta = createEl(doc, "span", "bp-note-meta");
+  meta.setAttribute("data-bp-part", "note-meta");
+  meta.textContent = panelMetaLine(state, note);
+  jump.append(head, noteBody, meta);
+  entry.append(jump);
+  if (orphaned) {
+    const key = note.anchor.reveal === undefined ? "panel.orphanedHint" : "panel.orphanedRevealHint";
+    const hint = textNode(doc, "p", "bp-hint", key);
+    hint.setAttribute("data-bp-part", "orphan-hint");
+    entry.append(hint);
+  }
+  entry.append(renderPanelNoteActions(state, note));
+  renderPanelThread(state, note, entry);
+  return entry;
+}
+
+function panelReportMessage(state: PanelState, key?: MessageKey): void {
+  state.messageKey = key;
+  if (key === undefined) {
+    state.messageLine.textContent = "";
+    state.messageLine.hidden = true;
+    return;
+  }
+  state.messageLine.textContent = state.options.t(key);
+  state.messageLine.hidden = false;
+}
+
+function panelRender(state: PanelState): void {
+  const showDoneValue = state.options.showDone();
+  state.selects.type.value = state.filters.type;
+  state.selects.intent.value = state.filters.intent;
+  state.selects.status.value = state.filters.status;
+  state.selects.severity.value = state.filters.severity;
+  state.selects.priority.value = state.filters.priority;
+  state.doneToggle.setAttribute("data-bp-i18n", showDoneValue ? "panel.hideDone" : "panel.showDone");
+  state.doneToggle.setAttribute("aria-pressed", showDoneValue ? "true" : "false");
+  state.doneToggle.classList.toggle("is-active", showDoneValue);
+  const notes = panelVisibleNotes(state);
+  state.body.textContent = "";
+  if (state.options.notes().length === 0) {
+    const empty = textNode(state.doc, "p", "bp-hint", "panel.empty");
+    empty.setAttribute("data-bp-part", "panel-empty");
+    state.body.append(empty);
+  } else {
+    notes.forEach((note, index) => {
+      state.body.append(renderPanelNote(state, note, index));
+    });
+  }
+  const status = [`${state.options.t("panel.visible", { count: notes.length })}`];
+  if (!showDoneValue) status.push(state.options.t("panel.doneHidden"));
+  state.statusLine.textContent = status.join(" · ");
+  applyTranslations(state.element, state.options.t);
+  panelReportMessage(state, state.messageKey);
+}
+
+function panelEntryFor(state: PanelState, note: Note): HTMLElement | null {
+  for (const child of Array.from(state.body.children)) {
+    if (child instanceof HTMLElement && child.getAttribute("data-bp-note-id") === note.id) return child;
+  }
+  return null;
+}
+
+function panelOpen(state: PanelState): void {
+  state.openState = true;
+  state.element.hidden = false;
+  panelRender(state);
+}
+
+function panelClose(state: PanelState): void {
+  state.openState = false;
+  state.element.hidden = true;
+  panelReportMessage(state, undefined);
+}
+
 export function createPanel(options: PanelOptions): Panel {
   const doc = options.document;
   const instanceId = options.instanceId;
-
   const element = createEl(doc, "section", "bp-panel");
   element.id = `bp-${instanceId}-panel`;
   element.setAttribute("data-bp-part", "panel");
   element.setAttribute("data-bp-i18n-aria", "a11y.panelLabel");
   element.hidden = true;
-
-  /* -- header: title, reveal-done, export, close --------------------------- */
 
   const header = createEl(doc, "header", "bp-panel-header");
   const title = textNode(doc, "h2", "bp-panel-title", "panel.title");
@@ -320,11 +578,8 @@ export function createPanel(options: PanelOptions): Panel {
   const closeButton = buttonNode(doc, "bp-btn", "panel.close", "panel-close");
   header.append(title, doneToggle, exportMarkdown, exportJson, closeButton);
 
-  /* -- filters (FR-4.2) --------------------------------------------------- */
-
   const filtersRow = createEl(doc, "div", "bp-filters");
   filtersRow.setAttribute("data-bp-part", "filters");
-
   const selects: Record<keyof PanelFilters, HTMLSelectElement> = {
     type: createEl(doc, "select", "bp-select"),
     intent: createEl(doc, "select", "bp-select"),
@@ -332,7 +587,6 @@ export function createPanel(options: PanelOptions): Panel {
     severity: createEl(doc, "select", "bp-select"),
     priority: createEl(doc, "select", "bp-select"),
   };
-
   for (const name of ["type", "intent", "status", "severity", "priority"] as const) {
     const select = selects[name];
     select.setAttribute("data-bp-filter", name);
@@ -343,376 +597,80 @@ export function createPanel(options: PanelOptions): Panel {
       option.setAttribute("data-bp-i18n", filterOptionKey(name, value));
       select.append(option);
     }
-    // The label text lives in its own span: a translated node must never own children
-    // (`applyTranslations` writes `textContent`, which would wipe an appended control).
     const label = createEl(doc, "label", "bp-field");
     label.append(textNode(doc, "span", "bp-hint", filterLabelKey(name)), select);
     filtersRow.append(label);
   }
 
-  /* -- list and status line ------------------------------------------------ */
-
   const body = createEl(doc, "div", "bp-panel-body");
   body.setAttribute("data-bp-part", "notes");
-
   const statusLine = createEl(doc, "p", "bp-hint");
   statusLine.setAttribute("data-bp-part", "panel-status");
-
-  /** Inline feedback of the panel itself (a failed export/action) — never markup (FR-9.3). */
   const messageLine = createEl(doc, "p", "bp-error");
   messageLine.setAttribute("data-bp-part", "panel-message");
   messageLine.setAttribute("role", "alert");
   messageLine.hidden = true;
-
   element.append(header, filtersRow, body, statusLine, messageLine);
 
-  let openState = false;
-  const filters: PanelFilters = { ...DEFAULT_FILTERS };
-
-  /* -- list rendering (FR-4.2–4.8) ---------------------------------------- */
-
-  /** Filter + review order (`needs_decision` -> feedback -> rest, FR-4.6). */
-  function visibleNotes(): Note[] {
-    const showDoneValue = options.showDone();
-    const selected = options.notes().filter((note) => {
-      if (note.status === "done" && !showDoneValue && filters.status !== "done") return false;
-      if (filters.status !== "all" && note.status !== filters.status) return false;
-      if (filters.type !== "all" && note.type !== filters.type) return false;
-      if (filters.intent !== "all" && note.intent !== filters.intent) return false;
-      // FR-3.6: `none` selects notes without a severity; any other value matches exactly.
-      if (filters.severity !== "all") {
-        const severity = note.severity ?? "none";
-        if (severity !== filters.severity) return false;
-      }
-      // FR-3.7: the same `none` rule for features without a priority.
-      if (filters.priority !== "all") {
-        const priority = note.priority ?? "none";
-        if (priority !== filters.priority) return false;
-      }
-      return true;
-    });
-    return sortForReview(selected);
-  }
-
-  function metaLine(note: Note): string {
-    const parts = [
-      `${options.t("panel.author")}: ${note.author}`,
-      `${options.t("panel.created")}: ${note.createdAt}`,
-      `${options.t("panel.source")}: ${note.source}`,
-    ];
-    if (note.anchor.route !== undefined && note.anchor.route !== "") {
-      parts.push(`${options.t("panel.route")}: ${note.anchor.route}`);
-    }
-    return parts.join(" · ");
-  }
-
-  function renderThread(note: Note, container: HTMLElement): void {
-    const thread = createEl(doc, "div", "bp-thread");
-    thread.setAttribute("data-bp-part", "thread");
-    thread.setAttribute("role", "group");
-    thread.setAttribute("data-bp-i18n-aria", "panel.thread");
-
-    if (note.messages.length === 0) {
-      const empty = textNode(doc, "p", "bp-hint", "panel.thread.empty");
-      empty.setAttribute("data-bp-part", "thread-empty");
-      thread.append(empty);
-    }
-
-    for (const message of note.messages) {
-      const entry = createEl(doc, "div", "bp-message");
-      entry.setAttribute("data-bp-part", "message");
-      entry.setAttribute("data-bp-kind", message.kind);
-
-      const head = createEl(doc, "div", "bp-message-head");
-      head.textContent = [
-        message.author,
-        options.t(AUTHOR_TYPE_KEYS[message.authorType]),
-        options.t(MESSAGE_KIND_KEYS[message.kind]),
-        message.ts,
-      ].join(" · ");
-
-      const text = createEl(doc, "div", "bp-message-text");
-      text.textContent = message.text;
-
-      entry.append(head, text);
-      thread.append(entry);
-    }
-
-    const decision = note.status === "needs_decision";
-    const replyRow = createEl(doc, "div", "bp-reply");
-    const replyInput = createEl(doc, "textarea", "bp-textarea");
-    replyInput.setAttribute("data-bp-part", "reply-input");
-    replyInput.setAttribute("data-bp-i18n-placeholder", "panel.reply.placeholder");
-    replyInput.setAttribute("data-bp-i18n-aria", "panel.reply.placeholder");
-    replyInput.rows = 2;
-    const replyButton = buttonNode(
-      doc,
-      "bp-btn",
-      decision ? "panel.reply.answerDecision" : "panel.reply.send",
-      "reply",
-    );
-    replyRow.append(replyInput, replyButton);
-    thread.append(replyRow);
-
-    if (decision) {
-      const hint = textNode(doc, "p", "bp-hint", "panel.reply.decisionHint");
-      hint.setAttribute("data-bp-part", "reply-hint");
-      thread.append(hint);
-    }
-
-    const error = createEl(doc, "p", "bp-error");
-    error.setAttribute("data-bp-part", "reply-error");
-    error.setAttribute("role", "alert");
-    error.hidden = true;
-    thread.append(error);
-
-    container.append(thread);
-  }
-
-  function renderNote(note: Note, index: number): HTMLElement {
-    const entry = createEl(doc, "article", "bp-note");
-    entry.setAttribute("data-bp-part", "note");
-    entry.setAttribute("data-bp-note-id", note.id);
-    entry.setAttribute("data-bp-status", note.status);
-    entry.setAttribute("data-bp-intent", note.intent);
-    entry.setAttribute("data-bp-type", note.type);
-
-    const elementForNote = options.resolve(note);
-    const orphaned = elementForNote === null;
-    if (orphaned) entry.classList.add("is-orphaned");
-    if (options.selectedId() === note.id) entry.classList.add("is-selected");
-
-    /* -- jump header: badges, body, meta (FR-4.7) -------------------------- */
-
-    const jump = createEl(doc, "button", "bp-note-jump");
-    jump.setAttribute("type", "button");
-    jump.setAttribute("data-bp-action", "jump");
-    jump.setAttribute("data-bp-i18n-title", "panel.jump");
-    if (orphaned) jump.setAttribute("disabled", "disabled");
-
-    const head = createEl(doc, "div", "bp-note-head");
-    const statusBadge = createEl(doc, "span", "bp-badge");
-    statusBadge.setAttribute("data-bp-part", "badge-status");
-    statusBadge.setAttribute("data-bp-i18n", STATUS_KEYS[note.status]);
-    if (note.status === "needs_decision") statusBadge.classList.add("bp-badge--decision");
-    if (note.status === "done") statusBadge.classList.add("bp-badge--done");
-
-    const typeBadge = createEl(doc, "span", "bp-badge");
-    typeBadge.setAttribute("data-bp-i18n", TYPE_KEYS[note.type]);
-    if (note.type === "feature") typeBadge.classList.add("bp-badge--feature");
-
-    head.append(statusBadge, typeBadge);
-
-    // FR-3.6: a bug's severity is shown as its own badge; notes without it show nothing.
-    if (note.severity !== undefined) {
-      const severityBadge = createEl(doc, "span", `bp-badge bp-badge--${note.severity}`);
-      severityBadge.setAttribute("data-bp-part", "badge-severity");
-      severityBadge.setAttribute("data-bp-i18n", SEVERITY_KEYS[note.severity]);
-      head.append(severityBadge);
-    }
-
-    // FR-3.7: a feature's priority is its own badge, next to (never instead of) the type badge.
-    if (note.priority !== undefined) {
-      const priorityBadge = createEl(doc, "span", `bp-badge bp-badge--priority-${note.priority}`);
-      priorityBadge.setAttribute("data-bp-part", "badge-priority");
-      priorityBadge.setAttribute("data-bp-i18n", PRIORITY_KEYS[note.priority]);
-      head.append(priorityBadge);
-    }
-
-    if (note.intent === "feedback") {
-      const intentBadge = createEl(doc, "span", "bp-badge bp-badge--feedback");
-      intentBadge.setAttribute("data-bp-i18n", INTENT_KEYS[note.intent]);
-      head.append(intentBadge);
-    }
-    if (orphaned) {
-      const orphanBadge = createEl(doc, "span", "bp-badge bp-badge--orphaned");
-      orphanBadge.setAttribute("data-bp-part", "badge-orphaned");
-      orphanBadge.setAttribute("data-bp-i18n", "panel.orphaned");
-      head.append(orphanBadge);
-    }
-    if (options.degraded ? options.degraded(note) : note.anchor.degraded !== undefined) {
-      const degradedBadge = createEl(doc, "span", "bp-badge bp-badge--degraded");
-      degradedBadge.setAttribute("data-bp-i18n", "panel.degraded");
-      head.append(degradedBadge);
-    }
-
-    const position = createEl(doc, "span", "bp-note-meta");
-    position.setAttribute("data-bp-part", "position");
-    position.textContent =
-      `#${index + 1}` +
-      (options.selectedId() === note.id ? ` · ${options.t("a11y.selected")}` : "");
-    head.append(position);
-
-    const noteBody = createEl(doc, "span", "bp-note-body");
-    noteBody.setAttribute("data-bp-part", "note-body");
-    noteBody.textContent = note.body;
-
-    const meta = createEl(doc, "span", "bp-note-meta");
-    meta.setAttribute("data-bp-part", "note-meta");
-    meta.textContent = metaLine(note);
-
-    jump.append(head, noteBody, meta);
-    entry.append(jump);
-
-    if (orphaned) {
-      // Issue #20: when the anchor knows which container holds the target, the hint says so —
-      // the note is not "unreachable", it is behind a closed dialog/popover/tab.
-      const key = note.anchor.reveal === undefined ? "panel.orphanedHint" : "panel.orphanedRevealHint";
-      const hint = textNode(doc, "p", "bp-hint", key);
-      hint.setAttribute("data-bp-part", "orphan-hint");
-      entry.append(hint);
-    }
-
-    /* -- actions: intent switch, status, delete (FR-5.3, FR-8.1) ----------- */
-
-    const actions = createEl(doc, "div", "bp-note-actions");
-    const intentSwitch = buttonNode(doc, "bp-btn", "panel.action.switchIntent", "toggle-intent");
-    actions.append(intentSwitch);
-
-    // FR-4.10: grading is editable in place; the category is not (it was chosen at capture time).
-    if (note.type === "bug") {
-      actions.append(
-        gradeSelect(doc, "severity", "panel.severity", Object.keys(SEVERITY_KEYS), SEVERITY_KEYS, note.severity ?? "none"),
-      );
-    } else if (note.type === "feature") {
-      actions.append(
-        gradeSelect(doc, "priority", "panel.priority", Object.keys(PRIORITY_KEYS), PRIORITY_KEYS, note.priority ?? "none"),
-      );
-    }
-
-    if (note.status === "open" && note.intent === "implement") {
-      actions.append(buttonNode(doc, "bp-btn", "panel.action.markDone", "mark-done"));
-    } else if (note.status === "done") {
-      actions.append(buttonNode(doc, "bp-btn", "panel.action.reopen", "reopen"));
-    }
-
-    const remove = buttonNode(doc, "bp-btn bp-btn--danger", "panel.action.delete", "delete");
-    remove.setAttribute("data-bp-confirm", "false");
-    actions.append(remove);
-    entry.append(actions);
-
-    renderThread(note, entry);
-    return entry;
-  }
-
-  /** Re-render list, filters and status line from the current store snapshot. */
-  function render(): void {
-    const showDoneValue = options.showDone();
-
-    selects.type.value = filters.type;
-    selects.intent.value = filters.intent;
-    selects.status.value = filters.status;
-    selects.severity.value = filters.severity;
-    selects.priority.value = filters.priority;
-    doneToggle.setAttribute("data-bp-i18n", showDoneValue ? "panel.hideDone" : "panel.showDone");
-    doneToggle.setAttribute("aria-pressed", showDoneValue ? "true" : "false");
-    doneToggle.classList.toggle("is-active", showDoneValue);
-
-    const notes = visibleNotes();
-    body.textContent = "";
-    if (options.notes().length === 0) {
-      const empty = textNode(doc, "p", "bp-hint", "panel.empty");
-      empty.setAttribute("data-bp-part", "panel-empty");
-      body.append(empty);
-    } else {
-      notes.forEach((note, index) => {
-        body.append(renderNote(note, index));
-      });
-    }
-
-    const status = [`${options.t("panel.visible", { count: notes.length })}`];
-    if (!showDoneValue) status.push(options.t("panel.doneHidden"));
-    statusLine.textContent = status.join(" · ");
-
-    applyTranslations(element, options.t);
-    // Re-apply an inline message so a language switch translates it with everything else.
-    reportMessage(messageKey);
-  }
-
-  function open(): void {
-    openState = true;
-    element.hidden = false;
-    render();
-  }
-
-  function close(): void {
-    openState = false;
-    element.hidden = true;
-    reportMessage(undefined);
-  }
-
-  /** Inline message of the panel; `undefined` clears it (a closed panel shows nothing). */
-  function reportMessage(key?: MessageKey): void {
-    messageKey = key;
-    if (key === undefined) {
-      messageLine.textContent = "";
-      messageLine.hidden = true;
-      return;
-    }
-    messageLine.textContent = options.t(key);
-    messageLine.hidden = false;
-  }
-
-  let messageKey: MessageKey | undefined;
+  const state: PanelState = {
+    doc,
+    options,
+    element,
+    selects,
+    body,
+    statusLine,
+    messageLine,
+    doneToggle,
+    openState: false,
+    filters: { ...DEFAULT_FILTERS },
+    messageKey: undefined,
+  };
 
   return {
     element,
-    open,
-    close,
+    open: () => panelOpen(state),
+    close: () => panelClose(state),
     toggle(): void {
-      if (openState) {
-        close();
-      } else {
-        open();
-      }
+      if (state.openState) panelClose(state);
+      else panelOpen(state);
     },
-    isOpen: () => openState,
-    render,
-    visibleNotes,
-    filters: () => ({ ...filters }),
+    isOpen: () => state.openState,
+    render: () => panelRender(state),
+    visibleNotes: () => panelVisibleNotes(state),
+    filters: () => ({ ...state.filters }),
     setFilter(name: keyof PanelFilters, value: string): void {
-      if (name === "type") filters.type = value as PanelFilters["type"];
-      else if (name === "intent") filters.intent = value as PanelFilters["intent"];
-      else if (name === "status") filters.status = value as PanelFilters["status"];
-      else if (name === "severity") filters.severity = value as PanelFilters["severity"];
-      else if (name === "priority") filters.priority = value as PanelFilters["priority"];
-      render();
+      if (name === "type") state.filters.type = value as PanelFilters["type"];
+      else if (name === "intent") state.filters.intent = value as PanelFilters["intent"];
+      else if (name === "status") state.filters.status = value as PanelFilters["status"];
+      else if (name === "severity") state.filters.severity = value as PanelFilters["severity"];
+      else if (name === "priority") state.filters.priority = value as PanelFilters["priority"];
+      panelRender(state);
     },
     resetFilters(): void {
-      filters.type = DEFAULT_FILTERS.type;
-      filters.intent = DEFAULT_FILTERS.intent;
-      filters.status = DEFAULT_FILTERS.status;
-      filters.severity = DEFAULT_FILTERS.severity;
-      filters.priority = DEFAULT_FILTERS.priority;
-      render();
+      state.filters.type = DEFAULT_FILTERS.type;
+      state.filters.intent = DEFAULT_FILTERS.intent;
+      state.filters.status = DEFAULT_FILTERS.status;
+      state.filters.severity = DEFAULT_FILTERS.severity;
+      state.filters.priority = DEFAULT_FILTERS.priority;
+      panelRender(state);
     },
     replyValue(note: Note): string {
-      const input = entryFor(note)?.querySelector('[data-bp-part="reply-input"]');
+      const input = panelEntryFor(state, note)?.querySelector('[data-bp-part="reply-input"]');
       return input instanceof HTMLTextAreaElement ? input.value : "";
     },
     reportNoteError(note: Note, key?: MessageKey): void {
-      const target = entryFor(note)?.querySelector('[data-bp-part="reply-error"]');
+      const target = panelEntryFor(state, note)?.querySelector('[data-bp-part="reply-error"]');
       if (!(target instanceof HTMLElement)) return;
       if (key === undefined) {
         target.textContent = "";
         target.hidden = true;
         return;
       }
-      target.textContent = options.t(key);
+      target.textContent = state.options.t(key);
       target.hidden = false;
     },
-    reportMessage,
+    reportMessage: (key) => panelReportMessage(state, key),
   };
-
-  /** The rendered entry of one note, if it is currently in the list (no selector injection). */
-  function entryFor(note: Note): HTMLElement | null {
-    for (const child of Array.from(body.children)) {
-      if (child instanceof HTMLElement && child.getAttribute("data-bp-note-id") === note.id) {
-        return child;
-      }
-    }
-    return null;
-  }
 }
 
 /* -------------------------------------------------------------------------- */
