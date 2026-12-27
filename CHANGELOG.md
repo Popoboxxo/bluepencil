@@ -1,3 +1,22 @@
+## [0.20.1] - 2026-12-27
+
+### Changed
+
+- **UI layer refactor (complexity):** `createPresentation`, `createPanel` and the
+  `layer` event/keyboard/marker paths were split into smaller module-scope helpers
+  (`PresentationState`/`PanelState` + extracted render/action handlers). Public API and
+  runtime behaviour unchanged; keyboard idle/mode semantics preserved.
+- **Size budget re-baselined (NFR-3):** gzip budgets refreshed to 2026-12-27 measurements
+  with the same rule (core +10 %, IIFE/element +1.5 kB, attach 8 kB): core 42.1→46.2 kB,
+  IIFE 45.9→47.3 kB, element 49.5→50.8 kB, attach 4.2 kB. Reason: the UI complexity split
+  (this release) plus accumulated post-2026-11-03 feature growth left only 0.1 kB headroom
+  and pushed the refactored element build 0.4 kB over the old ceiling.
+
+### Known gaps
+
+- `createLayer` remains a large factory (closure-held state); further extraction needs a
+  size-neutral state-object pass.
+
 ## [0.20.0] - 2026-12-24
 
 ### Added

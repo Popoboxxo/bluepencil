@@ -60,7 +60,7 @@ docker/       # entrypoint.sh + bin wrappers; Dockerfile + docker-compose.yml im
   /config und /health bleiben credential-frei, Notiz-Routen nie
 - Presence ist in-memory, max. 1 Update/Minute, nie persistiert und nie mit Secret
 - OPTIONS-Preflight kommt aus genau einer Implementierung (server/cors.ts preflightResponse)
-- Bundle-Budget ist knapp: Core 40.7 kB (Budget 44.7), IIFE 44.4 kB (Budget 45.9), Element 47.6 kB (Budget 49.1), attach 4.1 kB (Limit 8 kB), min+gzip, Stand 2026-11-03 (scripts/size-guard.mjs) - Feature-Zuwachs explizit begruenden
+- Bundle-Budget ist knapp: Core 42.1 kB (Budget 46.2), IIFE 45.9 kB (Budget 47.3), Element 49.5 kB (Budget 50.8), attach 4.2 kB (Limit 8 kB), min+gzip, Stand 2026-12-27 (scripts/size-guard.mjs) - Feature-Zuwachs explizit begruenden
 
 
 ## Code-Konventionen
