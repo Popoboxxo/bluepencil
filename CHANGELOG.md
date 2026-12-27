@@ -1,3 +1,13 @@
+## [0.20.2] - 2026-12-27
+
+### Fixed
+
+- **Extension options — paste connection:** after a pasted connection block is saved, the saved hub is
+  now loaded into the connection form, so *Test connection* checks the pasted endpoint/credential
+  instead of an empty URL. Previously the saved connection was only selectable in the profile form,
+  and clicking *Test connection* right after a paste produced the misleading "Enter the full hub
+  URL" error.
+
 ## [0.20.1] - 2026-12-27
 
 ### Changed

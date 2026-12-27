@@ -1234,6 +1234,9 @@ function savePaste(): void {
       const { id } = connection;
       const unused = !config.profiles.some((profile) => profile.connectionId === id);
       if (unused) offerToNewProfile(id, block.environment);
+      // Keep the hub that was just pasted on screen in the connection form: "Test connection" reads
+      // the form, so without this it would test an empty URL right after a successful paste.
+      editConnection(connection);
       say(
         target.connectionId !== null && !choice.replaceCredential
           ? "Saved. The stored credential was kept."
