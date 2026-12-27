@@ -49,12 +49,14 @@ interface Hub {
 async function start(dir: string, extra: Partial<ServerOptions> = {}): Promise<Hub> {
   const running = await startServer({
     storePath: join(dir, "notes.json"),
-    port: 0,
     environment: "dev",
     quiet: true,
     adminSecret: ADMIN,
     tokenKey: KEY,
     ...extra,
+    // Always use an ephemeral port: parsed CLI defaults (e.g. 8787) must not collide with
+    // services that happen to run on the developer/CI host.
+    port: 0,
   });
   let open = true;
   const close = async (): Promise<void> => {

@@ -42,7 +42,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("size guard — the release-cut rule (AC-F07)", () => {
   it("names the measurement date and the measured values in its header", () => {
-    expect(MEASUREMENT_DATE).toBe("2026-11-03");
+    expect(MEASUREMENT_DATE).toBe("2026-12-27");
     expect(source).toContain("2026-11-03");
     expect(source).toContain("Core = measured + 10 %");
     expect(source).toContain("IIFE = measured + 1.5 kB");

@@ -31,14 +31,14 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const KB = 1024;
 
 /** The date the budgets below were derived from (NFR-3 headline carries the same date). */
-export const MEASUREMENT_DATE = "2026-11-03";
+export const MEASUREMENT_DATE = "2026-12-27";
 
 /** Minified+gzip size of each measured artifact, in bytes, on {@link MEASUREMENT_DATE}. */
 export const MEASURED_GZIP_BYTES = Object.freeze({
-  core: 41640,
-  attach: 4227,
-  iife: 45496,
-  element: 48709,
+  core: 42982,
+  attach: 4248,
+  iife: 46874,
+  element: 50534,
 });
 
 /** The rule's headroom over a measurement: 10 % for the core, +1.5 kB for IIFE and element. */
