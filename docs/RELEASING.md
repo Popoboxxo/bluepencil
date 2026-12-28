@@ -51,7 +51,8 @@ The workflow then:
   release is published before the attestation, and an attestation failure is reported without costing
   the release;
 - and then dispatches the store leg: `chrome-webstore.yml` hands the release's own extension zip to the
-  Chrome Web Store as an upload, without publishing it (see [The Chrome Web Store](#the-chrome-web-store)). The dispatch is explicit
+  Chrome Web Store and sends one publish request, so the store receives every release (see
+  [The Chrome Web Store](#the-chrome-web-store)). The dispatch is explicit
   because a release published with `GITHUB_TOKEN` does not start workflow runs — the listener cannot
   hear it, which is how v0.4.0 shipped its extension nowhere.
 
@@ -205,7 +206,7 @@ have been confirmed on a real Chrome profile with the release build loaded unpac
 
 The release job dispatches `.github/workflows/chrome-webstore.yml` once the release is published, and
 that workflow hands `bluepencil-extension-<version>.zip` — the asset the release just published, not a
-second build — to the Chrome Web Store. The dispatch is deliberate rather than a `release: published`
+second build — to the Chrome Web Store and sends one publish request. The dispatch is deliberate rather than a `release: published`
 trigger: a release published with `GITHUB_TOKEN` does not start workflow runs at all, so that listener
 would never fire (measured on v0.4.0, whose extension reached no store). The release job therefore
 calls `gh workflow run chrome-webstore.yml` itself, which needs `actions: write` on its token — and a
@@ -235,11 +236,11 @@ It needs five repository secrets: `EXTENSION_ID`, `PUBLISHER_ID`, and the OAuth 
 | `upload` | `--zip <zip>` | stages the version; publishes nothing |
 | `publish` | `--zip <zip> --publish` | stages it, then one publish request |
 
-**RC-4 — a release uploads and never publishes.** The release job dispatches `action: upload`. The
-version is then submitted or published by hand in the dashboard, once the listing has been checked
-there. `action: publish` is reached only by a manual dispatch of `chrome-webstore.yml`. The maiden
-run of this path was upload-only as well. Like RC-1…RC-3, this point belongs to the protected `release`
-environment; a test pins the dispatched action, not the dashboard step.
+**RC-4 — a release publishes the extension.** The release job dispatches `action: publish`: the
+workflow uploads the release's zip and sends one publish request, so the Chrome Web Store receives
+every release without a manual dashboard step. The store still reviews the version before it goes
+live. `action: upload` remains available for a manual dispatch when a version should be staged only.
+A unit test pins the dispatched action, not the store's review.
 
 ## The 0.12.0 threat model at the release cut
 
@@ -263,10 +264,11 @@ spec §4.2 (properties) and §4.3 (residual risks).
    deliberate and warned. A broken `origin` contract would be data loss, so imports are copy-only with
    a visible regression instead of a silent migration.
 
-**Checklist status.** RC-1, RC-2, RC-3 and RC-4 are mandatory steps of the protected `release`
+**Checklist status.** RC-1, RC-2 and RC-3 are mandatory steps of the protected `release`
 environment and are **not confirmed by this document**; the approver confirms them on a real Chrome
 profile with the release build (the approval confirms, it does not prove). This cut records them as
-required, not as performed.
+required, not as performed. RC-4 is no longer a manual step: the release dispatch pins
+`action: publish` and a unit test guards it.
 
 ## Deliberately not automated
 

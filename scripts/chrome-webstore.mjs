@@ -100,7 +100,7 @@ function usage() {
     "       node scripts/chrome-webstore.mjs --check-credentials",
     "       node scripts/chrome-webstore.mjs --zip <extension.zip> --dry-run",
     "",
-    "  (no flag)            upload only — stages the version, publishes nothing (RC-4)",
+    "  (no flag)            upload only — stages the version, publishes nothing",
     "  --publish            upload, then one publish request (review + release)",
     "  --check-credentials  read the item status; touches nothing",
     "  --dry-run            print the plan, make no request",
@@ -440,7 +440,7 @@ export async function run({
 
   const plan = options.checkCredentials
     ? `check-credentials for item ${config.extensionId} (publisher ${config.publisherId}) — no write`
-    : `${options.publish ? "upload + publish" : "upload only (RC-4: no publish request)"} ${options.zip} ` +
+    : `${options.publish ? "upload + publish" : "upload only (no publish request)"} ${options.zip} ` +
       `(${zip.length} B) as item ${config.extensionId} (publisher ${config.publisherId})`;
   log(`chrome-webstore: ${plan}`);
 
@@ -469,7 +469,7 @@ export async function run({
     if (!options.publish) {
       log(
         "chrome-webstore: upload-only run — the version is staged, not published. " +
-          "Re-run with --publish once the dashboard release is approved (RC-4).",
+          "Re-run with --publish when the version should go to review.",
       );
       return EXIT.ok;
     }

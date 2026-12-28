@@ -1127,9 +1127,8 @@ tagged commit, builds the assets and publishes them — no manual upload steps.
 - **Publish, then attest:** the release is published with the changelog section as its body, then
   build provenance is attested; an attestation failure is reported without costing the release.
 - **Store leg:** the job dispatches `.github/workflows/chrome-webstore.yml`, which hands the
-  release's own extension zip to the Chrome Web Store as an upload only; publishing stays a manual
-  dashboard step (a release published with `GITHUB_TOKEN` does
-  not start workflow runs, so the dispatch is explicit).
+  release's own extension zip to the Chrome Web Store and sends one publish request (a release
+  published with `GITHUB_TOKEN` does not start workflow runs, so the dispatch is explicit).
 - **npm leg:** off until the repository variable `NPM_PUBLISH_ENABLED` is `true`; then a separate
   job publishes the digest-checked release tarball with trusted publishing
   ([docs/RELEASING.md](docs/RELEASING.md#the-npm-registry)).

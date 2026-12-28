@@ -83,13 +83,13 @@ describe("the workflows this repository actually ships", () => {
     expect(releaseJob).not.toMatch(/^\s*cache:/m);
   });
 
-  // RC-4: publishing is a human decision in the store dashboard.
-  it("the release job uploads to the Web Store and never publishes", () => {
+  // RC-4: a release publishes to the Web Store (upload + one publish request).
+  it("the release job publishes to the Web Store", () => {
     const release = readRepoFile(".github/workflows/release.yml");
     const dispatches = release.match(/gh workflow run chrome-webstore\.yml.*$/gm) ?? [];
     expect(dispatches).toHaveLength(1);
-    expect(dispatches[0]).toContain("-f action=upload");
-    expect(release).not.toContain("action=publish");
+    expect(dispatches[0]).toContain("-f action=publish");
+    expect(release).not.toContain("action=upload");
   });
 
   // AC-I06
