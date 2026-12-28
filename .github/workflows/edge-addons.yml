@@ -1,0 +1,176 @@
+# The Microsoft Edge Add-ons leg of a release (prepared).
+#
+# Mirror of chrome-webstore.yml. release.yml already published the verified extension zip as a
+# release asset; this workflow takes that same zip (digest + manifest version checked, no rebuild)
+# and hands it to the Edge Add-ons Publish API. It is safe to keep in the repo before the store item
+# or secrets exist: without secrets it fails fast with a clear configuration error; a manual Partner
+# Center upload remains the fallback documented in docs/RELEASING.md.
+#
+# Edge Publish API: https://learn.microsoft.com/microsoft-edge/extensions/update/api/using-addons-api
+#   POST  /v1/products/{productId}/submissions/draft/package          (upload, octet-stream)
+#   POST  /v1/products/{productId}/submissions                        (publish)
+#   GET   /v1/products/{productId}/submissions/operations/{operationId}(operation status)
+# Auth headers: Authorization: ApiKey <apiKey>   X-ClientID: <clientId>
+name: edge-addons
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag whose extension asset to hand to Edge (default: v<version in package.json>)"
+        required: false
+      action:
+        description: "check-credentials proves the secrets work; upload stages without publishing; publish uploads and publishes"
+        type: choice
+        options:
+          - check-credentials
+          - upload
+          - publish
+        default: check-credentials
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edge-addons
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: hand the release's extension to Edge Add-ons
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Resolve the release tag and the action
+        id: release
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-${EVENT_TAG:-}}"
+          if [ -z "${tag}" ]; then
+            tag="v$(node -p "require('./package.json').version")"
+          fi
+          version="${tag#v}"
+          case "${version}" in
+            *-*) echo "::error::${tag} is a prerelease — the public store only takes final versions"; exit 1 ;;
+          esac
+          action="${INPUT_ACTION:-publish}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "action=${action}" >> "$GITHUB_OUTPUT"
+          echo "${action}: ${tag} (extension ${version})"
+
+      - name: Download the extension the release published
+        if: ${{ steps.release.outputs.action != 'check-credentials' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p store-asset
+          gh release download "$TAG" --dir store-asset \
+            --pattern "bluepencil-extension-*.zip" --pattern "SHA256SUMS"
+          ls -la store-asset
+
+      - name: Check the asset before the store sees it
+        if: ${{ steps.release.outputs.action != 'check-credentials' }}
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd store-asset
+          grep "bluepencil-extension-" SHA256SUMS | sha256sum -c -
+          python3 - <<'PY'
+          import json, os, sys, zipfile
+          version = os.environ["VERSION"]
+          name = f"bluepencil-extension-{version}.zip"
+          want = version
+          with zipfile.ZipFile(name) as z:
+            names = z.namelist()
+            if "manifest.json" not in names:
+              sys.exit(f"{name}: manifest.json missing at zip root")
+            manifest = json.loads(z.read("manifest.json"))
+          got = manifest.get("version")
+          if got != want:
+            sys.exit(f"{name}: manifest version {got!r} != tag version {want!r}")
+          print(f"{name}: manifest version {got} matches the tag")
+          PY
+
+      - name: Check credentials (no upload, no publish)
+        if: ${{ steps.release.outputs.action == 'check-credentials' }}
+        env:
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for v in EDGE_PRODUCT_ID EDGE_CLIENT_ID EDGE_API_KEY; do [ -n "${!v:-}" ] || missing+=("$v"); done
+          if [ "${#missing[@]}" -gt 0 ]; then echo "::error::missing secret(s): ${missing[*]}"; exit 1; fi
+          code=$(curl -s -o /tmp/edge-status.json -w '%{http_code}' \
+            -H "Authorization: ApiKey ${EDGE_API_KEY}" -H "X-ClientID: ${EDGE_CLIENT_ID}" \
+            "https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}/submissions")
+          echo "Edge API status: ${code}"; cat /tmp/edge-status.json; echo
+          [ "$code" -ge 200 ] && [ "$code" -lt 300 ]
+
+      - name: Upload to Edge Add-ons (no publish)
+        if: ${{ steps.release.outputs.action == 'upload' }}
+        env:
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          for v in EDGE_PRODUCT_ID EDGE_CLIENT_ID EDGE_API_KEY; do [ -z "${!v:-}" ] && { echo "::error::missing secret $v"; exit 1; }; done
+          zip="store-asset/bluepencil-extension-${VERSION}.zip"
+          code=$(curl -s -D /tmp/edge-headers.txt -o /tmp/edge-body.txt -w '%{http_code}' -X POST \
+            -H "Authorization: ApiKey ${EDGE_API_KEY}" -H "X-ClientID: ${EDGE_CLIENT_ID}" \
+            -H "Content-Type: application/zip" --data-binary "@${zip}" \
+            "https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}/submissions/draft/package")
+          echo "upload HTTP ${code}"; cat /tmp/edge-body.txt; echo
+          [ "$code" -ge 200 ] && [ "$code" -lt 300 ]
+
+      - name: Upload and publish to Edge Add-ons
+        if: ${{ steps.release.outputs.action == 'publish' }}
+        env:
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          for v in EDGE_PRODUCT_ID EDGE_CLIENT_ID EDGE_API_KEY; do [ -z "${!v:-}" ] && { echo "::error::missing secret $v"; exit 1; }; done
+          zip="store-asset/bluepencil-extension-${VERSION}.zip"
+          code=$(curl -s -D /tmp/edge-headers.txt -o /tmp/edge-body.txt -w '%{http_code}' -X POST \
+            -H "Authorization: ApiKey ${EDGE_API_KEY}" -H "X-ClientID: ${EDGE_CLIENT_ID}" \
+            -H "Content-Type: application/zip" --data-binary "@${zip}" \
+            "https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}/submissions/draft/package")
+          echo "upload HTTP ${code}"; cat /tmp/edge-body.txt; echo
+          [ "$code" -ge 200 ] && [ "$code" -lt 300 ] || { echo "::error::upload failed"; exit 1; }
+          op=$(grep -i '^location:' /tmp/edge-headers.txt | tail -1 | tr -d '\r' | awk '{print $2}')
+          echo "operation: ${op:-<none>}"
+          if [ -n "${op:-}" ]; then
+            for i in $(seq 1 30); do
+              sleep 10
+              sc=$(curl -s -o /tmp/edge-op.json -w '%{http_code}' -H "Authorization: ApiKey ${EDGE_API_KEY}" -H "X-ClientID: ${EDGE_CLIENT_ID}" "${op}")
+              echo "poll ${i}: ${sc}"; cat /tmp/edge-op.json; echo
+              grep -q '"Succeeded"' /tmp/edge-op.json && break
+              grep -q '"Failed"' /tmp/edge-op.json && { echo "::error::Edge upload processing failed"; exit 1; }
+            done
+          fi
+          code=$(curl -s -o /tmp/edge-pub.json -w '%{http_code}' -X POST \
+            -H "Authorization: ApiKey ${EDGE_API_KEY}" -H "X-ClientID: ${EDGE_CLIENT_ID}" \
+            -H "Content-Type: application/json" -d '{"notes":"Automated release upload"}' \
+            "https://api.addons.microsoftedge.microsoft.com/v1/products/${EDGE_PRODUCT_ID}/submissions")
+          echo "publish HTTP ${code}"; cat /tmp/edge-pub.json; echo
+          [ "$code" -ge 200 ] && [ "$code" -lt 300 ]

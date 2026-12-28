@@ -42,6 +42,7 @@ describe("the workflows this repository actually ships", () => {
     expect(files).toEqual([
       "chrome-webstore.yml",
       "ci.yml",
+      "edge-addons.yml",
       "extension.yml",
       "pages.yml",
       "release.yml",
@@ -50,7 +51,7 @@ describe("the workflows this repository actually ships", () => {
   });
 
   it("names a version in every tag comment, so a hash stays readable", () => {
-    for (const file of ["ci.yml", "release.yml", "extension.yml", "pages.yml", "chrome-webstore.yml"]) {
+    for (const file of ["ci.yml", "release.yml", "extension.yml", "pages.yml", "chrome-webstore.yml", "edge-addons.yml"]) {
       const uses = readRepoFile(`.github/workflows/${file}`)
         .split("\n")
         .filter((line) => /^\s*-?\s*uses:/.test(line));
