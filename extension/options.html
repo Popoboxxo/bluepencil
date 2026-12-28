@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bluepencil — settings</title>
 <link rel="icon" type="image/png" href="icons/icon32.png">
 <style>
@@ -123,18 +124,35 @@
   .about dt { color: var(--bp-muted); }
   .about dd { margin: 0; overflow-wrap: anywhere; }
   .about code { font-size: .85em; overflow-wrap: anywhere; }
+  .section-nav { display:flex; flex-wrap:wrap; gap:.4rem; margin: 0 0 1.5rem; }
+  .section-nav a { font-size:.85rem; color: var(--bp-muted); border:1px solid var(--bp-border); border-radius:999px;
+                   padding:.2rem .65rem; text-decoration:none; }
+  .section-nav a:hover, .section-nav a:focus-visible { border-color:#2563eb; color:#2563eb; }
+  .disclosure details > summary { cursor:pointer; }
+  .disclosure details > summary h2 { display:inline; }
+  #token-toggle { margin-top:.35rem; font-size:.85rem; }
+  .routing-check { margin:.8rem 0 1.2rem; }
 </style>
 </head>
 <body>
   <header class="brand"><img src="icons/icon48.png" alt="" width="32" height="32"><h1>Bluepencil</h1></header>
   <p class="lede">Click the toolbar button on any page to annotate it.</p>
+  <nav class="section-nav" aria-label="Settings sections">
+    <a href="#general">General</a>
+    <a href="#connections">Connections</a>
+    <a href="#profiles">Profiles</a>
+    <a href="#sites">Sites</a>
+    <a href="#notes">Notes</a>
+    <a href="#about">About</a>
+  </nav>
 
   <!-- The disclosure the Chrome Web Store's User Data FAQ requires *in the product's own UI* — a store
        description does not satisfy it. It is the first thing on the page, before any field, and it
        names the categories that are actually stored rather than a generic sentence. `npm run
        smoke:webstore` fails if this block or the privacy link disappears. -->
   <section class="disclosure" aria-labelledby="disclosure-title">
-    <h2 id="disclosure-title">What Bluepencil stores</h2>
+    <details open>
+      <summary><h2 id="disclosure-title">What Bluepencil stores</h2></summary>
     <p>Everything stays in this browser profile unless you point Bluepencil at a hub URL of your own.</p>
     <ul>
       <li>The notes you create — the text you type, the element each note is anchored to, and the page
@@ -151,12 +169,13 @@
       you choose “ask me first” for its connection. Opening this page, clicking the toolbar button or
       pressing the shortcut asks your hubs for that list, without naming the page you are on. Without a
       connection nothing leaves your machine. <a href="https://popoboxxo.github.io/bluepencil/privacy/">Privacy policy</a></p>
+    </details>
   </section>
 
   <p class="warn" id="sites-notice" hidden><a href="#sites" id="sites-notice-link"></a></p>
 
   <form id="general-form">
-    <fieldset>
+    <fieldset id="general">
       <legend>General</legend>
 
       <label>
@@ -203,7 +222,7 @@
     </fieldset>
   </form>
 
-  <fieldset>
+  <fieldset id="connections">
     <legend>Connections</legend>
     <p class="hint">
       A connection is a hub and its credential. Several profiles can use the same one.
@@ -312,6 +331,7 @@
       <label>
         <span id="credential-label">Token</span>
         <input type="password" id="token" placeholder="(optional)">
+        <button type="button" class="quiet" id="token-toggle">Show</button>
         <span class="hint" id="credential-hint"></span>
       </label>
       <p class="warn" id="token-state" hidden></p>
@@ -344,12 +364,20 @@
     </form>
   </fieldset>
 
-  <fieldset>
+  <fieldset id="profiles">
     <legend>Profiles</legend>
     <p class="hint">
       A profile says which app a site belongs to and where its notes go. Bluepencil picks it by the
       address of the page, so several apps can be reviewed side by side.
     </p>
+    <div class="routing-check" id="profile-check">
+      <label for="profile-check-url"><span>Which profile would a page use?</span></label>
+      <div class="row">
+        <input type="text" id="profile-check-url" placeholder="https://app.example/settings">
+        <button type="button" class="quiet" id="profile-check-run">Check</button>
+      </div>
+      <span class="hint" id="profile-check-result" role="status" aria-live="polite"></span>
+    </div>
     <ul class="entries" id="profile-list"></ul>
     <p class="hint" id="profile-list-empty">No profile yet.</p>
 
@@ -461,7 +489,7 @@
     </form>
   </fieldset>
 
-  <fieldset class="card">
+  <fieldset class="card" id="notes">
     <legend>Notes</legend>
     <p class="hint">
       The layer follows the toolbar button. This page does not switch it on: mounting runs where the
@@ -479,7 +507,7 @@
   <!-- FR-4.9: the exact build this extension was assembled from. Filled by `showVersion()` from the
        build-time global written to build-info.js; the placeholder text is what a reader sees if that
        script cannot be loaded. -->
-  <section class="about" aria-labelledby="version-title">
+  <section class="about" id="about" aria-labelledby="version-title">
     <h2 id="version-title">Version</h2>
     <dl>
       <dt>bluepencil</dt>

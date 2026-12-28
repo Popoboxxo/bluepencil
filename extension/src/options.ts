@@ -1857,6 +1857,45 @@ async function showShortcut(): Promise<void> {
   byId("shortcut").textContent = describeShortcut(commands);
 }
 
+/**
+ * Explains which profile and hub a page address would use, from the stored config.
+ * Pure so the same sentence can be tested without a DOM.
+ */
+export function describePageRouting(config: ExtensionConfig, raw: string): string {
+  const value = raw.trim();
+  if (value === "") return "Enter a full page address first (scheme, host and port).";
+  let origin: string | null = null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("scheme");
+    origin = url.origin;
+  } catch {
+    origin = null;
+  }
+  if (origin === null) return "That is not a full page address: include scheme, host and port.";
+  const resolution = resolveOrigin(config, origin);
+  if (resolution.kind === "local") {
+    return resolution.reason === "disabled"
+        ? "Switched off for this site: its notes stay in this browser."
+        : resolution.reason === "conflict"
+          ? "Two profiles claim this site, so it stays local until you remove the conflict."
+          : "No profile covers this site; its notes stay in this browser.";
+  }
+  const where =
+    resolution.connection === null
+      ? "local notes (no hub)"
+      : `hub ${redactEndpoint(resolution.connection.endpoint)}`;
+  return (
+    `Profile "${profileLabel(resolution.profile)}" — ${where}` +
+    (resolution.via === "catch-all" ? " (catch-all)" : "")
+  );
+}
+
+/** Shows the routing answer for the address typed in the options page. */
+function checkProfileForUrl(): void {
+  byId("profile-check-result").textContent = describePageRouting(config, input("profile-check-url").value);
+}
+
 function onSubmit(id: string, run: () => void): void {
   byId(id).addEventListener("submit", (event) => {
     event.preventDefault();
@@ -1910,6 +1949,19 @@ function wirePage(): void {
   onClick("refresh-apps", () => void refreshOnRequest());
   onClick("session-label-today", () => {
     input("sessionLabel").value = todayLabel();
+  });
+  onClick("profile-check-run", checkProfileForUrl);
+  input("profile-check-url").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      checkProfileForUrl();
+    }
+  });
+  onClick("token-toggle", () => {
+    const field = input("token");
+    const show = field.type === "password";
+    field.type = show ? "text" : "password";
+    byId("token-toggle").textContent = show ? "Hide" : "Show";
   });
 
   input("endpoint").addEventListener("change", () => {

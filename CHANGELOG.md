@@ -1,3 +1,23 @@
+## [0.20.3] - 2026-12-28
+
+### Added
+
+- **Hub admin review UX:** a quick-start card; a visible admin-secret label with show/hide and a
+  Disconnect button; the note input is a textarea with text and status filters, created timestamps,
+  status badges and bulk done/reopen/delete actions; tokens can be revoked by a typed jti; copy
+  buttons refuse values that still contain a `<…>` placeholder.
+- **Extension settings:** section jump links; the storage disclosure is collapsible (open by default);
+  a show/hide toggle for the credential field; and a read-only routing preview that names the profile
+  and hub a page address would use.
+- **Extension review page:** a back-to-settings link and a store/note count in the local-stores
+  summary.
+- **Layer panel:** the export actions are disabled while the store has no notes.
+
+### Changed
+
+- The hub admin Connect help names the "Issued client credentials" tab instead of the old "Devices"
+  tab.
+
 ## [0.20.2] - 2026-12-27
 
 ### Fixed
