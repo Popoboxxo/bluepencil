@@ -113,8 +113,8 @@ describe("signed tokens — issuing", () => {
     expect(() => createTokenIssuer({ key: "" })).toThrow();
   });
 
-  it("uses a day as the default lifetime", () => {
-    expect(DEFAULT_TOKEN_TTL_SECONDS).toBe(24 * 60 * 60);
+  it("uses 30 days as the default lifetime", () => {
+    expect(DEFAULT_TOKEN_TTL_SECONDS).toBe(30 * 24 * 60 * 60);
   });
 });
 

@@ -713,12 +713,14 @@ const ADMIN_SCRIPT_PART_3 = `  }
         : (viewer.enabled === true ? T.launcherViewerPending : T.launcherViewerOff);
     }
     var accepted = credentialNames(status);
+    var ttlDays = Math.max(1, Math.round((typeof status.tokenTtlSeconds === 'number' && status.tokenTtlSeconds > 0 ? status.tokenTtlSeconds : 2592000) / 86400));
     var rows = [
       [T.overviewHub, status.name + ' (v' + status.version + ')'],
       [T.overviewEnvironment, status.environment],
       [T.overviewNotes, String(status.notes)],
       [T.overviewClientCredential, credentialLabel(status)],
       [T.overviewTokenIssuing, status.tokenIssuing ? T.issuingAvailable : T.issuingUnavailable],
+      [T.overviewTokenTtl, fmt(T.tokenTtlDays, { days: ttlDays })],
       [T.overviewRevocation, status.revocationDurable ? T.revocationDurable : T.revocationLive],
       [T.overviewIssuedCredentials, fmt(T.issuedCredentialsSummary, { issued: status.devices, revoked: status.revoked })],
       [T.overviewReadOnly, status.readOnly ? T.yes : T.no],

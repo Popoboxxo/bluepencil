@@ -228,7 +228,7 @@ BLUEPENCIL_AUTH_SECRET=… node dist/server.js --store notes.json --host 0.0.0.0
 (umask 077; echo "export BLUEPENCIL_TOKEN_KEY=$(openssl rand -hex 32)" > .env.hub)
 . ./.env.hub      # in the terminal of the hub
 node dist/server.js --store notes.json --host 0.0.0.0 \
-  --token-ttl 86400 --revoked-tokens revoked.json
+  --token-ttl 2592000 --revoked-tokens revoked.json
 . ./.env.hub      # in a second terminal
 node dist/cli.js token --device work-laptop --scope read write --ttl 43200
 ```

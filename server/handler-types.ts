@@ -255,6 +255,8 @@ export interface HandlerContext {
       ttlSeconds?: number;
     }): { token: string; claims: { jti: string; device: string; scope: readonly string[]; exp: string } };
   };
+  /** Default lifetime of newly issued tokens (`--token-ttl`), for the admin page's status. */
+  tokenTtlSeconds?: number;
   /** Where the device registry is kept (next to the store). */
   devicesPath?: string;
   /** Where the hub app list is kept (next to the store); set on the hub surface only. */

@@ -1810,3 +1810,29 @@ describe("options page — routing preview", () => {
     expect(describePageRouting(configOf(), "shop.test")).toContain("include scheme, host and port");
   });
 });
+
+describe("options page — setup checklist", () => {
+  it("lists a ready connection and profile after checking, and warns about missing pieces", async () => {
+    const state = withConfig({
+      connections: [connection("a", HUB_A)],
+      profiles: [profile("shop", [SHOP], { connectionId: "a" })],
+    });
+    state.granted = true;
+    await openPage();
+    el("setup-check-run").click();
+    await settle();
+    const checklist = text("setup-checklist");
+    expect(checklist).toContain("Connection https://hub-a.test/api: ready");
+    expect(checklist).toContain('Profile "shop (dev)" → https://hub-a.test/api: https://shop.test');
+    expect(checklist).toContain("stay local");
+  });
+
+  it("names a missing host permission", async () => {
+    const state = withConfig({ connections: [connection("a", HUB_A)], profiles: [] });
+    state.granted = false;
+    await openPage();
+    el("setup-check-run").click();
+    await settle();
+    expect(text("setup-checklist")).toContain("host permission not granted");
+  });
+});

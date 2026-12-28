@@ -77,6 +77,7 @@ const STATUS = {
   auth: "token",
   admin: true,
   tokenIssuing: true,
+  tokenTtlSeconds: 30 * 24 * 60 * 60,
   revocationDurable: true,
   devices: 1,
   revoked: 0,
@@ -274,6 +275,13 @@ describe("the admin page's credential readout (#112)", () => {
     expect(overview).toContain("shared secret");
     // "none" is the false claim the old ternary made for an unknown mode.
     expect(overview).not.toContain("none");
+  });
+
+  it("shows the hub's default token lifetime in the overview", async () => {
+    const h = mount({ status: STATUS });
+    await connect(h);
+
+    expect(node(h, "overview-card").textContent ?? "").toContain("30 day(s)");
   });
 
   it("renders 'none' only for a hub that accepts no client credential", async () => {
