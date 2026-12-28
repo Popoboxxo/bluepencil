@@ -25,15 +25,20 @@ is the only place a credential is entered and it was otherwise untested.
 
 Every push to `main` builds the packaged extension and attaches it as a workflow artefact
 (`.github/workflows/extension.yml`). A `v*` tag additionally creates a GitHub release with the zip
-attached, so a Chrome Web Store upload is a download of that artefact — no local build needed. The
+attached, so a store upload is a download of that artefact — no local build needed. The
 artefact is the content of `extension/dist` zipped, which is also what *Load unpacked* takes.
 
-That upload is automated. The release workflow dispatches `.github/workflows/chrome-webstore.yml`, which
-takes the release's own zip — nothing is rebuilt, so the bytes the store serves are the bytes
-`npm run smoke:ext` tested — and uploads it to the store. A release does not publish it: that stays a
-manual step in the developer dashboard. It needs the five store secrets, and it is the
-one step that requires the extension to exist in the store already: the API can publish new versions
-of an item, never create one.
+The same zip is used for both stores:
+
+- **Chrome Web Store (automated).** The release workflow dispatches
+  `.github/workflows/chrome-webstore.yml`, which takes the release's own zip — nothing is rebuilt, so
+  the bytes the store serves are the bytes `npm run smoke:ext` tested — and uploads it to the store.
+  A release does not publish it: that stays a manual step in the developer dashboard. It needs the
+  five store secrets, and it can only publish new versions of an item that already exists.
+- **Microsoft Edge Add-ons (prepared).** The same MV3 zip is compatible with Edge. The release asset
+  `bluepencil-extension-<version>.zip` can be uploaded in Partner Center, and
+  `.github/workflows/edge-addons.yml` is the prepared dispatch workflow for the Edge Publish API once
+  its secrets are configured (see [RELEASING.md](RELEASING.md#the-microsoft-edge-add-ons-store)).
 
 ## What it looks for on a page
 
@@ -429,6 +434,20 @@ The overlay does **not** survive a navigation in this release: a fresh document 
 `<bluepencil-notes>` until the user invokes the extension again. `file:///*` is deliberately **not**
 requested — it buys nothing a web user needs, and it is the permission a store reviewer objects to
 first. `<all_urls>` is not used.
+
+## Updating the extension (without deleting it)
+
+Removing and reinstalling the extension works, but it throws away the local state and is unnecessary.
+To update an existing install:
+
+| Install kind | Chrome | Edge |
+| --- | --- | --- |
+| **Store install** (automatic updates) | Open `chrome://extensions`, turn **Developer mode** on, click **Update**. Chrome immediately checks all installed extensions for new store versions (otherwise it checks in the background). | Open `edge://extensions`, turn **Developer mode** on, click **Update**. |
+| **Unpacked / sideloaded** (loaded from a folder) | Replace the files in the same folder with the new build (e.g. unpack `bluepencil-extension-<version>.zip` into it), then open `chrome://extensions` and click **Reload** (the round arrow) on the Bluepencil card. Do **not** remove the extension. | Same: replace the files in the folder, then open `edge://extensions` and click **Reload** on the Bluepencil card. |
+
+After the reload, confirm the version on the card / in *Details* (it should match the release, e.g.
+`0.20.2`). Your configured connections and profiles stay in place because the extension is updated in
+place, not removed.
 
 ## Release checklist RC-1…RC-3
 

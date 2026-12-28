@@ -121,6 +121,41 @@ To withdraw a bad version use `npm deprecate` and release a higher one; do not u
 A release created with `GITHUB_TOKEN` starts no other workflow, which is why the npm step is a job of
 this workflow and not a `release: published` listener.
 
+## The Microsoft Edge Add-ons store
+
+The extension is a standard MV3 package and works in Edge unchanged; the same
+`bluepencil-extension-<version>.zip` release asset is what Edge Add-ons accepts. The Chrome Web Store
+path is fully automated (`chrome-webstore.yml`); Edge is prepared the same way and can be run manually
+now and automated once the store credentials exist.
+
+**First submission (one-time, manual):** create the item in
+[Microsoft Partner Center](https://partner.microsoft.com/dashboard/microsoftedge/overview), upload
+`bluepencil-extension-<version>.zip` from the GitHub release, fill in listing/screenshots/privacy, and
+submit for review. As with Chrome, the API can publish new versions of an existing item but not create
+one.
+
+**Manual update of an existing Edge listing:**
+1. Download `bluepencil-extension-<version>.zip` (and verify it against `SHA256SUMS`) from the
+   matching GitHub release.
+2. Partner Center → your Bluepencil item → *Packages* → upload the new zip → *Publish*.
+3. The review/publish is done by Microsoft; the listing updates once it is approved.
+
+**Automation (prepared, not active until secrets are set):**
+`.github/workflows/edge-addons.yml` mirrors the Chrome workflow and takes the same release asset
+(digest-checked, manifest version checked). It uploads via the
+[Edge Add-ons Publish API](https://learn.microsoft.com/microsoft-edge/extensions/update/api/using-addons-api)
+and only publishes when dispatched with `action: publish`. Configure these repository secrets to
+enable it:
+
+| Secret | Value |
+| --- | --- |
+| `EDGE_PRODUCT_ID` | The product id of the Edge Add-ons item |
+| `EDGE_CLIENT_ID` | API client id |
+| `EDGE_API_KEY` | API key |
+
+Until the secrets are present, keep using the manual Partner Center upload; the Chrome flow is
+unaffected.
+
 ## 0.10.3 — MCP protocol-version negotiation
 
 A patch release: the MCP server answers a client's protocol-version proposal with the revision it
