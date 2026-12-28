@@ -640,6 +640,13 @@ export async function runReviewPage(
   if (status !== null) {
     status.textContent = reviewSummary(groups);
   }
+  const summary = doc.getElementById("stores-summary");
+  if (summary !== null) {
+    const notes = groups.reduce((total, group) => total + group.notes.length, 0);
+    summary.textContent =
+      `Note stores in this browser (${groups.length} store${groups.length === 1 ? "" : "s"}, ` +
+      `${notes} note${notes === 1 ? "" : "s"})`;
+  }
 
   if (area.set === undefined) {
     // Read-only area: the groups are still shown, but no write action is offered.

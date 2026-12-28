@@ -82,6 +82,7 @@ ${BRAND_FAVICON}
                           background: var(--bp-card); color: var(--bp-fg); }
   input:focus-visible, select:focus-visible { outline: 2px solid var(--bp-accent); outline-offset: 1px; }
   button:focus-visible { outline: 2px solid var(--bp-accent); outline-offset: 2px; }
+  a:focus-visible { outline: 2px solid var(--bp-accent); outline-offset: 2px; }
   button { cursor: pointer; }
   button.bp-primary { background: var(--bp-accent); border-color: var(--bp-accent); color: #fff; }
   @media (prefers-color-scheme: dark) { button.bp-primary { color: #10101a; } }
@@ -89,6 +90,7 @@ ${BRAND_FAVICON}
                  background:var(--bp-accent); border:1px solid var(--bp-accent); color:#fff; font-weight:600; }
   @media (prefers-color-scheme: dark) { a.bp-primary { color:#10101a; } }
   button.bp-danger { color: var(--bp-danger); border-color: var(--bp-danger); background: transparent; }
+  button[disabled] { opacity: .55; cursor: not-allowed; }
   .bp-tabs { display:flex; gap:.5rem; flex-wrap:wrap; margin:1rem 0; }
   .bp-tabs button[aria-selected="true"] { border-color: var(--bp-accent); color: var(--bp-accent); font-weight:600; }
   table { width:100%; border-collapse: collapse; font-size: .92rem; }
@@ -99,11 +101,18 @@ ${BRAND_FAVICON}
   .bp-status[data-kind="ok"] { color: var(--bp-ok); }
   .bp-status[data-kind="error"] { color: var(--bp-danger); }
   .bp-status[data-kind="busy"] { color: var(--bp-muted); }
+  .bp-status[data-kind="warn"] { color: var(--bp-warn); }
   .bp-row { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin:.5rem 0; }
+  .bp-between { justify-content: space-between; }
+  .bp-note-actions { display:flex; gap:.35rem; flex-wrap:wrap; }
+  .bp-note-actions button { padding:.25rem .5rem; font-size:.85rem; }
   .bp-pill { display:inline-block; padding:.05rem .5rem; border:1px solid var(--bp-line); border-radius:999px;
              font-size:.8rem; color:var(--bp-muted); }
   .bp-pill.bp-revoked { color: var(--bp-danger); border-color: var(--bp-danger); }
   .bp-pill.bp-live { color: var(--bp-ok); border-color: var(--bp-ok); }
+  .bp-pill.bp-decision { color: var(--bp-warn); border-color: var(--bp-warn); }
+  .bp-pill.bp-done { color: var(--bp-muted); }
+  .bp-pill.bp-open { color: var(--bp-accent); border-color: var(--bp-accent); }
   .bp-banner { border:1px solid var(--bp-warn); color:var(--bp-warn); border-radius:8px; padding:.5rem .75rem; margin:.75rem 0; }
   .bp-secret-wrap { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
   .bp-kv { display:grid; grid-template-columns: max-content 1fr; gap:.35rem .75rem; margin:0; }
@@ -115,6 +124,7 @@ ${BRAND_FAVICON}
   #token-value { flex: 1 1 22rem; min-width: 12rem; }
   textarea { font: inherit; padding:.45rem .6rem; border-radius:8px; border:1px solid var(--bp-line);
              background: var(--bp-card); color: var(--bp-fg); resize: vertical; }
+  .bp-note-body { flex: 1 1 22rem; min-width: 14rem; min-height: 3.2rem; }
   .bp-field { margin:.6rem 0; }
   .bp-field label { display:block; font-weight:600; font-size:.9rem; }
   .bp-field input, .bp-field textarea { flex: 1 1 20rem; min-width: 12rem; }
@@ -132,7 +142,10 @@ function adminLoginCard(s: AdminStrings, options: AdminPageOptions): string {
   return `<body>
 <main>
   <h1>${BRAND_MARK}Bluepencil <span class="bp-muted">${escapeHtml(s.brandAdmin)}</span></h1>
-  <p class="bp-muted" id="conn-line">${escapeHtml(s.notConnected)}</p>
+  <p class="bp-row">
+    <span class="bp-muted" id="conn-line">${escapeHtml(s.notConnected)}</span>
+    <button type="button" id="disconnect" hidden>${escapeHtml(s.disconnectButton)}</button>
+  </p>
 
   <section id="login" class="bp-card">
     <h2>${escapeHtml(s.connectHeading)}</h2>
@@ -143,9 +156,13 @@ function adminLoginCard(s: AdminStrings, options: AdminPageOptions): string {
         : `<div class="bp-row"><a class="bp-primary" id="oidc-login" href="${escapeHtml(options.oidcLoginHref)}">${escapeHtml(s.oidcLogin)}</a></div>
     <p class="bp-muted">${escapeHtml(s.oidcLoginHelp)}</p>`
     }
-    <div class="bp-secret-wrap">
-      <input type="password" id="secret" placeholder="${escapeHtml(s.secretPlaceholder)}" aria-label="${escapeHtml(s.secretLabel)}" autocomplete="off" size="28">
-      <button type="button" class="bp-primary" id="connect">${escapeHtml(s.connectButton)}</button>
+    <div class="bp-field">
+      <label for="secret">${escapeHtml(s.secretLabel)}</label>
+      <div class="bp-secret-wrap">
+        <input type="password" id="secret" placeholder="${escapeHtml(s.secretPlaceholder)}" aria-label="${escapeHtml(s.secretLabel)}" autocomplete="off" size="28">
+        <button type="button" class="quiet" id="toggle-secret">${escapeHtml(s.secretShowLabel)}</button>
+        <button type="button" class="bp-primary" id="connect">${escapeHtml(s.connectButton)}</button>
+      </div>
     </div>
     <div class="bp-row">
       <label class="bp-muted"><input type="checkbox" id="remember"> ${escapeHtml(s.rememberLabel)}</label>
@@ -178,6 +195,14 @@ function adminOverviewPanel(s: AdminStrings): string {
         <span class="bp-status" id="viewer-status" role="status" aria-live="polite"></span>
       </div>
       <p class="bp-muted" id="viewer-note"></p>
+      <div class="bp-card" id="quickstart-card">
+        <h2>${escapeHtml(s.quickstartHeading)}</h2>
+        <ol class="bp-muted">
+          <li>${escapeHtml(s.quickstartStep1)}</li>
+          <li>${escapeHtml(s.quickstartStep2)}</li>
+          <li>${escapeHtml(s.quickstartStep3)}</li>
+        </ol>
+      </div>
       <div class="bp-card" id="overview-card"></div>
     </section>
 `;
@@ -187,20 +212,39 @@ function adminNotesPanel(s: AdminStrings): string {
   return `    <section role="tabpanel" id="panel-notes" aria-labelledby="tab-notes" tabindex="0" data-view="notes" hidden>
       <h2>${escapeHtml(s.notesHeading)}</h2>
       <div class="bp-row">
-        <input id="note-body" placeholder="${escapeHtml(s.notePlaceholder)}" aria-label="${escapeHtml(s.noteLabel)}" size="38">
+        <textarea id="note-body" class="bp-note-body" rows="2" placeholder="${escapeHtml(s.notePlaceholder)}" aria-label="${escapeHtml(s.noteLabel)}" spellcheck="true"></textarea>
         <input id="note-route" placeholder="${escapeHtml(s.routePlaceholder)}" aria-label="${escapeHtml(s.routeLabel)}" size="16">
         <input id="note-origin" placeholder="${escapeHtml(s.originPlaceholder)}" aria-label="${escapeHtml(s.originLabel)}" size="22">
         <button type="button" class="bp-primary" id="note-create">${escapeHtml(s.addButton)}</button>
+      </div>
+      <div class="bp-row bp-between">
+        <div>
+          <input id="notes-filter" placeholder="${escapeHtml(s.notesFilterLabel)}" aria-label="${escapeHtml(s.notesFilterLabel)}" size="24">
+          <select id="notes-status-filter" aria-label="${escapeHtml(s.notesStatusFilterLabel)}">
+            <option value="">${escapeHtml(s.statusAll)}</option>
+            <option value="open">${escapeHtml(s.statusOpen)}</option>
+            <option value="needs_decision">${escapeHtml(s.statusDecision)}</option>
+            <option value="done">${escapeHtml(s.statusDone)}</option>
+          </select>
+        </div>
         <button type="button" id="notes-reload">${escapeHtml(s.reloadButton)}</button>
+      </div>
+      <div class="bp-row">
+        <label class="bp-muted"><input type="checkbox" id="notes-select-all"> ${escapeHtml(s.selectAllLabel)}</label>
+        <button type="button" id="notes-bulk-done">${escapeHtml(s.bulkDone)}</button>
+        <button type="button" id="notes-bulk-reopen">${escapeHtml(s.bulkReopen)}</button>
+        <button type="button" class="bp-danger" id="notes-bulk-delete">${escapeHtml(s.bulkDelete)}</button>
       </div>
       <span class="bp-status" id="notes-status" role="status" aria-live="polite"></span>
       <table>
         <thead><tr>
+          <th scope="col"><span class="bp-sr-only">${escapeHtml(s.selectAllLabel)}</span></th>
           <th scope="col">${escapeHtml(s.colBody)}</th>
           <th scope="col">${escapeHtml(s.colRoute)}</th>
           <th scope="col">${escapeHtml(s.colOrigin)}</th>
           <th scope="col">${escapeHtml(s.colStatus)}</th>
           <th scope="col">${escapeHtml(s.colAuthor)}</th>
+          <th scope="col">${escapeHtml(s.colCreated)}</th>
           <th scope="col"><span class="bp-sr-only">${escapeHtml(s.colActions)}</span></th>
         </tr></thead>
         <tbody id="notes-body-rows"></tbody>
@@ -248,6 +292,10 @@ function adminDevicesPanel(s: AdminStrings): string {
         <button type="button" id="devices-reload">${escapeHtml(s.reloadButton)}</button>
       </div>
       <span class="bp-status" id="devices-status" role="status" aria-live="polite"></span>
+      <div class="bp-row">
+        <input id="device-jti" placeholder="${escapeHtml(s.revokeJtiLabel)}" aria-label="${escapeHtml(s.revokeJtiLabel)}" size="30">
+        <button type="button" class="bp-danger" id="device-revoke-jti">${escapeHtml(s.revokeJtiButton)}</button>
+      </div>
       <div class="bp-card" id="presence-card" aria-labelledby="presence-heading">
         <h2 id="presence-heading">${escapeHtml(s.presenceHeading)}</h2>
         <p class="bp-muted">${escapeHtml(s.presenceHelp)}</p>
@@ -558,6 +606,7 @@ const ADMIN_SCRIPT_PART_2 = `      gone.status = 401;
     el('secret').value = '';
     el('login').hidden = true;
     el('app').hidden = false;
+    el('disconnect').hidden = false;
     var warning = el('app-warning');
     if (status.devicesError) {
       warning.textContent = fmt(T.devicesErrorBanner, { message: String(status.devicesError) });
@@ -779,50 +828,90 @@ const ADMIN_SCRIPT_PART_4 = `        throw new TypeError('');
     return td;
   }
 
+  var noteList = [];
+  var selectedNotes = {};
+
+  function noteStatusText(status) {
+    if (status === 'done') return T.statusDone;
+    if (status === 'needs_decision') return T.statusDecision;
+    return T.statusOpen;
+  }
+
+  function selectedNoteIds() {
+    return noteList.filter(function (note) { return selectedNotes[note.id] === true; })
+      .map(function (note) { return String(note.id); });
+  }
+
+  function renderNotes() {
+    var query = el('notes-filter').value.trim().toLowerCase();
+    var status = el('notes-status-filter').value;
+    var shown = noteList.filter(function (note) {
+      if (status !== '' && note.status !== status) return false;
+      if (query !== '') {
+        var hay = [note.body, note.anchor && note.anchor.route, note.origin, note.author]
+          .filter(function (value) { return value !== undefined && value !== null; }).join(' ').toLowerCase();
+        if (hay.indexOf(query) === -1) return false;
+      }
+      return true;
+    });
+    var tbody = el('notes-body-rows');
+    tbody.textContent = '';
+    if (shown.length === 0) {
+      tbody.appendChild(emptyRow(8, T.notesEmpty));
+    } else {
+      shown.forEach(function (note) {
+        var tr = document.createElement('tr');
+        var selectTd = document.createElement('td');
+        var box = document.createElement('input');
+        box.type = 'checkbox';
+        box.setAttribute('aria-label', T.selectAllLabel);
+        box.dataset.selectNote = String(note.id);
+        box.checked = selectedNotes[note.id] === true;
+        selectTd.appendChild(box);
+        tr.appendChild(selectTd);
+        cell(tr, note.body);
+        cell(tr, note.anchor && note.anchor.route ? note.anchor.route : '—', 'bp-mono');
+        var origin = note.origin === undefined || note.origin === null
+          ? (note.anchor && note.anchor.origin ? note.anchor.origin : null)
+          : note.origin;
+        cell(tr, origin === null ? 'unknown' : String(origin), 'bp-mono');
+        pill(tr, noteStatusText(note.status), note.status === 'done' ? 'bp-done' : (note.status === 'needs_decision' ? 'bp-decision' : 'bp-open'));
+        var authorTd = document.createElement('td');
+        authorTd.textContent = note.author === undefined || note.author === null ? '—' : String(note.author);
+        var authorPill = document.createElement('span');
+        authorPill.className = 'bp-pill';
+        authorPill.textContent = note.authorType === undefined || note.authorType === null ? '' : String(note.authorType);
+        authorTd.appendChild(document.createTextNode(' '));
+        authorTd.appendChild(authorPill);
+        tr.appendChild(authorTd);
+        cell(tr, fmtDate(note.createdAt), 'bp-mono');
+        var actionTd = actionButton(tr);
+        var button = document.createElement('button');
+        button.type = 'button';
+        if (note.status === 'done') {
+          button.dataset.reopen = String(note.id);
+          button.textContent = T.reopenButton;
+        } else {
+          button.dataset.done = String(note.id);
+          button.textContent = T.doneButton;
+        }
+        actionTd.appendChild(button);
+        tbody.appendChild(tr);
+      });
+    }
+    say('notes-status', fmt(T.notesCount, { count: shown.length }) + (sessionFilter ? ' · ' + sessionFilter : ''), 'ok');
+  }
+
   async function loadNotes() {
     say('notes-status', T.loading, 'busy');
     try {
       var query = '/notes?includeDone=true' + (sessionFilter ? '&sessionRef=' + encodeURIComponent(sessionFilter) : '');
       var data = await call(query);
-      var notes = data.notes || [];
-      var tbody = el('notes-body-rows');
-      tbody.textContent = '';
-      if (notes.length === 0) {
-        tbody.appendChild(emptyRow(6, T.notesEmpty));
-      } else {
-        notes.forEach(function (note) {
-          var tr = document.createElement('tr');
-          cell(tr, note.body);
-          cell(tr, note.anchor && note.anchor.route ? note.anchor.route : '—', 'bp-mono');
-          var origin = note.origin === undefined || note.origin === null
-            ? (note.anchor && note.anchor.origin ? note.anchor.origin : null)
-            : note.origin;
-          cell(tr, origin === null ? 'unknown' : String(origin), 'bp-mono');
-          var statusText = note.status === 'done' ? T.statusDone : note.status === 'open' ? T.statusOpen : note.status;
-          cell(tr, statusText);
-          var authorTd = document.createElement('td');
-          authorTd.textContent = note.author === undefined || note.author === null ? '—' : String(note.author);
-          var authorPill = document.createElement('span');
-          authorPill.className = 'bp-pill';
-          authorPill.textContent = note.authorType === undefined || note.authorType === null ? '' : String(note.authorType);
-          authorTd.appendChild(document.createTextNode(' '));
-          authorTd.appendChild(authorPill);
-          tr.appendChild(authorTd);
-          var actionTd = actionButton(tr);
-          var button = document.createElement('button');
-          button.type = 'button';
-          if (note.status === 'done') {
-            button.dataset.reopen = String(note.id);
-            button.textContent = T.reopenButton;
-          } else {
-            button.dataset.done = String(note.id);
-            button.textContent = T.doneButton;
-          }
-          actionTd.appendChild(button);
-          tbody.appendChild(tr);
-        });
-      }
-      say('notes-status', fmt(T.notesCount, { count: notes.length }) + (sessionFilter ? ' · ' + sessionFilter : ''), 'ok');
+      noteList = data.notes || [];
+      var present = {};
+      noteList.forEach(function (note) { present[note.id] = true; });
+      Object.keys(selectedNotes).forEach(function (id) { if (!present[id]) delete selectedNotes[id]; });
+      renderNotes();
     } catch (error) {
       say('notes-status', error.message, 'error');
     }
@@ -1222,6 +1311,10 @@ const ADMIN_SCRIPT_PART_6 = `          }
 
   async function copyFrom(fieldId, statusId) {
     var input = el(fieldId);
+    if (input.value.indexOf('<') !== -1) {
+      say(statusId, T.copyUnresolved, 'warn');
+      return;
+    }
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(input.value);
@@ -1265,8 +1358,65 @@ const ADMIN_SCRIPT_PART_6 = `          }
       if (target.id === 'connect') { await connect(el('secret').value); return; }`;
 
 /** Static section 7 of the inline admin script. */
-const ADMIN_SCRIPT_PART_7 = `      if (target.id === 'open-viewer') { await openViewer(); return; }
+const ADMIN_SCRIPT_PART_7 = `      if (target.id === 'toggle-secret') {
+        var secretInput = el('secret');
+        var show = secretInput.type === 'password';
+        secretInput.type = show ? 'text' : 'password';
+        target.textContent = show ? T.secretHideLabel : T.secretShowLabel;
+        return;
+      }
+      if (target.id === 'disconnect') {
+        memorySecret = '';
+        clearStored();
+        clearOidc();
+        el('remember').checked = false;
+        el('app').hidden = true;
+        el('disconnect').hidden = true;
+        el('login').hidden = false;
+        el('conn-line').textContent = T.notConnected;
+        say('login-status', '', '');
+        return;
+      }
+      if (target.id === 'open-viewer') { await openViewer(); return; }
       if (target.id === 'notes-reload') { await loadNotes(); return; }
+      if (target.id === 'notes-bulk-done' || target.id === 'notes-bulk-reopen') {
+        var doneIds = selectedNoteIds();
+        if (doneIds.length === 0) { say('notes-status', T.bulkNoSelection, 'error'); return; }
+        var nextStatus = target.id === 'notes-bulk-done' ? 'done' : 'open';
+        for (var i = 0; i < doneIds.length; i += 1) {
+          await call('/notes/' + encodeURIComponent(doneIds[i]), { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) });
+        }
+        selectedNotes = {};
+        el('notes-select-all').checked = false;
+        await loadNotes();
+        return;
+      }
+      if (target.id === 'notes-bulk-delete') {
+        var deleteIds = selectedNoteIds();
+        if (deleteIds.length === 0) { say('notes-status', T.bulkNoSelection, 'error'); return; }
+        if (!window.confirm(fmt(T.bulkDeleteConfirm, { count: deleteIds.length }))) return;
+        await call('/notes/bulk-delete', { method: 'POST', body: JSON.stringify({ ids: deleteIds, confirm: true }) });
+        selectedNotes = {};
+        el('notes-select-all').checked = false;
+        await loadNotes();
+        return;
+      }
+      if (target.id === 'device-revoke-jti') {
+        var jti = el('device-jti').value.trim();
+        if (!jti) { say('devices-status', T.jtiRequired, 'error'); return; }
+        if (!window.confirm(T.revokeJtiConfirm)) return;
+        say('devices-status', T.revoking, 'busy');
+        var revokeResult = await call('/admin/devices/revoke', { method: 'POST', body: JSON.stringify({ jti: jti }) });
+        el('device-jti').value = '';
+        await loadDevices({ keepMint: true });
+        var revokeTrouble = revokeResult && (revokeResult.revocationError || revokeResult.registryError);
+        if (revokeTrouble) {
+          say('devices-status', String(revokeTrouble), 'error');
+        } else if (revokeResult && revokeResult.note) {
+          say('devices-status', String(revokeResult.note), 'ok');
+        }
+        return;
+      }
       if (target.id === 'sessions-reload') { await loadSessions(); return; }
       if (target.id === 'devices-reload') {
         var fresh = await call('/admin/status');
@@ -1418,6 +1568,25 @@ const ADMIN_SCRIPT_PART_8 = `        // revocation note, or a registry/revocatio
   }
   el('note-body').addEventListener('input', persistDraft);
   el('note-route').addEventListener('input', persistDraft);
+  el('notes-filter').addEventListener('input', renderNotes);
+  el('notes-status-filter').addEventListener('change', renderNotes);
+  document.addEventListener('change', function (event) {
+    var target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    if (target instanceof HTMLInputElement && target.dataset.selectNote) {
+      if (target.checked) selectedNotes[target.dataset.selectNote] = true;
+      else delete selectedNotes[target.dataset.selectNote];
+      return;
+    }
+    if (target.id === 'notes-select-all' && target instanceof HTMLInputElement) {
+      var boxes = el('notes-body-rows').querySelectorAll('input[data-select-note]');
+      Array.prototype.forEach.call(boxes, function (box) {
+        box.checked = target.checked;
+        if (box.checked) selectedNotes[box.dataset.selectNote] = true;
+        else delete selectedNotes[box.dataset.selectNote];
+      });
+    }
+  });
   el('session-filter').addEventListener('input', function () { void loadSessions(); });
 
   // Auto-connect: a token from the OIDC login page wins; otherwise only a secret explicitly

@@ -1050,3 +1050,75 @@ describe("the admin page's Apps tab (FR-6.40)", () => {
     }
   });
 });
+
+describe("the admin page's review-UX additions", () => {
+  it("offers a disconnect that returns to the login box and clears the connection line", async () => {
+    const h = mount();
+    await connect(h);
+    expect(node(h, "disconnect").hidden).toBe(false);
+    click(h, "disconnect");
+    expect(node(h, "app").hidden).toBe(true);
+    expect(node(h, "login").hidden).toBe(false);
+    expect(node(h, "disconnect").hidden).toBe(true);
+    expect(node(h, "conn-line").textContent).toContain(ADMIN_STRINGS.en.notConnected);
+  });
+
+  it("toggles the admin secret field between password and text", async () => {
+    const h = mount();
+    const secret = input(h, "secret");
+    expect(secret.type).toBe("password");
+    click(h, "toggle-secret");
+    expect(secret.type).toBe("text");
+    expect(node(h, "toggle-secret").textContent).toBe(ADMIN_STRINGS.en.secretHideLabel);
+    click(h, "toggle-secret");
+    expect(secret.type).toBe("password");
+  });
+
+  it("uses a textarea for note bodies and filters the table by text and status", async () => {
+    const h = mount();
+    await connect(h);
+    expect(node(h, "note-body").tagName).toBe("TEXTAREA");
+    await vi.waitFor(() => {
+      expect(node(h, "notes-body-rows").textContent).toContain(XSS_BODY);
+    });
+    h.dom.window.eval(
+      "document.getElementById('notes-filter').value='no-such-text'; " +
+        "document.getElementById('notes-filter').dispatchEvent(new Event('input', { bubbles: true }))",
+    );
+    expect(node(h, "notes-body-rows").textContent).toContain(ADMIN_STRINGS.en.notesEmpty);
+    h.dom.window.eval(
+      "document.getElementById('notes-filter').value=''; " +
+        "document.getElementById('notes-status-filter').value='done'; " +
+        "document.getElementById('notes-status-filter').dispatchEvent(new Event('change', { bubbles: true }))",
+    );
+    expect(node(h, "notes-body-rows").textContent).toContain(ADMIN_STRINGS.en.notesEmpty);
+  });
+
+  it("marks selected notes done through the existing PATCH route", async () => {
+    const h = mount();
+    await connect(h);
+    await vi.waitFor(() => {
+      expect(node(h, "notes-body-rows").textContent).toContain(XSS_BODY);
+    });
+    const box = node(h, "notes-body-rows").querySelector("input[data-select-note]") as HTMLInputElement;
+    expect(box).not.toBeNull();
+    box.checked = true;
+    h.dom.window.eval(
+      "document.querySelector('#notes-body-rows input[data-select-note]').dispatchEvent(new Event('change', { bubbles: true }))",
+    );
+    click(h, "notes-bulk-done");
+    await vi.waitFor(() => {
+      expect(h.requests.some((r) => r.method === "PATCH" && r.url.includes("/notes/note-1"))).toBe(true);
+    });
+  });
+
+  it("revokes a token by a typed jti", async () => {
+    const h = mount();
+    await connect(h);
+    input(h, "device-jti").value = "jti-from-cli";
+    click(h, "device-revoke-jti");
+    await vi.waitFor(() => {
+      expect(h.requests.some((r) => r.method === "POST" && r.url.includes("/admin/devices/revoke"))).toBe(true);
+    });
+  });
+});

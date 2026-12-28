@@ -23,12 +23,19 @@ export interface AdminStrings {
   title: string;
   brandAdmin: string;
   notConnected: string;
+  disconnectButton: string;
+  quickstartHeading: string;
+  quickstartStep1: string;
+  quickstartStep2: string;
+  quickstartStep3: string;
 
   /* -- connect ------------------------------------------------------------ */
   connectHeading: string;
   connectHelp: string;
   secretPlaceholder: string;
   secretLabel: string;
+  secretShowLabel: string;
+  secretHideLabel: string;
   connectButton: string;
   /** The browser login button on the admin page and the heading of the login page. */
   oidcLogin: string;
@@ -104,6 +111,17 @@ export interface AdminStrings {
   /** Shown when a request comes back 401 because the in-memory admin secret is gone after a reload. */
   sessionExpired: string;
   notesCount: string;
+  notesFilterLabel: string;
+  notesStatusFilterLabel: string;
+  colCreated: string;
+  selectAllLabel: string;
+  bulkDone: string;
+  bulkReopen: string;
+  bulkDelete: string;
+  bulkDeleteConfirm: string;
+  bulkNoSelection: string;
+  statusDecision: string;
+  statusAll: string;
   colBody: string;
   colRoute: string;
   colOrigin: string;
@@ -160,6 +178,10 @@ export interface AdminStrings {
   revokeButton: string;
   revokeConfirm: string;
   deviceNotesButton: string;
+  revokeJtiLabel: string;
+  revokeJtiButton: string;
+  revokeJtiConfirm: string;
+  jtiRequired: string;
   revoking: string;
   devicesErrorBanner: string;
 
@@ -171,6 +193,7 @@ export interface AdminStrings {
   dismissButton: string;
   copied: string;
   copyFailed: string;
+  copyUnresolved: string;
 
   /* -- activity ----------------------------------------------------------- */
   activityHeading: string;
@@ -267,12 +290,19 @@ const en: AdminStrings = {
   title: "Bluepencil — admin",
   brandAdmin: "admin",
   notConnected: "not connected",
+  disconnectButton: "Disconnect",
+  quickstartHeading: "Quick start",
+  quickstartStep1: "1. Add an app and its page addresses on the Apps tab.",
+  quickstartStep2: "2. Open Connect and copy the connection block (or the fields for your client).",
+  quickstartStep3: "3. Paste it into the extension settings, or use the MCP/script blocks as documented.",
 
   connectHeading: "Connect",
   connectHelp:
     "The hub's admin secret (--admin-secret). Kept in memory while this page is open, sent as x-bluepencil-admin.",
   secretPlaceholder: "admin secret",
   secretLabel: "Admin secret",
+  secretShowLabel: "Show",
+  secretHideLabel: "Hide",
   connectButton: "Connect",
   oidcLogin: "Sign in with Zitadel",
   oidcLoginHelp:
@@ -346,6 +376,17 @@ const en: AdminStrings = {
   adding: "adding…",
   sessionExpired: "Session expired — enter the admin secret again. Your note text was kept.",
   notesCount: "{count} note(s)",
+  notesFilterLabel: "Filter notes",
+  notesStatusFilterLabel: "Filter by status",
+  colCreated: "Created",
+  selectAllLabel: "Select all visible notes",
+  bulkDone: "Mark selected done",
+  bulkReopen: "Reopen selected",
+  bulkDelete: "Delete selected",
+  bulkDeleteConfirm: "Delete {count} selected note(s)? This cannot be undone.",
+  bulkNoSelection: "Select at least one note first.",
+  statusDecision: "needs decision",
+  statusAll: "All statuses",
   colBody: "Body",
   colRoute: "Route",
   colOrigin: "Origin",
@@ -402,6 +443,10 @@ const en: AdminStrings = {
   revokeButton: "revoke",
   revokeConfirm: "Revoke this token? The device loses access at once.",
   deviceNotesButton: "notes",
+  revokeJtiLabel: "Token jti",
+  revokeJtiButton: "Revoke jti",
+  revokeJtiConfirm: "Revoke the token with this jti? The device loses access at once.",
+  jtiRequired: "Enter the token's jti first.",
   revoking: "revoking…",
   devicesErrorBanner: "The device registry could not be read: {message}",
 
@@ -412,6 +457,8 @@ const en: AdminStrings = {
   dismissButton: "Dismiss",
   copied: "Copied",
   copyFailed: "Could not copy — select the text and copy it yourself.",
+  copyUnresolved:
+    "The value still contains a placeholder like <…>. Fill it in before copying.",
 
   activityHeading: "Activity",
   activityHelp: "Every recorded change, newest first — who did what, and when.",
@@ -441,7 +488,7 @@ const en: AdminStrings = {
     "The connection block is larger than 64 KiB, so the extension refuses it. Shorten the app list or enter the values field by field.",
   connectTabHeading: "Connect clients",
   connectTabHelp:
-    "Copy each value into the client. Replace anything written as <…>. A token appears here only while its panel in the Devices tab is open.",
+    "Copy each value into the client. Replace anything written as <…>. A token appears here only while its panel in the Issued client credentials tab is open.",
   connectAddressLabel: "Hub address as your clients reach it",
   connectAppLabel: "App name",
   connectScriptSrcLabel: "Source of attach.js (this hub does not serve it)",
@@ -514,12 +561,19 @@ const de: AdminStrings = {
   title: "Bluepencil — Admin",
   brandAdmin: "Admin",
   notConnected: "nicht verbunden",
+  disconnectButton: "Abmelden",
+  quickstartHeading: "Schnellstart",
+  quickstartStep1: "1. Lege unter Apps eine App und ihre Seitenadressen an.",
+  quickstartStep2: "2. Öffne Anbinden und kopiere den Verbindungsblock (oder die Felder für deinen Client).",
+  quickstartStep3: "3. Füge ihn in die Extension-Einstellungen ein oder nutze die MCP-/Script-Blöcke wie dokumentiert.",
 
   connectHeading: "Verbinden",
   connectHelp:
     "Das Admin-Secret des Hubs (--admin-secret). Es bleibt im Speicher, solange diese Seite offen ist, und wird als x-bluepencil-admin gesendet.",
   secretPlaceholder: "Admin-Secret",
   secretLabel: "Admin-Secret",
+  secretShowLabel: "Anzeigen",
+  secretHideLabel: "Verbergen",
   connectButton: "Verbinden",
   oidcLogin: "Mit Zitadel anmelden",
   oidcLoginHelp:
@@ -593,6 +647,17 @@ const de: AdminStrings = {
   adding: "füge hinzu…",
   sessionExpired: "Sitzung abgelaufen — bitte das Admin-Secret erneut eingeben. Dein Notiztext wurde behalten.",
   notesCount: "{count} Notiz(en)",
+  notesFilterLabel: "Notizen filtern",
+  notesStatusFilterLabel: "Nach Status filtern",
+  colCreated: "Erstellt",
+  selectAllLabel: "Alle sichtbaren Notizen auswählen",
+  bulkDone: "Ausgewählte erledigt",
+  bulkReopen: "Ausgewählte wieder öffnen",
+  bulkDelete: "Ausgewählte löschen",
+  bulkDeleteConfirm: "{count} ausgewählte Notiz(en) löschen? Das kann nicht rückgängig gemacht werden.",
+  bulkNoSelection: "Zuerst mindestens eine Notiz auswählen.",
+  statusDecision: "Entscheidung nötig",
+  statusAll: "Alle Status",
   colBody: "Text",
   colRoute: "Route",
   colOrigin: "Origin",
@@ -649,6 +714,10 @@ const de: AdminStrings = {
   revokeButton: "widerrufen",
   revokeConfirm: "Dieses Token widerrufen? Das Gerät verliert sofort den Zugang.",
   deviceNotesButton: "Notizen",
+  revokeJtiLabel: "Token-jti",
+  revokeJtiButton: "jti widerrufen",
+  revokeJtiConfirm: "Token mit dieser jti widerrufen? Das Gerät verliert sofort den Zugang.",
+  jtiRequired: "Zuerst die jti des Tokens eingeben.",
   revoking: "widerrufe…",
   devicesErrorBanner: "Die Geräte-Registry konnte nicht gelesen werden: {message}",
 
@@ -659,6 +728,8 @@ const de: AdminStrings = {
   dismissButton: "Verwerfen",
   copied: "Kopiert",
   copyFailed: "Kopieren fehlgeschlagen — Text markieren und selbst kopieren.",
+  copyUnresolved:
+    "Der Wert enthält noch einen Platzhalter wie <…>. Erst ausfüllen, dann kopieren.",
 
   activityHeading: "Aktivität",
   activityHelp: "Jede aufgezeichnete Änderung, neueste zuerst — wer was getan hat und wann.",
@@ -688,7 +759,7 @@ const de: AdminStrings = {
     "Der Verbindungsblock ist größer als 64 KiB und wird von der Erweiterung abgelehnt. App-Liste kürzen oder die Werte einzeln eintragen.",
   connectTabHeading: "Clients anbinden",
   connectTabHelp:
-    "Jeden Wert in den Client kopieren. Alles in <…> ersetzen. Ein Token steht hier nur, solange sein Feld im Tab der Credentials offen ist.",
+    "Jeden Wert in den Client kopieren. Alles in <…> ersetzen. Ein Token steht hier nur, solange sein Feld im Tab „Ausgegebene Client-Credentials“ offen ist.",
   connectAddressLabel: "Hub-Adresse, wie deine Clients sie erreichen",
   connectAppLabel: "App-Name",
   connectScriptSrcLabel: "Quelle von attach.js (dieser Hub liefert sie nicht aus)",

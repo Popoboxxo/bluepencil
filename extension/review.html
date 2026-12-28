@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bluepencil — review</title>
 <!--
   The page's whole policy, stated once.
@@ -68,18 +69,20 @@
   .bp-list-note details ul { margin: .3rem 0 0; padding: 0 0 0 1rem; }
   #stores { margin: 2.5rem 0 0; }
   #stores > summary { cursor: pointer; font-weight: 600; }
+  .bp-back { margin-left: auto; font-size: .85rem; }
+  .bp-back a { color: LinkText; }
   .bp-review-empty { margin: 0; color: var(--bp-muted); font-style: italic; }
 </style>
 </head>
 <body>
   <main>
-    <header class="brand"><img src="icons/icon48.png" alt="" width="32" height="32"><h1 data-i18n="title">All notes</h1></header>
+    <header class="brand"><img src="icons/icon48.png" alt="" width="32" height="32"><h1 data-i18n="title">All notes</h1><p class="bp-back"><a href="options.html">Back to settings</a></p></header>
     <p class="lede" data-i18n="lede"></p>
     <div id="list-root"></div>
   </main>
   <!-- English only, whatever the language of the list. -->
   <details id="stores" lang="en">
-    <summary>Note stores in this browser</summary>
+    <summary id="stores-summary">Note stores in this browser</summary>
     <p class="lede">
       Every note store in this browser profile, grouped by origin. Legacy notes are read-only here.
       Nothing in this section leaves the extension.

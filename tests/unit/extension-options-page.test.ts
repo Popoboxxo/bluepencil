@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { grantToRemove, updateConfig } from "../../extension/src/options";
+import { describePageRouting, grantToRemove, updateConfig } from "../../extension/src/options";
 import { PENDING_KEY } from "../../extension/src/pending";
 import {
   appListConnections,
@@ -1780,5 +1780,33 @@ describe("options page — sites", () => {
     expect(text("profile-list")).toContain(hostile);
     expect(el("profile-list").querySelector("img")).toBeNull();
     expect(document.body.textContent).not.toContain("token-of-a");
+  });
+});
+
+describe("options page — routing preview", () => {
+  it("explains the matching profile and the hub it sends notes to", () => {
+    const config = configOf({
+      connections: [connection("a", HUB_A)],
+      profiles: [profile("shop", ["https://shop.test"], { connectionId: "a" })],
+    });
+    const text = describePageRouting(config, "https://shop.test/cart?x=1");
+    expect(text).toContain('Profile "shop (dev)"');
+    expect(text).toContain("hub https://hub-a.test/api");
+  });
+
+  it("says when a site stays local, is switched off, or has a conflict", () => {
+    const config = configOf({
+      connections: [connection("a", HUB_A)],
+      profiles: [profile("one", ["https://shop.test"], { connectionId: "a" }), profile("two", ["https://shop.test"], { connectionId: "a" })],
+      offOrigins: ["https://off.test"],
+    });
+    expect(describePageRouting(config, "https://shop.test")).toContain("Two profiles claim this site");
+    expect(describePageRouting(config, "https://off.test")).toContain("Switched off");
+    expect(describePageRouting(config, "https://else.test")).toContain("No profile covers this site");
+  });
+
+  it("reports a missing scheme as not a full page address", () => {
+    expect(describePageRouting(configOf(), "")).toContain("full page address first");
+    expect(describePageRouting(configOf(), "shop.test")).toContain("include scheme, host and port");
   });
 });

@@ -310,6 +310,8 @@ interface PanelState {
   statusLine: HTMLElement;
   messageLine: HTMLElement;
   doneToggle: HTMLButtonElement;
+  exportMarkdown: HTMLButtonElement;
+  exportJson: HTMLButtonElement;
   openState: boolean;
   filters: PanelFilters;
   messageKey?: MessageKey;
@@ -525,8 +527,11 @@ function panelRender(state: PanelState): void {
   state.doneToggle.setAttribute("aria-pressed", showDoneValue ? "true" : "false");
   state.doneToggle.classList.toggle("is-active", showDoneValue);
   const notes = panelVisibleNotes(state);
+  const noNotes = state.options.notes().length === 0;
+  state.exportMarkdown.disabled = noNotes;
+  state.exportJson.disabled = noNotes;
   state.body.textContent = "";
-  if (state.options.notes().length === 0) {
+  if (noNotes) {
     const empty = textNode(state.doc, "p", "bp-hint", "panel.empty");
     empty.setAttribute("data-bp-part", "panel-empty");
     state.body.append(empty);
@@ -621,6 +626,8 @@ export function createPanel(options: PanelOptions): Panel {
     statusLine,
     messageLine,
     doneToggle,
+    exportMarkdown,
+    exportJson,
     openState: false,
     filters: { ...DEFAULT_FILTERS },
     messageKey: undefined,

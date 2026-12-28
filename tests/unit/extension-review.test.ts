@@ -289,6 +289,25 @@ describe("the page — one storage read, no network, no write", () => {
     expect(root.querySelectorAll("section.bp-review-group")).toHaveLength(2);
   });
 
+  it("updates the stores summary counter with store and note counts", async () => {
+    const root = document.createElement("div");
+    const status = document.createElement("p");
+    status.id = "review-status";
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.id = "stores-summary";
+    details.append(summary);
+    document.body.append(root, status, details);
+
+    const { area } = fakeArea({
+      [KEY_A]: blob([note("n1", A)]),
+      [LEGACY_KEY]: blob([note("n9", null)]),
+    });
+    await runReviewPage(document, area, root);
+
+    expect(summary.textContent).toBe("Note stores in this browser (2 stores, 2 notes)");
+  });
+
   it("reports an unreadable store in the summary", async () => {
     const root = document.createElement("div");
     const status = document.createElement("p");
