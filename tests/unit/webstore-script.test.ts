@@ -4,8 +4,9 @@
  *
  * Two things are being protected here:
  *
- *   - the upload path must be the default and must *not* publish (RC-4, AC-I03). A release job that
- *     accidentally publishes is not recoverable by re-running — the store only takes a version once.
+ *   - the script's default path must upload and *not* publish (AC-I03); the release job dispatches
+ *     `publish` explicitly (RC-4). A version the store already took cannot be re-published — a mistake
+ *     is fixed by bumping the version, not by re-running the same tag.
  *   - the credentials must flow through the environment only (AC-I02). The refresh token used to be an
  *     input of a marketplace action; a test that pinned the workflow text would not notice a token
  *     reappearing in argv or in a `with:` block, so both the script and the workflow are read.
@@ -176,7 +177,7 @@ describe("upload vs publish (AC-I03)", () => {
   it("a dry run without --publish says it would not publish", async () => {
     const h = harness();
     await run({ ...h.options, argv: ["--zip", "extension.zip", "--dry-run"] });
-    expect(h.lines.join("\n")).toMatch(/RC-4: no publish request/);
+    expect(h.lines.join("\n")).toMatch(/no publish request/);
   });
 });
 
@@ -422,9 +423,10 @@ describe("the workflow this repository ships (AC-I02)", () => {
     expect(workflow).not.toMatch(/^\s+(client-id|client-secret|refresh-token):/m);
   });
 
-  it("states RC-4: the first run on this path is upload-only", () => {
+  it("states RC-4: the release dispatch publishes, upload stays the manual staging mode", () => {
     expect(workflow).toMatch(/RC-4/);
-    expect(workflow).toMatch(/upload-only/);
+    expect(workflow).toMatch(/release dispatch uses `action: publish`/);
+    expect(workflow).toMatch(/manual staging mode/);
   });
 });
 
@@ -436,10 +438,9 @@ describe("docs/RELEASING.md", () => {
     expect(doc).toContain("`REFRESH_TOKEN`");
   });
 
-  it("carries RC-4 as a mandatory step: upload-only first, publish after the dashboard release", () => {
+  it("carries RC-4: the release publishes through the store API", () => {
     expect(doc).toMatch(/\*\*RC-4[^*]*\*\*/);
-    expect(doc).toMatch(/upload-only/);
-    expect(doc).toMatch(/dashboard/);
+    expect(doc).toMatch(/action: publish/);
     expect(doc).toMatch(/protected `release`\s+environment/);
   });
 

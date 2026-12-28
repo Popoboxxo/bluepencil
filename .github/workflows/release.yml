@@ -170,8 +170,9 @@ jobs:
           subject-path: release-assets/*
 
       - name: Start the store leg
-        # `action=upload`, never `publish`: the release stages the version in the store and a human
-        # submits or publishes it in the dashboard (RC-4 in `docs/RELEASING.md`).
+        # `action=publish`: the release uploads the verified extension zip and sends one publish
+        # request, so the store receives every release without a manual dashboard step (RC-4 in
+        # `docs/RELEASING.md`). The store still runs its own review before the version goes live.
         #
         # `chrome-webstore.yml` listens for `release: published`, and that listener can never hear this
         # release: events raised by `GITHUB_TOKEN` do not start workflow runs — GitHub suppresses them
@@ -187,7 +188,7 @@ jobs:
           TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
-          gh workflow run chrome-webstore.yml --ref main -f tag="$TAG" -f action=upload
+          gh workflow run chrome-webstore.yml --ref main -f tag="$TAG" -f action=publish
           echo "dispatched chrome-webstore.yml for $TAG — the store leg reports its own outcome"
           echo "(a prerelease tag is not dispatched; an '-alpha' tag has no business in the public store)"
 

@@ -32,9 +32,9 @@ The same zip is used for both stores:
 
 - **Chrome Web Store (automated).** The release workflow dispatches
   `.github/workflows/chrome-webstore.yml`, which takes the release's own zip — nothing is rebuilt, so
-  the bytes the store serves are the bytes `npm run smoke:ext` tested — and uploads it to the store.
-  A release does not publish it: that stays a manual step in the developer dashboard. It needs the
-  five store secrets, and it can only publish new versions of an item that already exists.
+  the bytes the store serves are the bytes `npm run smoke:ext` tested — and publishes it to the store
+  (upload + one publish request; the store still reviews the version before it goes live). It needs
+  the five store secrets, and it can only publish new versions of an item that already exists.
 - **Microsoft Edge Add-ons (prepared).** The same MV3 zip is compatible with Edge. The release asset
   `bluepencil-extension-<version>.zip` can be uploaded in Partner Center, and
   `.github/workflows/edge-addons.yml` is the prepared dispatch workflow for the Edge Publish API once
