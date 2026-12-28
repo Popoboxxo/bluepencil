@@ -56,6 +56,7 @@ import { ADMIN_STRINGS, adminLanguage } from "./admin-i18n";
 import { presenceOf } from "./presence";
 import { acceptedCredentials, credentialMode } from "./credentials";
 import { errorText } from "./text";
+import { DEFAULT_TOKEN_TTL_SECONDS } from "./tokens";
 
 /**
  * The header an admin request carries; matched case-insensitively by the caller. Re-exported from
@@ -417,6 +418,7 @@ function statusPayload(context: HandlerContext, registry: RegistryRead): Record<
     // The Connect tab says when the extension cannot log in (OIDC only). A flag, never a setting.
     oidc: context.oidc !== undefined,
     tokenIssuing: context.tokenIssuer !== undefined,
+    tokenTtlSeconds: context.tokenTtlSeconds ?? DEFAULT_TOKEN_TTL_SECONDS,
     revocationDurable: context.revocationPath !== undefined,
     // The number of *issued credentials* in the registry — one record per token minted here, NOT a
     // count of connected clients. The key keeps its historical name for backward compatibility; the

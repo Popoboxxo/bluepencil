@@ -132,6 +132,13 @@
   .disclosure details > summary h2 { display:inline; }
   #token-toggle { margin-top:.35rem; font-size:.85rem; }
   .routing-check { margin:.8rem 0 1.2rem; }
+  .setup-help { border: 1px solid var(--bp-border); border-radius: 8px; padding: .9rem 1.1rem;
+                margin: 0 0 1.5rem; background: Canvas; color: CanvasText; }
+  .setup-help > summary { cursor: pointer; font-weight: 600; }
+  .setup-steps { margin: .5rem 0 .8rem; padding-left: 1.25rem; }
+  .setup-steps li { margin: 0 0 .35rem; }
+  #setup-checklist li[data-kind="ok"] { color: var(--bp-ok); }
+  #setup-checklist li[data-kind="error"] { color: var(--bp-error); }
 </style>
 </head>
 <body>
@@ -171,6 +178,28 @@
       connection nothing leaves your machine. <a href="https://popoboxxo.github.io/bluepencil/privacy/">Privacy policy</a></p>
     </details>
   </section>
+
+  <details class="setup-help" id="setup-help">
+    <summary>Setup help &amp; checklist</summary>
+    <p class="hint">
+      Bluepencil keeps notes in this browser until a profile sends the page's site to a hub connection.
+      Changing a profile does not move notes already stored here: reload the page and click the toolbar
+      button again; only new notes go to the hub.
+    </p>
+    <ol class="setup-steps">
+      <li><a href="#connections">Add a connection</a> to your hub: paste the connection block from the
+        hub's Connect tab, or enter the hub URL and credential. Chrome asks for permission for the hub's
+        address when you save.</li>
+      <li><a href="#profiles">Add a profile</a> with that connection and list the site(s) it covers
+        (one address per line, e.g. <code>https://app.example</code>).</li>
+      <li>Test the mapping with <em>Which profile would a page use?</em> above the profile list.</li>
+      <li>Reload the page you are reviewing, click the Bluepencil toolbar button, then add a note.
+        New notes go to the hub; the all-notes page lists them under the hub address instead of
+        “This browser”.</li>
+    </ol>
+    <div class="actions"><button type="button" class="quiet" id="setup-check-run">Check my setup</button></div>
+    <ul class="entries" id="setup-checklist" aria-live="polite"></ul>
+  </details>
 
   <p class="warn" id="sites-notice" hidden><a href="#sites" id="sites-notice-link"></a></p>
 

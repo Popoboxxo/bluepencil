@@ -1988,6 +1988,7 @@ async function startListeners(
     // context, or `--viewer` would answer 404 on a hub that reports it as configured.
     ...(resolved.viewer !== undefined ? { viewer: resolved.viewer } : {}),
     ...(tokenIssuer !== undefined ? { verifyToken: asHandlerVerifier(tokenIssuer), tokenIssuer } : {}),
+    ...(resolved.tokenTtlSeconds !== undefined ? { tokenTtlSeconds: resolved.tokenTtlSeconds } : {}),
     ...(oidcVerifier !== undefined ? { oidc: oidcVerifier } : {}),
     revokedTokens: liveRevoked,
     ...(devicesPathFor(resolved.storePath) !== undefined ? { devicesPath: devicesPathFor(resolved.storePath) } : {}),
@@ -3336,7 +3337,8 @@ Authentication:
   restart: it is recorded in devices.json next to the store and in --revoked-tokens, both read at
   startup. An id that is not in devices.json (minted with bluepencil token) needs --revoked-tokens,
   or it is live only until restart. A missing --revoked-tokens file is created; an unreadable one
-  stops the start.
+  stops the start. Newly issued tokens live 30 days by default; --token-ttl <seconds> overrides that
+  default for every new token (the admin page and bluepencil token --ttl still set one token's lifetime).
   Failed secret checks are throttled: after 10 wrong attempts from one address within 5 minutes the
   answer is 429 with Retry-After: 300. Minting and revoking are credential management rather than
   note writes, so they stay available under --read-only while note writes remain 403. The surface

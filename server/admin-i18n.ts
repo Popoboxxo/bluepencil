@@ -68,6 +68,8 @@ export interface AdminStrings {
   overviewClientCredential: string;
   overviewAcceptedCredentials: string;
   overviewTokenIssuing: string;
+  overviewTokenTtl: string;
+  tokenTtlDays: string;
   overviewRevocation: string;
   overviewIssuedCredentials: string;
   overviewReadOnly: string;
@@ -335,6 +337,8 @@ const en: AdminStrings = {
   overviewClientCredential: "Client credential",
   overviewAcceptedCredentials: "Accepted credentials",
   overviewTokenIssuing: "Token issuing",
+  overviewTokenTtl: "Default token lifetime",
+  tokenTtlDays: "{days} day(s)",
   overviewRevocation: "Revocation",
   overviewIssuedCredentials: "Issued client credentials",
   overviewReadOnly: "Read-only",
@@ -606,6 +610,8 @@ const de: AdminStrings = {
   overviewClientCredential: "Client-Anmeldedaten",
   overviewAcceptedCredentials: "Akzeptierte Anmeldedaten",
   overviewTokenIssuing: "Token-Ausstellung",
+  overviewTokenTtl: "Standard-Token-Laufzeit",
+  tokenTtlDays: "{days} Tag(e)",
   overviewRevocation: "Widerruf",
   overviewIssuedCredentials: "Ausgegebene Client-Credentials",
   overviewReadOnly: "Nur lesen",

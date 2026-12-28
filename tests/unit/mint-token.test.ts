@@ -86,7 +86,7 @@ describe("minting", () => {
   it("reports when the token expires, in a form a person can read", () => {
     const result = mintToken({ key: KEY, device: "d" }, { now: () => new Date("2026-09-29T12:00:00.000Z") });
 
-    expect(result.expiresAt).toBe("2026-09-30T12:00:00.000Z");
+    expect(result.expiresAt).toBe("2026-10-29T12:00:00.000Z");
   });
 
   it("refuses without a key, rather than signing with nothing", () => {

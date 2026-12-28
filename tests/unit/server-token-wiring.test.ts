@@ -222,12 +222,12 @@ describe("a running hub accepts signed tokens", () => {
     expect(response.status).toBe(200);
   });
 
-  it("refuses a token the day after it was issued, with the code a client acts on", async () => {
-    // The counterpart: same fixture, one day stale, and the answer has to be distinguishable from a
-    // forged one so the client knows to ask for a new token instead of giving up.
+  it("refuses a token after the default 30-day lifetime, with the code a client acts on", async () => {
+    // The counterpart: same fixture, one day beyond the 30-day default, and the answer has to be
+    // distinguishable from a forged one so the client knows to ask for a new token instead of giving up.
     const port = await serve({ tokenKey: SIGNING_KEY });
-    const yesterday = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
-    const { token } = issueAt(yesterday);
+    const stale = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString();
+    const { token } = issueAt(stale);
 
     const response = await request(port, "/api/v1/bluepencil/notes", {
       headers: { authorization: `Bearer ${token}` },

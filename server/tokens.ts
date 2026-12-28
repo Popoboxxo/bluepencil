@@ -83,7 +83,7 @@ export type TokenVerdict =
   | { readonly ok: false; readonly reason: TokenFailure };
 
 /** How long a new token lives when nothing says otherwise. */
-export const DEFAULT_TOKEN_TTL_SECONDS = 24 * 60 * 60;
+export const DEFAULT_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 function base64url(input: Buffer | string): string {
   return Buffer.from(input).toString("base64url");

@@ -26,7 +26,7 @@ const HELP = `bluepencil token — mint a signed device token for a hub (#36, ph
   Options:
     --device <name>   Required. Recorded in the token so a revocation list can be read by a human.
     --scope <list>    read, write, or both. Default: both.
-    --ttl <seconds>   Lifetime. Default: 24 hours.
+    --ttl <seconds>   Lifetime. Default: 30 days.
     --key <value>     The signing key. Prefer BLUEPENCIL_TOKEN_KEY over this.
     --help            This text.
 

@@ -1,3 +1,18 @@
+## [0.20.4] - 2026-12-28
+
+### Changed
+
+- **Token lifetime default is now 30 days** (was 24 hours) for newly issued hub tokens. `--token-ttl
+  <seconds>` overrides the hub-wide default, while the admin page and `bluepencil token --ttl` still
+  set one token's lifetime. The admin overview shows the active default.
+
+### Added
+
+- **Extension setup help & checklist:** a collapsible walkthrough on the options page explains
+  connections, profiles, site addresses, host permissions and reload order, and a read-only **Check my
+  setup** button lists the current state — including that notes already stored in this browser stay
+  local and do not move automatically when a profile changes.
+
 ## [0.20.3] - 2026-12-28
 
 ### Added

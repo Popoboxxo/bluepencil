@@ -1896,6 +1896,63 @@ function checkProfileForUrl(): void {
   byId("profile-check-result").textContent = describePageRouting(config, input("profile-check-url").value);
 }
 
+/**
+ * Fills the setup checklist from the saved configuration. Read-only: it changes nothing and
+ * makes no network request (only `chrome.permissions.contains` for local grant state).
+ */
+async function runSetupCheck(): Promise<void> {
+  const list = byId("setup-checklist");
+  list.textContent = "";
+  const add = (ok: boolean | null, text: string): void => {
+    const item = document.createElement("li");
+    item.dataset.kind = ok === true ? "ok" : ok === false ? "error" : "info";
+    item.textContent = `${ok === true ? "✓" : ok === false ? "✗" : "•"} ${text}`;
+    list.append(item);
+  };
+  if (config.connections.length === 0) {
+    add(false, "No connection yet — add your hub under Connections.");
+  } else {
+    for (const connection of config.connections) {
+      const pattern = hubOriginPattern(connection.endpoint);
+      const granted = pattern !== null && (await containsPattern(pattern));
+      const problems: string[] = [];
+      if (connection.auth !== "none" && connection.token === "") problems.push("credential missing");
+      if (pattern === null) problems.push("hub address is not a valid URL");
+      else if (!granted) problems.push("host permission not granted yet — save the connection or check chrome://extensions");
+      add(
+        problems.length === 0,
+        `Connection ${redactEndpoint(connection.endpoint)}: ${problems.length === 0 ? "ready" : problems.join("; ")}`,
+      );
+    }
+  }
+  const hubProfiles = config.profiles.filter((profile) => profile.connectionId !== null);
+  if (hubProfiles.length === 0) {
+    add(false, "No profile sends notes to a hub yet — add a profile and choose your connection.");
+  } else {
+    for (const profile of hubProfiles) {
+      const connection = config.connections.find((entry) => entry.id === profile.connectionId);
+      const where = connection === undefined ? "missing connection" : redactEndpoint(connection.endpoint);
+      const sites = profile.origins.filter((entry) => entry.state === "on").map((entry) => entry.origin);
+      if (sites.length === 0) add(false, `Profile "${profileLabel(profile)}" → ${where}: no site assigned yet.`);
+      else add(true, `Profile "${profileLabel(profile)}" → ${where}: ${sites.join(", ")}`);
+      const pending = profile.origins.filter((entry) => entry.state === "pending").map((entry) => entry.origin);
+      if (pending.length > 0) {
+        add(false, `Profile "${profileLabel(profile)}": waiting for confirmation: ${pending.join(", ")} (see Sites).`);
+      }
+    }
+  }
+  const catchAll = config.profiles.find((profile) => profile.id === config.catchAllProfileId);
+  if (catchAll !== undefined) {
+    const connection = config.connections.find((entry) => entry.id === catchAll.connectionId);
+    add(
+      catchAll.connectionId !== null,
+      `Pages without a profile use "${profileLabel(catchAll)}"` +
+        (connection === undefined ? " (local notes; no connection)" : ` → ${redactEndpoint(connection.endpoint)}`),
+    );
+  }
+  add(null, "Existing notes stored in this browser stay local; reload the page after changing a profile.");
+}
+
 function onSubmit(id: string, run: () => void): void {
   byId(id).addEventListener("submit", (event) => {
     event.preventDefault();
@@ -1951,6 +2008,7 @@ function wirePage(): void {
     input("sessionLabel").value = todayLabel();
   });
   onClick("profile-check-run", checkProfileForUrl);
+  onClick("setup-check-run", () => void runSetupCheck());
   input("profile-check-url").addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();

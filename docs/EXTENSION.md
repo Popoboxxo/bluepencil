@@ -446,7 +446,7 @@ To update an existing install:
 | **Unpacked / sideloaded** (loaded from a folder) | Replace the files in the same folder with the new build (e.g. unpack `bluepencil-extension-<version>.zip` into it), then open `chrome://extensions` and click **Reload** (the round arrow) on the Bluepencil card. Do **not** remove the extension. | Same: replace the files in the folder, then open `edge://extensions` and click **Reload** on the Bluepencil card. |
 
 After the reload, confirm the version on the card / in *Details* (it should match the release, e.g.
-`0.20.3`). Your configured connections and profiles stay in place because the extension is updated in
+`0.20.4`). Your configured connections and profiles stay in place because the extension is updated in
 place, not removed.
 
 ## Release checklist RC-1…RC-3
