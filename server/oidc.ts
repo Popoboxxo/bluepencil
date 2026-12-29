@@ -59,7 +59,7 @@ export interface OidcVerdict {
 
 export interface OidcVerifier {
   /** Synchronous verdict for one bearer token and one required scope. */
-  verify(token: string, required: "read" | "write"): OidcVerdict;
+  verify(token: string, required: "read" | "write" | "apps"): OidcVerdict;
   /** Re-fetch the JWKS. Called at startup and by the refresh timer. */
   refresh(): Promise<void>;
   /** Stop the refresh timer. */
@@ -258,7 +258,12 @@ export async function createOidcVerifier(
 
       const mayWrite = roles.has(adminRole) || roles.has(reviewerRole);
       const mayRead = mayWrite || roles.has(viewerRole);
-      if (!mayRead || (required === "write" && !mayWrite)) {
+      // `apps` is the app-registration capability. It is granted to admin/reviewer roles (operators)
+      // but never to a read-only viewer, mirroring the token model (apps is separate from read/write).
+      const mayApps = mayWrite;
+      const allowed =
+        required === "apps" ? mayApps : required === "write" ? mayWrite : mayRead;
+      if (!allowed) {
         return failure("insufficient-role", subject, roleList);
       }
       return { ok: true, ...(subject === undefined ? {} : { subject }), roles: roleList };

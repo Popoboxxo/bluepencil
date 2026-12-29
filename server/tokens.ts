@@ -42,7 +42,7 @@ export interface TokenClaims {
   /** A name for the device, so a human reading the revocation list knows which entry is which. */
   readonly device: string;
   /** What the token may do. `read` covers GET; `write` covers every mutation. */
-  readonly scope: readonly ("read" | "write")[];
+  readonly scope: readonly ("read" | "write" | "apps")[];
 }
 
 /** The signing key, plus the lifetime new tokens get. */
@@ -106,8 +106,8 @@ function equalConstantTime(a: Buffer, b: Buffer): boolean {
 }
 
 export function createTokenIssuer(options: TokenIssuerOptions): {
-  issue: (input: { device: string; scope: readonly ("read" | "write")[]; ttlSeconds?: number }) => IssuedToken;
-  verify: (token: string, required: "read" | "write", revoked?: ReadonlySet<string>) => TokenVerdict;
+  issue: (input: { device: string; scope: readonly ("read" | "write" | "apps")[]; ttlSeconds?: number }) => IssuedToken;
+  verify: (token: string, required: "read" | "write" | "apps", revoked?: ReadonlySet<string>) => TokenVerdict;
 } {
   const key = options.key;
   if (key.length === 0) {
@@ -127,7 +127,7 @@ export function createTokenIssuer(options: TokenIssuerOptions): {
 
   function issue(input: {
     device: string;
-    scope: readonly ("read" | "write")[];
+    scope: readonly ("read" | "write" | "apps")[];
     ttlSeconds?: number;
   }): IssuedToken {
     const issued = now();
@@ -150,7 +150,7 @@ export function createTokenIssuer(options: TokenIssuerOptions): {
 
   function verify(
     token: string,
-    required: "read" | "write",
+    required: "read" | "write" | "apps",
     revoked: ReadonlySet<string> = new Set(),
   ): TokenVerdict {
     // The required scope has to be one this issuer understands before anything else. Without this
@@ -158,7 +158,7 @@ export function createTokenIssuer(options: TokenIssuerOptions): {
     // reached an older binary — would be granted access whenever that string happened to be in the
     // token's scope, and a token with a scope list of `["admin"]` would authorise a request for
     // `admin`. The scope vocabulary is closed, so an unknown requirement is refused, not matched.
-    if (required !== "read" && required !== "write") {
+    if (required !== "read" && required !== "write" && required !== "apps") {
       return { ok: false, reason: "insufficient-scope" };
     }
     const parts = token.split(".");
@@ -207,8 +207,8 @@ export function createTokenIssuer(options: TokenIssuerOptions): {
  * and useless to an attacker either way.
  */
 export function asHandlerVerifier(issuer: {
-  verify: (token: string, required: "read" | "write", revoked?: ReadonlySet<string>) => TokenVerdict;
-}): (token: string, required: "read" | "write", revoked: ReadonlySet<string>) =>
+  verify: (token: string, required: "read" | "write" | "apps", revoked?: ReadonlySet<string>) => TokenVerdict;
+}): (token: string, required: "read" | "write" | "apps", revoked: ReadonlySet<string>) =>
   | { ok: true; device: string }
   | { ok: false; reason: "expired" | "revoked" | "insufficient-scope" | "other" } {
   return (token, required, revoked) => {

@@ -160,6 +160,8 @@ export interface AdminStrings {
   scopeLabel: string;
   scopeReadWrite: string;
   scopeReadOnly: string;
+  scopeReadWriteApps: string;
+  scopeAppsOnly: string;
   mintButton: string;
   nameDeviceFirst: string;
   ttlError: string;
@@ -426,6 +428,8 @@ const en: AdminStrings = {
   scopeLabel: "Scope",
   scopeReadWrite: "read + write",
   scopeReadOnly: "read only",
+  scopeReadWriteApps: "Read + write + register apps",
+  scopeAppsOnly: "Register apps only (no note access)",
   mintButton: "Issue token",
   nameDeviceFirst: "Name the device first.",
   ttlError: "Lifetime must be a whole number of days from 1 to 365.",
@@ -699,6 +703,8 @@ const de: AdminStrings = {
   scopeLabel: "Umfang",
   scopeReadWrite: "lesen + schreiben",
   scopeReadOnly: "nur lesen",
+  scopeReadWriteApps: "Lesen + schreiben + Apps registrieren",
+  scopeAppsOnly: "Nur Apps registrieren (kein Notiz-Zugriff)",
   mintButton: "Token ausstellen",
   nameDeviceFirst: "Zuerst das Gerät benennen.",
   ttlError: "Die Laufzeit muss eine ganze Zahl von 1 bis 365 Tagen sein.",

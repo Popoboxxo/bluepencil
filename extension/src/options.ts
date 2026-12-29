@@ -13,7 +13,7 @@
 import { applyConnectionBlock, parseConnectionBlock, previewOrigins, type ConnectionBlock } from "./connection-block";
 import { insecureEndpointRefusal, probeConnection, redactEndpoint } from "./connection";
 import { configuredCredential, type CredentialMode } from "./credential";
-import { HUB_APPS_PREFIX, readConfigEntries, refreshHubApps, type RefreshOutcome, type StorageArea } from "./hub-apps";
+import { HUB_APPS_PREFIX, parseHubAppList, readConfigEntries, refreshConnection, refreshHubApps, registerHubApp, type RefreshOutcome, type StorageArea } from "./hub-apps";
 import { badgeFor, PENDING_KEY } from "./pending";
 import {
   decideSave,
@@ -1891,9 +1891,93 @@ export function describePageRouting(config: ExtensionConfig, raw: string): strin
   );
 }
 
+function pageOrigin(raw: string): string | null {
+  const value = raw.trim();
+  if (value === "") return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+
+let registerCandidate: { origin: string; connection: HubConnection } | null = null;
+
+function setRegisterState(text: string, kind: "" | "ok" | "error" | "busy" = ""): void {
+  const el = byId("register-app-result");
+  el.textContent = text;
+  (el as HTMLElement).dataset.kind = kind;
+}
+
+function updateRegisterAction(raw: string): void {
+  const row = byId("register-app-row");
+  const hint = byId("register-app-hint");
+  const button = byId<HTMLButtonElement>("register-app-run");
+  registerCandidate = null;
+  setRegisterState("");
+  hint.textContent = "";
+  hint.hidden = true;
+  row.hidden = true;
+  const origin = pageOrigin(raw);
+  if (origin === null) return;
+  const resolution = resolveOrigin(config, origin);
+  if (resolution.kind !== "local" || resolution.reason === "disabled" || resolution.reason === "conflict") return;
+  // Default (always): tell the user what to do.
+  const adminHint = `This site is not registered for a hub app. Default: ask a hub admin to add this origin under Hub Admin → Apps: ${origin}`;
+  hint.textContent = adminHint;
+  hint.hidden = false;
+  // Optional: offer self-registration only when a concrete hub connection exists and uses a token.
+  const conn = config.connections.length === 1
+    ? config.connections[0]
+    : (config.catchAllProfileId ? (config.connections.find((c) => c.id === (config.profiles.find(p => p.id === config.catchAllProfileId)?.connectionId)) ?? null) : null);
+  if (!conn) {
+    hint.textContent = adminHint + " (To self-register, configure exactly one hub connection with a token that has the \"apps\" capability.)";
+    return;
+  }
+  if (conn.auth !== "token" || configuredCredential(conn.token) === null) {
+    hint.textContent = adminHint + " (Self-register needs this connection to use a signed token with the \"apps\" capability.)";
+    return;
+  }
+  registerCandidate = { origin, connection: conn };
+  row.hidden = false;
+  button.disabled = false;
+  button.textContent = `Register ${origin} on ${redactEndpoint(conn.endpoint)}`;
+}
+
+async function runRegisterApp(): Promise<void> {
+  if (registerCandidate === null) return;
+  const { origin, connection } = registerCandidate;
+  const button = byId<HTMLButtonElement>("register-app-run");
+  button.disabled = true;
+  setRegisterState("Registering…", "busy");
+  const name = origin.replace(/^https?:\/\//, "");
+  const outcome = await registerHubApp(connection, name, [origin], { fetch: fetch.bind(globalThis), contains: containsPattern });
+  if (!outcome.ok) {
+    setRegisterState(outcome.reason, "error");
+    button.disabled = false;
+    return;
+  }
+  // Refresh the hub's app list so the new app is known locally, then re-check routing.
+  setRegisterState("Registered. Refreshing app list…", "busy");
+  try {
+    const refreshed = await refreshConnection(connection, { area: chrome.storage.local as unknown as StorageArea, fetch: fetch.bind(globalThis), contains: containsPattern, now: () => Date.now() }, { force: true });
+    appListState.set(connection.id, refreshed);
+  } catch {
+    // registration already succeeded; list refresh is best-effort
+  }
+  await refresh();
+  setRegisterState(`Registered ${origin} as app "${outcome.app.name}". Add/assign it to a profile if needed, then reload the page.`, "ok");
+  button.disabled = false;
+}
+
 /** Shows the routing answer for the address typed in the options page. */
 function checkProfileForUrl(): void {
-  byId("profile-check-result").textContent = describePageRouting(config, input("profile-check-url").value);
+  const raw = input("profile-check-url").value;
+  byId("profile-check-result").textContent = describePageRouting(config, raw);
+  updateRegisterAction(raw);
 }
 
 /**
@@ -1926,6 +2010,19 @@ async function runSetupCheck(): Promise<void> {
     }
   }
   const hubProfiles = config.profiles.filter((profile) => profile.connectionId !== null);
+  let appLists: Record<string, unknown> = {};
+  try {
+    appLists = config.connections.length === 0
+      ? {}
+      : await chrome.storage.local.get(config.connections.map((entry) => HUB_APPS_PREFIX + entry.id));
+  } catch {
+    // Best effort: the checklist still works without cached app lists.
+  }
+  const appListOf = (connectionId: string | null) => {
+    if (connectionId === null) return null;
+    const cached = appLists[HUB_APPS_PREFIX + connectionId] as { list?: unknown } | undefined;
+    return cached !== null && typeof cached === "object" ? parseHubAppList(cached.list) : null;
+  };
   if (hubProfiles.length === 0) {
     add(false, "No profile sends notes to a hub yet — add a profile and choose your connection.");
   } else {
@@ -1938,6 +2035,15 @@ async function runSetupCheck(): Promise<void> {
       const pending = profile.origins.filter((entry) => entry.state === "pending").map((entry) => entry.origin);
       if (pending.length > 0) {
         add(false, `Profile "${profileLabel(profile)}": waiting for confirmation: ${pending.join(", ")} (see Sites).`);
+      }
+      // Default "extension reports the need": a hub may not know an origin until an operator adds it.
+      const list = appListOf(profile.connectionId);
+      if (list !== null && sites.length > 0) {
+        const listed = new Set(list.apps.flatMap((app) => app.origins));
+        const missing = sites.filter((origin) => !listed.has(origin));
+        if (missing.length > 0) {
+          add(false, `Not registered as a hub app: ${missing.join(", ")} — ask an admin to add it under Hub Admin → Apps, or register it with a token that has the "apps" capability.`);
+        }
       }
     }
   }
@@ -2004,6 +2110,7 @@ function wirePage(): void {
   onClick("profile-cancel", () => editProfile(null));
   onClick("test-connection", () => void testConnection_());
   onClick("refresh-apps", () => void refreshOnRequest());
+  onClick("register-app-run", () => void runRegisterApp());
   onClick("session-label-today", () => {
     input("sessionLabel").value = todayLabel();
   });

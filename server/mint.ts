@@ -31,8 +31,8 @@ export interface TokenRequest {
   key: string;
   /** A human-readable name for the device, recorded in the claims. */
   device: string;
-  /** `read` for a viewer, `read write` for a full client; defaults to `read write`. */
-  scope?: readonly ("read" | "write")[];
+  /** `read` for a viewer, `read write` for a full client, `apps` to register apps; defaults to `read write`. */
+  scope?: readonly ("read" | "write" | "apps")[];
   /** Lifetime in seconds; the issuer's default applies when unset. */
   ttlSeconds?: number;
 }
@@ -41,7 +41,7 @@ export interface TokenRequest {
 export interface TokenResult {
   readonly token: string;
   readonly device: string;
-  readonly scope: readonly ("read" | "write")[];
+  readonly scope: readonly ("read" | "write" | "apps")[];
   readonly expiresAt: string;
   /** The handle a revocation list records. Printed so nobody has to decode a JWT to find it. */
   readonly id: string;
@@ -50,20 +50,29 @@ export interface TokenResult {
 /**
  * Parses the scope words a human typed.
  *
- * Only `read` and `write` are accepted, and an unknown word is an error rather than something
+ * `read`, `write` and `apps` are accepted, and an unknown word is an error rather than something
  * ignored. A typo that quietly drops `write` would produce a token that reads fine and cannot save —
- * and the person would only find out when a note was lost.
+ * and the person would only find out when a note was lost. `apps` is a separate capability
+ * (app registration) and is never implied by read/write.
  */
-export function parseScope(text: string | undefined): ("read" | "write")[] | string {
+export function parseScope(text: string | undefined): ("read" | "write" | "apps")[] | string {
   if (text === undefined || text.trim() === "") return ["read", "write"];
   const words = text.split(/[\s,]+/).filter((word) => word.length > 0);
-  const allowed = new Set(["read", "write"]);
+  const allowed = new Set(["read", "write", "apps"]);
   const unknown = words.filter((word) => !allowed.has(word));
   if (unknown.length > 0) {
-    return `unknown scope ${unknown.join(", ")} — expected read, write, or both`;
+    return `unknown scope ${unknown.join(", ")} — expected read, write, apps, or a combination`;
   }
-  // `read write` and `write read` are the same request; order is not a preference.
-  return words.includes("write") ? ["read", "write"] : ["read"];
+  // Backward-compatible canonical form: "write" implies read, so a write-capable token
+  // carries both (matches the pre-apps behavior). "apps" is independent and never implied.
+  const wantsWrite = words.includes("write");
+  const wantsRead = words.includes("read") || wantsWrite;
+  const wantsApps = words.includes("apps");
+  const out: ("read" | "write" | "apps")[] = [];
+  if (wantsRead) out.push("read");
+  if (wantsWrite) out.push("write");
+  if (wantsApps) out.push("apps");
+  return out.length > 0 ? out : ["read"];
 }
 
 /**

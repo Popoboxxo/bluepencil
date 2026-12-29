@@ -220,3 +220,68 @@ export async function refreshHubApps(
     }),
   );
 }
+
+export type RegisterAppOutcome =
+  | { ok: true; app: { id: string; name: string; origins: string[] } }
+  | { ok: false; status?: number; reason: string; code?: string };
+
+function parseApiError(body: string | null): { message?: string; code?: string } {
+  try {
+    const v = JSON.parse(body ?? "") as { error?: { message?: string; code?: string } };
+    return { message: v?.error?.message, code: v?.error?.code };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Register one app on the hub (POST /apps). Requires a token carrying the `apps` capability.
+ * Never stores credentials; uses the worker relay/auth path like other hub requests.
+ */
+export async function registerHubApp(
+  connection: HubConnection,
+  name: string,
+  origins: string[],
+  deps: Pick<RefreshDeps, "fetch" | "contains"> & { now?(): number },
+): Promise<RegisterAppOutcome> {
+  const { endpoint, auth, token, allowInsecureEndpoint } = connection;
+  const base = endpointKey(endpoint);
+  if (base === null) return { ok: false, reason: "the hub address is not usable" };
+  const reply = await runHubRequest(
+    {
+      method: "POST",
+      url: `${base}/apps`,
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ name, origins }),
+    },
+    { endpoint: base, timeoutMs: TIMEOUT_MS, maxRequestBodyBytes: 16 * 1024, maxResponseBodyBytes: MAX_RESPONSE_BYTES },
+    {
+      permissions: { contains: deps.contains },
+      credential: () => ({ auth, token, allowInsecure: allowInsecureEndpoint }),
+      fetchImpl: deps.fetch,
+    },
+  );
+  if (!reply.ok) return { ok: false, reason: reply.error.message, code: reply.error.code };
+  const err = parseApiError(reply.body);
+  if (reply.status === 201) {
+    const parsed = parseJson(reply.body) as { app?: unknown } | undefined;
+    const app = parsed && typeof parsed === "object" && parsed.app && typeof parsed.app === "object"
+      ? (parsed.app as Record<string, unknown>)
+      : undefined;
+    if (app && typeof app.id === "string" && typeof app.name === "string" && Array.isArray(app.origins)) {
+      return { ok: true, app: { id: app.id, name: app.name, origins: app.origins.filter((o: unknown): o is string => typeof o === "string") } };
+    }
+    return { ok: true, app: { id: "", name, origins } };
+  }
+  if (reply.status === 401 || reply.status === 403) {
+    const msg = err.code === "insufficient_scope"
+      ? "This token has no app-registration capability. Ask an admin to issue a token with the \"apps\" scope (or register the app in Admin → Apps)."
+      : (err.message ?? `the hub refused the credential (${reply.status})`);
+    return { ok: false, status: reply.status, reason: msg, code: err.code };
+  }
+  if (reply.status === 400) {
+    return { ok: false, status: 400, reason: err.message ?? "the hub rejected the app registration", code: err.code };
+  }
+  return { ok: false, status: reply.status, reason: err.message ?? `the hub answered ${reply.status}`, code: err.code };
+}
+

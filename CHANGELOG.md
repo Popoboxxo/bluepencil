@@ -1,3 +1,21 @@
+## [0.21.0] - 2026-12-29
+
+### Added
+
+- **App registration capability for tokens (`apps`):** a signed device token can carry the separate
+  `apps` scope (`bluepencil token --scope apps`, admin page "Register apps only" / "Read + write +
+  register apps"). It is never implied by `read`/`write` and does not grant note access.
+- **`POST {base}/apps`** registers one app atomically (`{name, origins}`), applying the same origin
+  rules and limits as the admin app list and answering `201 {revision, environment, app}`. An
+  `apps`-only token may still `GET {base}/apps` so the extension can refresh its list; `read` works
+  as before. The operator path (`PUT {base}/admin/apps`, admin secret) is unchanged and remains the
+  default; `POST /apps` never accepts the notes admin secret and refuses `read`/`write` tokens.
+- **The extension reports unregistered sites.** The options routing check and setup checklist name
+  origins that are not in the hub's app list and tell the user to ask an admin (Hub Admin → Apps).
+  When the connection uses a signed token, a "Register this site on the hub" button posts the origin
+  through `POST /apps` and refreshes the list; refusals are shown (e.g. a token without `apps`).
+- OIDC admin/reviewer roles may also use the `apps` requirement on a hub; viewers may not.
+
 ## [0.20.4] - 2026-12-28
 
 ### Changed

@@ -42,6 +42,13 @@ describe("scope words", () => {
     expect(parseScope("read  write")).toEqual(["read", "write"]);
   });
 
+  it("accepts the apps capability, alone or combined", () => {
+    expect(parseScope("apps")).toEqual(["apps"]);
+    expect(parseScope("read,apps")).toEqual(["read", "apps"]);
+    expect(parseScope("write,apps")).toEqual(["read", "write", "apps"]);
+    expect(parseScope("apps read")).toEqual(["read", "apps"]);
+  });
+
   it("refuses an unknown word instead of ignoring it", () => {
     // The dangerous version of this: quietly dropping `wrte` would issue a read-only token that
     // looks fine and loses every write. An error at mint time costs a second.

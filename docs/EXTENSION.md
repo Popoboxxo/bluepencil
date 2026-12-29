@@ -338,7 +338,10 @@ expired"*, or plainly that the expiry could not be read. That line is a warning,
 the hub decides whether a token is good.
 
 Mint with a narrower `--scope read` for a device that should only look, and `--ttl <seconds>` for a
-shorter life than the default day. A hub with the admin surface (`--admin-secret`) revokes a device
+shorter life than the default day. Add `apps` (`--scope read,apps`) to let that device register an app on the hub
+(`POST /apps`); the options routing check and setup checklist name origins the hub does not know
+as an app and offer the registration button when the connection uses such a token — otherwise ask
+an admin to add the origin under Hub Admin → Apps. A hub with the admin surface (`--admin-secret`) revokes a device
 live. Without it, to cut a device off, put the id that `bluepencil token` printed into the hub's
 `--revoked-tokens` file and restart it. The hub answers
 `401 token_revoked` — which means *do not mint a new one* — as opposed to `401 token_expired`, which

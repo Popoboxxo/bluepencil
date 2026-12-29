@@ -15,7 +15,7 @@ import { TOKEN_KEY_MIN_LENGTH } from "./credentials";
 
 const HELP = `bluepencil token — mint a signed device token for a hub (#36, phase 2).
 
-  Usage: bluepencil token --device <name> [--scope read|write|read,write] [--ttl <seconds>]
+  Usage: bluepencil token --device <name> [--scope read|write|apps|read,write,apps] [--ttl <seconds>]
 
   The signing key must match the hub's --token-key / BLUEPENCIL_TOKEN_KEY. It is read from the
   environment or from --key, never from a positional argument, so it stays out of the process list
@@ -25,7 +25,7 @@ const HELP = `bluepencil token — mint a signed device token for a hub (#36, ph
 
   Options:
     --device <name>   Required. Recorded in the token so a revocation list can be read by a human.
-    --scope <list>    read, write, or both. Default: both.
+    --scope <list>    read, write, apps, or a combination. Default: read,write. "apps" allows registering apps (separate from read/write).
     --ttl <seconds>   Lifetime. Default: 30 days.
     --key <value>     The signing key. Prefer BLUEPENCIL_TOKEN_KEY over this.
     --help            This text.

@@ -165,6 +165,11 @@ The **Apps** tab keeps `apps.json` in the same directory (`/data/apps.json`): wh
 to which app. Include it in your backups of the `/data` volume. A lost file reads as an empty list,
 because a missing file is the normal start; a damaged file is reported and never overwritten.
 
+An operator keeps using the Apps tab (`PUT {base}/admin/apps`). A token issued with the `apps`
+scope can add one app atomically via `POST {base}/apps` (`{name, origins}`, limits and origin rules
+unchanged); that route is the only client write on the app list, never accepts the admin secret and
+refuses tokens without `apps`. `GET {base}/apps` accepts `read` or an `apps`-only token.
+
 **What the surface can and cannot see.** It records note writes, the credentials issued from this
 page and the last acceptance time per credential kind: `presence: { "token": …, "secret": … }` in
 `GET {base}/admin/status`, each an ISO-8601 timestamp or `null`. The stamp is set by the shared
