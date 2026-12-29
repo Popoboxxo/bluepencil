@@ -256,6 +256,19 @@ describe("signed tokens — scope", () => {
     expect(issuer.verify(issued.token, "write").ok).toBe(true);
   });
 
+  it("treats the apps capability as separate from read and write", () => {
+    const { issuer } = harness();
+    const apps = issuer.issue({ device: "registrar", scope: ["apps"] });
+    const rw = issuer.issue({ device: "notes", scope: ["read", "write"] });
+
+    expect(issuer.verify(apps.token, "apps").ok).toBe(true);
+    expect(issuer.verify(apps.token, "read")).toEqual({ ok: false, reason: "insufficient-scope" });
+    expect(issuer.verify(apps.token, "write")).toEqual({ ok: false, reason: "insufficient-scope" });
+    expect(issuer.verify(rw.token, "apps")).toEqual({ ok: false, reason: "insufficient-scope" });
+    // write still implies read, and an apps token does not grant read through that shortcut.
+    expect(issuer.verify(issuer.issue({ device: "w", scope: ["write"] }).token, "read").ok).toBe(true);
+  });
+
   it("refuses a requirement that is not a known scope, even when the token claims it", () => {
     // Found by this test failing. The scope vocabulary is closed, and a token that says
     // `["admin"]` must not authorise a request for `admin`: a cast, a config typo, or a future scope

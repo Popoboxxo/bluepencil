@@ -1137,7 +1137,8 @@ describe("the hub app list routes (FR-6.40)", () => {
 
   it("answers 405 to other methods and lets PUT through the preflight", async () => {
     const { port } = await serve({ adminSecret: ADMIN, cors: "https://ops.example" });
-    expect((await call(port, `${API}/apps`, { method: "POST", body: {} })).status).toBe(405);
+    // POST /apps is the registration route now; PUT stays undocumented on the client surface.
+    expect((await call(port, `${API}/apps`, { method: "PUT", body: {} })).status).toBe(405);
     expect((await call(port, `${API}/admin/apps`, { method: "POST", headers: operator, body: {} })).status).toBe(405);
     const preflight = await call(port, `${API}/admin/apps`, { method: "OPTIONS" });
     expect(preflight.status).toBe(204);
@@ -1184,5 +1185,101 @@ describe("the hub app list routes (FR-6.40)", () => {
     const base = `http://127.0.0.1:8787${API}`;
     const result = validateHubRequest({ method: "GET", url: `${base}/apps`, headers: {} }, hubFetchPolicy(base));
     expect(result).toMatchObject({ ok: false, error: { code: "disallowed_target" } });
+  });
+});
+
+describe("app registration with the apps capability (POST /apps)", () => {
+  const SHOP = { name: "Shop", origins: ["https://shop.example"] };
+  const mint = async (port: number, device: string, scope: string[]) =>
+    call(port, `${API}/admin/devices`, {
+      method: "POST",
+      headers: { "x-bluepencil-admin": ADMIN },
+      body: { device, scope },
+    });
+
+  it("lets a token with the apps scope register one app, and it can read the list", async () => {
+    const { port, dir } = await serve({ adminSecret: ADMIN, tokenKey: KEY });
+    const appsToken = await mint(port, "registrar", ["apps"]);
+    expect(appsToken.status).toBe(201);
+    const bearer = { authorization: `Bearer ${String(appsToken.json.token)}` };
+
+    const created = await call(port, `${API}/apps`, { method: "POST", headers: bearer, body: SHOP });
+
+    expect(created.status).toBe(201);
+    expect(created.json.app).toMatchObject(SHOP);
+    expect(typeof (created.json.app as { id?: unknown }).id).toBe("string");
+    expect(JSON.parse(readFileSync(join(dir, "apps.json"), "utf8"))).toMatchObject({
+      revision: 1,
+      apps: [expect.objectContaining(SHOP)],
+    });
+
+    // An apps-only token may read the app list (self-registration flow refreshes it) but not notes.
+    const list = await call(port, `${API}/apps`, { headers: bearer });
+    expect(list.status).toBe(200);
+    expect((list.json.apps as unknown[]).length).toBe(1);
+    const notes = await call(port, `${API}/notes`, { headers: bearer });
+    expect(notes.status).toBe(403);
+  });
+
+  it("refuses read/write tokens and the notes admin secret on POST /apps", async () => {
+    const { port } = await serve({ adminSecret: ADMIN, tokenKey: KEY, authSecret: CLIENT_CREDENTIAL });
+    const rw = await mint(port, "notes-device", ["read", "write"]);
+
+    const viaRw = await call(port, `${API}/apps`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${String(rw.json.token)}` },
+      body: SHOP,
+    });
+    expect(viaRw.status).toBe(403);
+    expect((viaRw.json.error as { code?: string }).code).toBe("insufficient_scope");
+
+    const viaAdmin = await call(port, `${API}/apps`, {
+      method: "POST",
+      headers: { "x-bluepencil-admin": ADMIN },
+      body: SHOP,
+    });
+    expect(viaAdmin.status).toBe(401);
+
+    const viaSecret = await call(port, `${API}/apps`, {
+      method: "POST",
+      headers: { "x-bluepencil-auth": CLIENT_CREDENTIAL },
+      body: SHOP,
+    });
+    expect(viaSecret.status).toBe(201);
+  });
+
+  it("rejects duplicate origins, invalid origins and bad payloads", async () => {
+    const { port } = await serve({ adminSecret: ADMIN, tokenKey: KEY });
+    const appsToken = await mint(port, "registrar", ["apps"]);
+    const headers = { authorization: `Bearer ${String(appsToken.json.token)}` };
+
+    expect((await call(port, `${API}/apps`, { method: "POST", headers, body: SHOP })).status).toBe(201);
+
+    const duplicate = await call(port, `${API}/apps`, { method: "POST", headers, body: SHOP });
+    expect(duplicate.status).toBe(400);
+
+    const invalidOrigin = await call(port, `${API}/apps`, {
+      method: "POST",
+      headers,
+      body: { name: "X", origins: ["nope"] },
+    });
+    expect(invalidOrigin.status).toBe(400);
+    expect((invalidOrigin.json.error as { code?: string }).code).toBe("invalid_origin");
+
+    const badBody = await call(port, `${API}/apps`, { method: "POST", headers, body: { name: 5, origins: [] } });
+    expect(badBody.status).toBe(400);
+  });
+
+  it("refuses POST /apps on a read-only hub", async () => {
+    const { port } = await serve({ adminSecret: ADMIN, tokenKey: KEY, readOnly: true });
+    const appsToken = await mint(port, "registrar", ["apps"]);
+    const response = await call(port, `${API}/apps`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${String(appsToken.json.token)}` },
+      body: SHOP,
+    });
+
+    expect(response.status).toBe(403);
+    expect((response.json.error as { code?: string }).code).toBe("read_only");
   });
 });

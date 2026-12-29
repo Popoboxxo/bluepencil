@@ -14,7 +14,7 @@ shared by UI, CLI, hub and MCP.
 
 | Section | What you find |
 |---|---|
-| [Status](#status) | What `0.20.0` contains — and what it honestly does not |
+| [Status](#status) | What `0.21.0` contains — and what it honestly does not |
 | [Which way do I need?](#which-way-do-i-need) | **Start here:** one row per usage mode × what it requires |
 | [Why the name](#why-the-name) | Where the metaphor comes from |
 | [Quick start](#quick-start) | Build, artifact table, one `init()` call, the runtime handle |
@@ -36,7 +36,11 @@ shared by UI, CLI, hub and MCP.
 
 ## Status
 
-**`0.20.0`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+**`0.21.0`** — the review layer, the headless data library and the CLI/MCP surfaces are on `main`.
+0.21.0 adds an app-registration token capability (`apps` scope): a token may register one app
+atomically via `POST {base}/apps` (same origin rules/limits as the admin Apps tab), while the
+default stays operator-managed (`/admin/apps`). The extension reports unregistered origins and can
+self-register them when the connection uses such a token.
 0.20.0 lets the extension review several apps on several hubs at once: the page address picks the profile,
 a hub can list the addresses of its apps, and its admin page builds copy-ready configuration for every
 client. Read [Upgrading to 0.20](docs/EXTENSION.md#upgrading-to-020) if your hub runs over plain `http`.
@@ -146,7 +150,7 @@ What is in the tree:
   `app` — a missing `federates` is a start error, not a warning.
 - **Distribution.** The package is named `@popoboxxo/bluepencil` and is not on the npm registry
   yet — install from the tag
-  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.20.0`; the `prepare` script builds
+  (`npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.21.0`; the `prepare` script builds
   `dist/` during install; tags up to v0.17.x carry the old name `bluepencil`, which the
   `@popoboxxo/bluepencil@` prefix overrides) or use the release artifacts: loader, layer, package tarball, the MV3 browser
   extension, one `SHA256SUMS` over all of them, and the hub image on
@@ -504,7 +508,7 @@ process: `/notes` for the page, `/mcp` for the agent, `/config` to describe it w
 ```yaml
 services:
   hub:
-    image: ghcr.io/popoboxxo/bluepencil:0.20.0
+    image: ghcr.io/popoboxxo/bluepencil:0.21.0
     ports: ["127.0.0.1:8787:8787"]
     volumes: ["bluepencil-notes:/data"]
     environment:
@@ -604,7 +608,7 @@ docker run -i --rm --network bluepencil-federation \
   --env-file .env \
   --no-healthcheck \
   -v "$PWD/instances.json:/etc/bluepencil/instances.json:ro" \
-  ghcr.io/popoboxxo/bluepencil:0.20.0 bluepencil-federator \
+  ghcr.io/popoboxxo/bluepencil:0.21.0 bluepencil-federator \
   --registry /etc/bluepencil/instances.json --read-only --allow-insecure
 ```
 
@@ -697,6 +701,11 @@ is visible in the process list to every other user on the machine.
 Pick like this: **one person, one browser** → shared secret. **More than one device, or you want to cut
 one off** → `--token-key` plus `bluepencil token --device … --scope … --ttl …` per device. **You want
 the admin page or the viewer** → `--admin-secret`, in addition to (not instead of) the client gate.
+
+Token scopes are `read`, `write` (implies `read`) and `apps`: a token with `apps` may register one
+app at a time through `POST {base}/apps` (`{name, origins}`), using the same origin rules and
+limits as the admin Apps tab, and may still list apps at `GET {base}/apps`. `apps` grants no note
+access and is not implied by `read`/`write`; the default stays the operator editing `/admin/apps`.
 
 ## The hub viewer
 
@@ -1133,7 +1142,7 @@ tagged commit, builds the assets and publishes them — no manual upload steps.
   job publishes the digest-checked release tarball with trusted publishing
   ([docs/RELEASING.md](docs/RELEASING.md#the-npm-registry)).
 
-Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.20.0`. The full procedure, failure modes
+Install without the npm registry: `npm i @popoboxxo/bluepencil@github:Popoboxxo/bluepencil#v0.21.0`. The full procedure, failure modes
 and the store workflow are in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Documentation

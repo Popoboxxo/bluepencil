@@ -95,7 +95,8 @@ import { credentialMode } from "./credentials";
 // bundle). `adminGate` is the header-only half: it decides whether this request is an admin request
 // and whether it may proceed, before anything reads a body (SEC-08).
 import { adminGate, handleAdmin } from "./admin";
-import { readApps } from "./apps";
+import { randomUUID } from "node:crypto";
+import { readApps, validateApps, writeApps } from "./apps";
 import { viewerAuthorized, viewerSessionRefusalMessage } from "./viewer";
 import { VIEWER_TARGET_HEADER, parseViewerTarget, type ViewerTarget } from "./viewer-target";
 import type {
@@ -433,7 +434,7 @@ function allowedMethods(segments: readonly string[]): string[] | null {
     if (first === "notes") return ["GET", "POST"];
     if (first === "sessions") return ["GET"];
     if (first === "bundle") return ["GET"];
-    if (first === "apps") return ["GET"];
+    if (first === "apps") return ["GET", "POST"];
     return null;
   }
   if (segments.length === 2 && first === "notes") {
@@ -1430,7 +1431,7 @@ export function viewerSurfaceRefusal(
 export function authorize(
   request: ServerRequest,
   context: HandlerContext,
-  scope?: "read" | "write",
+  scope?: "read" | "write" | "apps",
   options?: { allowAdminSecret?: boolean },
 ): ServerResponse | null {
   const method = (request.method ?? "GET").toUpperCase();
@@ -1467,7 +1468,7 @@ export function authorize(
     throttle === undefined || throttle.allow(request.remote, kind);
 
   const required =
-    scope ?? context.requiredScope?.({ method }) ?? (method === "GET" ? "read" : "write");
+    scope ?? context.requiredScope?.({ method, url: request.url }) ?? (method === "GET" ? "read" : "write");
 
   // A signed token is verified first and on its own: an invalid token is refused rather than
   // retried as a secret, so a device cannot downgrade from "my token was revoked" to "try a secret".
@@ -1819,9 +1820,19 @@ export function gateRequest(request: ServerRequest, context: HandlerContext): Ga
   // is why the token path below is tried first whenever a verifier exists.
   // The admin secret is a second credential for the notes routes only — the page edits notes with
   // it. Every other route (and the MCP door) keeps the client credential alone.
-  const refusal = authorize(request, context, undefined, {
+  // POST /apps (app registration) requires an explicit token capability (`apps`); it never accepts
+  // the admin secret and never falls back to the broad "write" scope, so a notes-only token cannot
+  // claim origins. GET /apps stays readable with `read` (as before) but also accepts an `apps`-only
+  // token so the self-registration flow can refresh the list without granting notes access.
+  const isAppRegistration = segments[0] === "apps" && method === "POST";
+  const isAppsList = segments[0] === "apps" && method === "GET";
+  let refusal = authorize(request, context, isAppRegistration ? "apps" : undefined, {
     allowAdminSecret: segments[0] === "notes",
   });
+  if (refusal !== null && isAppsList && refusal.status === 403) {
+    const retry = authorize(request, context, "apps", { allowAdminSecret: false });
+    if (retry === null) refusal = null;
+  }
   if (refusal !== null) {
     return { kind: "response", response: refusal };
   }
@@ -1838,6 +1849,62 @@ function listApps(context: HandlerContext, request: CorsRequest): ServerResponse
   }
   const { revision, apps } = read.list;
   return json(200, { revision, environment: context.environment, apps }, context, request);
+}
+
+/** `POST {base}/apps`: atomically register one app (token capability `apps`). */
+function createApp(request: ServerRequest, context: HandlerContext): ServerResponse {
+  if (context.appsPath === undefined) {
+    return errorResponse(
+      503,
+      "internal_error",
+      "this hub has no persistent app list configured — app registration is unavailable",
+      context,
+      request,
+    );
+  }
+  let body: Record<string, unknown>;
+  try {
+    body = readJsonObject(request);
+  } catch (error) {
+    return toErrorResponse(error, context, request);
+  }
+  const name = body.name;
+  const origins = body.origins;
+  if (typeof name !== "string") {
+    return errorResponse(400, "invalid_payload", "name must be a string", context, request);
+  }
+  if (!Array.isArray(origins)) {
+    return errorResponse(400, "invalid_payload", "origins must be an array of origin strings", context, request);
+  }
+  // Read-modify-write with a small retry to reduce lost updates under concurrent registrations.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const read = readApps(context.appsPath);
+    if (!read.ok) {
+      process.stderr.write(`bluepencil server: registry_unreadable: ${oneLine(read.error)}\n`);
+      return errorResponse(500, "registry_unreadable", "the app list could not be read", context, request);
+    }
+    const next = [...read.list.apps, { name, origins }];
+    const checked = validateApps(next, read.list, () => randomUUID());
+    if (!checked.ok) {
+      return errorResponse(400, checked.code, checked.message, context, request);
+    }
+    const created = checked.apps[checked.apps.length - 1];
+    if (created === undefined) {
+      return errorResponse(400, "invalid_payload", "no app was provided", context, request);
+    }
+    const list = { revision: read.list.revision + 1, apps: checked.apps };
+    try {
+      // Re-check revision just before write to detect a concurrent writer.
+      const current = readApps(context.appsPath);
+      if (current.ok && current.list.revision !== read.list.revision && attempt < 2) continue;
+      writeApps(context.appsPath, list);
+    } catch (error) {
+      process.stderr.write(`bluepencil server: internal_error: ${oneLine(errorText(error))}\n`);
+      return errorResponse(500, "internal_error", "the app list could not be written", context, request);
+    }
+    return json(201, { revision: list.revision, environment: context.environment, app: created }, context, request);
+  }
+  return errorResponse(409, "stale_revision", "the app list changed concurrently — retry the registration", context, request);
 }
 
 /** The router itself; every refusal is a thrown `HttpError`, mapped by `handleRequest`. */
@@ -1910,7 +1977,7 @@ function routeRequest(request: ServerRequest, context: HandlerContext): ServerRe
     }
   }
   if (first === "apps") {
-    return listApps(context, request);
+    return method === "GET" ? listApps(context, request) : createApp(request, context);
   }
   // Unreachable: `allowedMethods` already rejected anything else.
   return errorResponse(404, "not_found", `unknown endpoint ${pathname}`, context, request);

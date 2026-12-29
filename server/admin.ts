@@ -702,8 +702,9 @@ export function handleAdmin(request: ServerRequest, context: HandlerContext): Se
       );
     }
     const scope = Array.isArray(body.scope) ? body.scope : ["read", "write"];
-    if (!scope.every((entry) => entry === "read" || entry === "write") || scope.length === 0) {
-      return refusal(context, 400, "invalid_payload", "scope must be a non-empty list of read and/or write");
+    const allowedScopes = new Set(["read", "write", "apps"]);
+    if (!scope.every((entry) => typeof entry === "string" && allowedScopes.has(entry)) || scope.length === 0) {
+      return refusal(context, 400, "invalid_payload", "scope must be a non-empty list of read, write and/or apps");
     }
     const ttlSeconds = body.ttlSeconds;
     if (
@@ -724,7 +725,7 @@ export function handleAdmin(request: ServerRequest, context: HandlerContext): Se
     try {
       issued = issuer.issue({
         device,
-        scope: scope as ("read" | "write")[],
+        scope: scope as ("read" | "write" | "apps")[],
         ...(typeof ttlSeconds === "number" ? { ttlSeconds } : {}),
       });
     } catch (error) {

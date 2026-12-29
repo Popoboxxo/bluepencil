@@ -365,7 +365,7 @@ describe("the required scope follows the request", () => {
     // Proves the wiring rather than the outcome: a deployment that requires a scope the handler
     // never asks for would silently grant access. The status is asserted too, so a future change
     // that skips the verifier for some other reason cannot leave this test green.
-    const seen: ("read" | "write")[] = [];
+    const seen: ("read" | "write" | "apps")[] = [];
     const spy: TokenVerifier = (_token, required, revoked) => {
       seen.push(required);
       expect(revoked.has("nope")).toBe(false);

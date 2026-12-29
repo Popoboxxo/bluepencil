@@ -286,6 +286,8 @@ function adminDevicesPanel(s: AdminStrings): string {
         <select id="device-scope" aria-label="${escapeHtml(s.scopeLabel)}">
           <option value="read write">${escapeHtml(s.scopeReadWrite)}</option>
           <option value="read">${escapeHtml(s.scopeReadOnly)}</option>
+          <option value="read write apps">${escapeHtml(s.scopeReadWriteApps)}</option>
+          <option value="apps">${escapeHtml(s.scopeAppsOnly)}</option>
         </select>
         <input id="device-ttl" type="number" min="1" max="365" step="1" placeholder="${escapeHtml(s.deviceTtlPlaceholder)}" aria-label="${escapeHtml(s.deviceTtlLabel)}" size="7">
         <button type="button" class="bp-primary" id="device-mint">${escapeHtml(s.mintButton)}</button>

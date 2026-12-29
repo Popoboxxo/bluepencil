@@ -218,9 +218,10 @@ export interface HandlerContext {
    *
    * A function rather than a fixed value because the required scope is not a property of the
    * deployment but of the request: `GET` needs `read`, every mutation needs `write`. `write` implies
-   * `read` on the token side, so a write-scoped device reads and writes with one token.
+   * `read` on the token side, so a write-scoped device reads and writes with one token. `apps` is a
+   * separate capability for app registration (never implied by read/write).
    */
-  requiredScope?: (request: { method: string }) => "read" | "write";
+  requiredScope?: (request: { method: string; url?: string }) => "read" | "write" | "apps";
   /**
    * Token ids that must be refused even though their signature is valid (#36, phase 2).
    *
@@ -251,7 +252,7 @@ export interface HandlerContext {
   tokenIssuer?: {
     issue(input: {
       device: string;
-      scope: readonly ("read" | "write")[];
+      scope: readonly ("read" | "write" | "apps")[];
       ttlSeconds?: number;
     }): { token: string; claims: { jti: string; device: string; scope: readonly string[]; exp: string } };
   };
@@ -363,7 +364,7 @@ export interface MutationEvent {
  */
 export type TokenVerifier = (
   token: string,
-  required: "read" | "write",
+  required: "read" | "write" | "apps",
   revoked: ReadonlySet<string>,
 ) =>
   | { readonly ok: true; readonly device?: string }
